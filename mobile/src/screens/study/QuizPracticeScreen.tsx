@@ -27,6 +27,7 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
+import { safeFormatDateTime } from '../../utils/dateUtils';
 import {
   quizApi,
   QuizSubject,
@@ -564,12 +565,7 @@ export const QuizPracticeScreen = () => {
                 <View style={styles.historyLeft}>
                   <Text style={[styles.historySubject, { color: textPrimary }]}>{item.subject}</Text>
                   <Text style={[styles.historyDate, { color: textSecondary }]}>
-                    {new Date(item.completedAt).toLocaleDateString(undefined, {
-                      month: 'short',
-                      day: 'numeric',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
+                    {safeFormatDateTime(item.completedAt)}
                   </Text>
                 </View>
                 <View

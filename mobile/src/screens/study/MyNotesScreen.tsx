@@ -31,6 +31,7 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
+import { safeFormatDate } from '../../utils/dateUtils';
 import { notesApi, StudyNote } from '../../services/studyHubApi';
 
 const SUBJECT_OPTIONS = [
@@ -264,7 +265,7 @@ export const MyNotesScreen = () => {
 
         <View style={styles.cardFooter}>
           <Text style={[styles.dateText, { color: textSecondary }]}>
-            Updated {new Date(item.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+            Updated {safeFormatDate(item.updatedAt, { month: 'short', day: 'numeric' })}
           </Text>
         </View>
       </View>

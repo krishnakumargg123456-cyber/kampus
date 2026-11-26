@@ -38,6 +38,7 @@ import {
   NotificationCategory,
   NotificationPreferences,
 } from '../../services/notificationsApi';
+import { safeFormatRelative } from '../../utils/dateUtils';
 import { Spacing, BorderRadius, Typography, Shadows } from '../../theme/tokens';
 
 export const NotificationsScreen = ({ navigation }: any) => {
@@ -227,16 +228,7 @@ export const NotificationsScreen = ({ navigation }: any) => {
   };
 
   const formatTimestamp = (iso: string) => {
-    try {
-      const diffSec = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
-      if (diffSec < 60) return 'Just now';
-      if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
-      if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
-      if (diffSec < 172800) return 'Yesterday';
-      return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    } catch {
-      return '';
-    }
+    return safeFormatRelative(iso, 'Recently');
   };
 
   const renderNotificationCard = ({ item }: { item: NotificationItem }) => {

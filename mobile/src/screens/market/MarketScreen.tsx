@@ -56,6 +56,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { Spacing, BorderRadius, Typography, Shadows } from '../../theme/tokens';
 import { MarketApi } from '../../services/marketApi';
+import { safeFormatDate } from '../../utils/dateUtils';
 import type {
   MarketListing,
   MarketCategory,
@@ -1718,11 +1719,7 @@ export const MarketScreen = ({ navigation }: any) => {
                             ORDER #{order.id.slice(-6).toUpperCase()}
                           </Text>
                           <Text style={[styles.orderDateText, { color: isDark ? '#64748b' : '#94a3b8' }]}>
-                            {new Date(order.createdAt).toLocaleDateString('en-IN', {
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric',
-                            })}
+                            {safeFormatDate(order.createdAt, { day: 'numeric', month: 'short', year: 'numeric' })}
                           </Text>
                         </View>
                         <View style={[styles.statusBadge, { backgroundColor: `${color}20` }]}>

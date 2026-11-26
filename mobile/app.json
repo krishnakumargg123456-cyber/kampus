@@ -58,6 +58,7 @@
     ],
     "extra": {
       "clerkPublishableKey": "pk_test_b3JpZW50ZWQtamVubmV0LTU5NDUuY2xlcmsuYWNjb3VudHMuZGV2JA",
+      "apiUrl": "https://kampus-api-i08d.onrender.com",
       "eas": {
         "projectId": "13acd386-0e49-44ab-aed0-6e93a334e132"
       }

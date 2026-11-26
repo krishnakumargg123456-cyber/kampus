@@ -26,6 +26,7 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
+import { safeFormatDate } from '../../utils/dateUtils';
 import { studyHubApi, StudyProgressData } from '../../services/studyHubApi';
 
 export const StudyProgressScreen = () => {
@@ -279,10 +280,7 @@ export const StudyProgressScreen = () => {
                         <View style={styles.activitySubRow}>
                           <Text style={[styles.activitySub, { color: textSecondary }]}>{act.subtitle}</Text>
                           <Text style={[styles.activityTime, { color: textSecondary }]}>
-                            {new Date(act.timestamp).toLocaleDateString(undefined, {
-                              month: 'short',
-                              day: 'numeric',
-                            })}
+                            {safeFormatDate(act.timestamp, { month: 'short', day: 'numeric' })}
                           </Text>
                         </View>
                       </View>

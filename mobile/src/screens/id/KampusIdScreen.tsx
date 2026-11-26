@@ -44,6 +44,7 @@ import {
   kampusIdApi,
   KampusIdBootstrapResponse,
 } from '../../services/kampusIdApi';
+import { safeFormatDate } from '../../utils/dateUtils';
 import type { KampusIdRecord } from '../../../../src/types/kampusId';
 
 export const KampusIdScreen = () => {
@@ -334,12 +335,7 @@ export const KampusIdScreen = () => {
                     <View style={styles.cardMetaBlock}>
                       <Text style={styles.metaLabel}>VALID THRU</Text>
                       <Text style={styles.metaValue}>
-                        {identity?.validUntil
-                          ? new Date(identity.validUntil).toLocaleDateString([], {
-                              month: 'short',
-                              year: 'numeric',
-                            })
-                          : 'July 2027'}
+                        {safeFormatDate(identity?.validUntil, { month: 'short', year: 'numeric' }, 'July 2027')}
                       </Text>
                     </View>
                   </View>
@@ -358,13 +354,7 @@ export const KampusIdScreen = () => {
                   <View style={styles.backInfoRow}>
                     <Text style={styles.backInfoLabel}>Issue Date:</Text>
                     <Text style={styles.backInfoValue}>
-                      {identity?.issueDate
-                        ? new Date(identity.issueDate).toLocaleDateString([], {
-                            month: 'long',
-                            day: 'numeric',
-                            year: 'numeric',
-                          })
-                        : 'November 2026'}
+                      {safeFormatDate(identity?.issueDate, { month: 'long', day: 'numeric', year: 'numeric' }, 'November 2026')}
                     </Text>
                   </View>
 

@@ -36,6 +36,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { Spacing, BorderRadius, Typography, Shadows } from '../../theme/tokens';
 import { careerApi } from '../../services/careerApi';
+import { safeFormatDate } from '../../utils/dateUtils';
 import type { CareerOpportunity, JobApplication, ResumeDocument } from '../../../../src/types/career';
 
 export const CareerScreen = ({ navigation }: any) => {
@@ -403,7 +404,7 @@ export const CareerScreen = ({ navigation }: any) => {
                       </View>
                     </View>
                     <Text style={[styles.appDate, { color: colors.textMuted }]}>
-                      Applied on: {app.appliedDateISO ? new Date(app.appliedDateISO).toLocaleDateString() : 'Recent'}
+                      Applied on: {safeFormatDate(app.appliedDateISO, undefined, 'Recent')}
                     </Text>
                     {Boolean(app.personalNotes) && (
                       <Text style={[styles.appNotes, { color: colors.textMuted }]}>
@@ -444,7 +445,7 @@ export const CareerScreen = ({ navigation }: any) => {
                           {resume.versionName || (resume as any).title || 'Resume Profile'}
                         </Text>
                         <Text style={[styles.companyText, { color: colors.textMuted }]}>
-                          Updated: {resume.updatedAt ? new Date(resume.updatedAt).toLocaleDateString() : 'Recently'}
+                          Updated: {safeFormatDate(resume.updatedAt, undefined, 'Recently')}
                         </Text>
                       </View>
                       <TouchableOpacity onPress={() => handleDeleteResume(resume.id)}>
