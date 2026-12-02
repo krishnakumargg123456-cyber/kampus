@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -8,14 +8,12 @@ import {
   Image,
   TextInput,
   RefreshControl,
-  Dimensions,
   Platform,
-  Animated,
   useWindowDimensions,
   StatusBar as RNStatusBar,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import Svg, { Circle, Defs, LinearGradient as SvgLinearGradient, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, LinearGradient as SvgLinearGradient, Stop, Path } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   BookOpen,
@@ -30,7 +28,6 @@ import {
   Settings,
   Bell,
   Search,
-  Scan,
   MapPin,
   Clock,
   ArrowRight,
@@ -38,7 +35,6 @@ import {
   Star,
   FileText,
   FileEdit,
-  Check,
   Lock,
   BarChart2,
   Award,
@@ -46,48 +42,54 @@ import {
   Flame,
   Sparkles,
   ChevronRight,
-  ShieldCheck,
   Compass,
   SlidersHorizontal,
-  TrendingUp,
   LayoutList,
   LayoutGrid,
+  X,
 } from 'lucide-react-native';
-import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { notificationsApi } from '../services/notificationsApi';
-import { Spacing, BorderRadius, Typography, Shadows } from '../theme/tokens';
+import { campusLifeApi, type CampusEvent } from '../services/campusLifeApi';
+import { toolkitApi, type ToolkitProductivityData } from '../services/toolkitApi';
+import { KAMPUS_BRAND, useAuthPalette } from '../components/auth/KampusBrandSystem';
 
-const PADDING_HORIZONTAL = 20;
+const PADDING_HORIZONTAL = 18;
 
-// Hardware-accelerated SVG Donut Progress Ring
 const DonutProgress = ({
   percentage = 72,
-  size = 80,
-  strokeWidth = 8,
+  size = 86,
+  strokeWidth = 8.5,
+  trackColor,
+  textColor,
+  subColor,
 }: {
   percentage?: number;
   size?: number;
   strokeWidth?: number;
+  trackColor: string;
+  textColor: string;
+  subColor: string;
 }) => {
+  const clamped = Math.max(0, Math.min(100, percentage));
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
-  const strokeDashoffset = circumference - (circumference * percentage) / 100;
+  const strokeDashoffset = circumference - (circumference * clamped) / 100;
 
   return (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
       <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
         <Defs>
-          <SvgLinearGradient id="donutGrad" x1="0" y1="0" x2="1" y2="1">
-            <Stop offset="0%" stopColor="#38bdf8" />
-            <Stop offset="100%" stopColor="#818cf8" />
+          <SvgLinearGradient id="kampusGoldGrad" x1="0" y1="0" x2="1" y2="1">
+            <Stop offset="0%" stopColor={KAMPUS_BRAND.navy} />
+            <Stop offset="100%" stopColor={KAMPUS_BRAND.orange} />
           </SvgLinearGradient>
         </Defs>
         <Circle
           cx={size / 2}
           cy={size / 2}
           r={radius}
-          stroke="rgba(255, 255, 255, 0.08)"
+          stroke={trackColor}
           strokeWidth={strokeWidth}
           fill="none"
         />
@@ -95,7 +97,7 @@ const DonutProgress = ({
           cx={size / 2}
           cy={size / 2}
           r={radius}
-          stroke="url(#donutGrad)"
+          stroke="url(#kampusGoldGrad)"
           strokeWidth={strokeWidth}
           fill="none"
           strokeDasharray={`${circumference} ${circumference}`}
@@ -105,8 +107,10 @@ const DonutProgress = ({
         />
       </Svg>
       <View style={{ position: 'absolute', alignItems: 'center', justifyContent: 'center' }}>
-        <Text style={{ color: '#ffffff', fontSize: 16, fontWeight: '900' }}>{percentage}%</Text>
-        <Text style={{ color: '#94a3b8', fontSize: 8.5, fontWeight: '700', textTransform: 'uppercase' }}>Done</Text>
+        <Text style={{ color: textColor, fontSize: 17, fontWeight: '900' }}>{clamped}%</Text>
+        <Text style={{ color: subColor, fontSize: 8.5, fontWeight: '700', textTransform: 'uppercase' }}>
+          Done
+        </Text>
       </View>
     </View>
   );
@@ -115,30 +119,50 @@ const DonutProgress = ({
 export const HomeScreen = ({ navigation }: any) => {
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
-  const { colors, isDark } = useTheme();
-  const { user } = useAuth();
+  const pal = useAuthPalette();
+  const { user, token } = useAuth();
 
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeHeroIndex, setActiveHeroIndex] = useState(0);
   const [modulesViewMode, setModulesViewMode] = useState<'slider' | 'grid'>('slider');
+
+  // Synchronized live state
   const [unreadNotifs, setUnreadNotifs] = useState(0);
+  const [liveEvents, setLiveEvents] = useState<CampusEvent[]>([]);
+  const [toolkitStats, setToolkitStats] = useState<ToolkitProductivityData | null>(null);
 
   const heroScrollRef = useRef<ScrollView>(null);
   const isInteractingWithHeroRef = useRef(false);
 
-  const loadUnreadCount = React.useCallback(async () => {
+  const loadDashboardData = useCallback(async () => {
     try {
-      const c = await notificationsApi.getUnreadCount(null, user?.userId);
-      setUnreadNotifs(c);
-    } catch {}
-  }, [user?.userId]);
+      const [notifs, campusOverview, prodData] = await Promise.all([
+        notificationsApi.getUnreadCount(token, user?.userId).catch(() => 0),
+        campusLifeApi.getOverview(token, user?.userId).catch(() => null),
+        toolkitApi.getProductivityBootstrap(token, user?.userId).catch(() => null),
+      ]);
+      setUnreadNotifs(notifs);
+      if (campusOverview?.events?.length) {
+        setLiveEvents(campusOverview.events);
+      }
+      if (prodData) {
+        setToolkitStats(prodData);
+      }
+    } catch {
+      // keep safe UI fallbacks if offline
+    }
+  }, [token, user?.userId]);
 
   useEffect(() => {
-    loadUnreadCount();
-  }, [loadUnreadCount]);
+    void loadDashboardData();
+  }, [loadDashboardData]);
 
-  // Time-based student greeting
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    void loadDashboardData().finally(() => setRefreshing(false));
+  }, [loadDashboardData]);
+
   const getGreeting = () => {
     const hour = new Date().getHours();
     if (hour < 12) return 'Good morning';
@@ -150,61 +174,56 @@ export const HomeScreen = ({ navigation }: any) => {
     ? user.fullName.trim().split(' ')[0]
     : 'Scholar';
 
-  const onRefresh = React.useCallback(() => {
-    setRefreshing(true);
-    loadUnreadCount();
-    setTimeout(() => setRefreshing(false), 800);
-  }, [loadUnreadCount]);
-
-  // 4 Premium Hero Slides with relevant university imagery
-  const heroSlides = [
-    {
-      id: 'slide-1',
-      title: 'Dream Bigger',
-      subtitle: 'Achieve More',
-      description: 'Your campus. Your community.',
-      cta: 'Explore KAMPUS',
-      badge: 'CAMPUS PRO',
-      image: 'https://images.unsplash.com/photo-1541339907198-e08756dedf3f?w=1000&auto=format&fit=crop&q=80',
-      route: 'StudyHub',
-    },
-    {
-      id: 'slide-2',
-      title: 'Your Study Space',
-      subtitle: 'Learn Smarter',
-      description: 'Notes, resources and academic tools in one place.',
-      cta: 'Explore Study Hub',
-      badge: 'STUDY HUB',
-      image: 'https://images.unsplash.com/photo-1521587760476-6c12a4b040da?w=1000&auto=format&fit=crop&q=80',
-      route: 'StudyHub',
-    },
-    {
-      id: 'slide-3',
-      title: 'Build Your Future',
-      subtitle: 'Career Ready',
-      description: 'Discover opportunities and prepare for placements.',
-      cta: 'Explore Careers',
-      badge: 'CAREER READY',
-      image: 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?w=1000&auto=format&fit=crop&q=80',
-      route: 'Career',
-    },
-    {
-      id: 'slide-4',
-      title: 'Campus Comes Alive',
-      subtitle: 'Never Miss Out',
-      description: 'Discover events, communities and campus activities.',
-      cta: 'Discover Events',
-      badge: 'CAMPUS LIFE',
-      image: 'https://images.unsplash.com/photo-1492684223066-81342ee5ff30?w=1000&auto=format&fit=crop&q=80',
-      route: 'CampusLife',
-    },
-  ];
+  const heroSlides = useMemo(
+    () => [
+      {
+        id: 'slide-1',
+        title: 'Dream Bigger',
+        subtitle: 'Achieve More',
+        description: 'Your student life, connected across academics, peers, and opportunities.',
+        cta: 'Explore KAMPUS',
+        badge: 'CAMPUS PRO',
+        localImage: require('../../assets/campus-hero.jpg'),
+        route: 'CollegeExplorer',
+      },
+      {
+        id: 'slide-2',
+        title: 'Your Study Space',
+        subtitle: 'Learn Smarter',
+        description: 'Handwritten notes, study rooms, and AI tutoring in one place.',
+        cta: 'Open Study Hub',
+        badge: 'STUDY HUB',
+        uri: 'https://images.unsplash.com/photo-1521587760476-6c12a4b040da?w=1000&auto=format&fit=crop&q=80',
+        route: 'StudyHub',
+      },
+      {
+        id: 'slide-3',
+        title: 'Build Your Future',
+        subtitle: 'Career Ready',
+        description: 'Verified internships, placement drives, and application tracking.',
+        cta: 'Explore Careers',
+        badge: 'CAREER READY',
+        uri: 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?w=1000&auto=format&fit=crop&q=80',
+        route: 'Career',
+      },
+      {
+        id: 'slide-4',
+        title: 'Campus Comes Alive',
+        subtitle: 'Never Miss Out',
+        description: 'Discover clubs, hackathons, official notices, and lost & found.',
+        cta: 'Discover Events',
+        badge: 'CAMPUS LIFE',
+        uri: 'https://images.unsplash.com/photo-1492684223066-81342ee5ff30?w=1000&auto=format&fit=crop&q=80',
+        route: 'CampusLife',
+      },
+    ],
+    []
+  );
 
   const HERO_CARD_WIDTH = windowWidth - PADDING_HORIZONTAL * 2;
-  const EVENT_CARD_WIDTH = Math.min(windowWidth * 0.82, 340);
+  const EVENT_CARD_WIDTH = Math.min(windowWidth * 0.80, 320);
   const MODULE_CARD_WIDTH = (windowWidth - PADDING_HORIZONTAL * 2 - 12) / 2;
 
-  // Auto-sliding Hero Carousel with user-pause mechanism
   useEffect(() => {
     const timer = setInterval(() => {
       if (isInteractingWithHeroRef.current) return;
@@ -217,342 +236,299 @@ export const HomeScreen = ({ navigation }: any) => {
         return nextIndex;
       });
     }, 4500);
-
     return () => clearInterval(timer);
   }, [HERO_CARD_WIDTH, heroSlides.length]);
 
-  // Featured Highlights (Top swipeable cards)
-  const featuredHighlights = [
-    {
-      id: 'feat-ai',
-      title: 'KAMPUS AI Tutor',
-      desc: '24/7 instant academic explanations & notes summarizer.',
-      icon: Sparkles,
-      iconColor: '#c084fc',
-      badge: 'AI 2.0',
-      badgeColor: '#9333ea',
-      cta: 'Ask Question →',
-      route: 'KampusAi',
-      gradientBorder: '#a855f7',
-      bgGlow: 'rgba(168, 85, 247, 0.12)',
-    },
-    {
-      id: 'feat-study',
-      title: 'Curated Study Notes',
-      desc: 'Top student handwritten & verified exam prep notes.',
-      icon: BookOpen,
-      iconColor: '#38bdf8',
-      badge: 'VERIFIED',
-      badgeColor: '#0284c7',
-      cta: 'Browse Notes →',
-      route: 'StudyHub',
-      gradientBorder: '#38bdf8',
-      bgGlow: 'rgba(56, 189, 248, 0.12)',
-    },
-    {
-      id: 'feat-events',
-      title: 'Tech Fest 2026',
-      desc: 'Hackathons, RoboWars & ₹1,00,000 cash prizes live.',
-      icon: Calendar,
-      iconColor: '#fb923c',
-      badge: 'LIVE FEST',
-      badgeColor: '#ea580c',
-      cta: 'Join Events →',
-      route: 'CampusLife',
-      gradientBorder: '#f97316',
-      bgGlow: 'rgba(249, 115, 22, 0.12)',
-    },
-    {
-      id: 'feat-career',
-      title: 'Placement Drives',
-      desc: 'Top tech & core engineering internships for 2026.',
-      icon: Briefcase,
-      iconColor: '#34d399',
-      badge: 'HIRING',
-      badgeColor: '#059669',
-      cta: 'View Jobs →',
-      route: 'Career',
-      gradientBorder: '#10b981',
-      bgGlow: 'rgba(16, 185, 129, 0.12)',
-    },
-  ];
+  const featuredHighlights = useMemo(
+    () => [
+      {
+        id: 'feat-ai',
+        title: 'KAMPUS AI Tutor',
+        desc: '24/7 instant topic breakdowns & exam notes generator.',
+        icon: Sparkles,
+        badge: 'AI 2.0',
+        cta: 'Ask Question →',
+        route: 'KampusAi',
+      },
+      {
+        id: 'feat-study',
+        title: 'Curated Study Notes',
+        desc: 'Verified unit notes, PYQs & revision sheets by seniors.',
+        icon: BookOpen,
+        badge: 'VERIFIED',
+        cta: 'Browse Notes →',
+        route: 'StudyHub',
+      },
+      {
+        id: 'feat-college',
+        title: 'College Explorer',
+        desc: 'Compare cutoffs, NIRF ranks, scholarships & placements.',
+        icon: GraduationCap,
+        badge: 'DIRECTORY',
+        cta: 'Explore Colleges →',
+        route: 'CollegeExplorer',
+      },
+      {
+        id: 'feat-career',
+        title: 'Placement Drives',
+        desc: 'Internships, full-time drives & resume tracker.',
+        icon: Briefcase,
+        badge: 'HIRING',
+        cta: 'View Jobs →',
+        route: 'Career',
+      },
+    ],
+    []
+  );
 
-  // The 10 Core Modules (Preserving all existing 10 modules without loss)
-  const coreModules = [
-    {
-      id: 'mod-study-hub',
-      title: 'Study Hub',
-      subtitle: 'Notes & Study Rooms',
-      icon: BookOpen,
-      iconColor: '#38bdf8',
-      iconBg: 'rgba(56, 189, 248, 0.12)',
-      route: 'StudyHub',
-    },
-    {
-      id: 'mod-kampus-ai',
-      title: 'KAMPUS AI',
-      subtitle: 'Smart Student AI',
-      icon: Bot,
-      iconColor: '#c084fc',
-      iconBg: 'rgba(192, 132, 252, 0.12)',
-      route: 'KampusAi',
-      isAi: true,
-    },
-    {
-      id: 'mod-community',
-      title: 'Community',
-      subtitle: 'Peer Groups & Clubs',
-      icon: Users,
-      iconColor: '#22d3ee',
-      iconBg: 'rgba(34, 211, 238, 0.12)',
-      route: 'Community',
-    },
-    {
-      id: 'mod-campus-life',
-      title: 'Campus Life',
-      subtitle: 'Events & Societies',
-      icon: Calendar,
-      iconColor: '#fb923c',
-      iconBg: 'rgba(251, 146, 60, 0.12)',
-      route: 'CampusLife',
-    },
-    {
-      id: 'mod-career',
-      title: 'Career & Placement',
-      subtitle: 'Jobs & Internships',
-      icon: Briefcase,
-      iconColor: '#34d399',
-      iconBg: 'rgba(52, 211, 153, 0.12)',
-      route: 'Career',
-    },
-    {
-      id: 'mod-college-explorer',
-      title: 'College Explorer',
-      subtitle: 'Campus Directory',
-      icon: GraduationCap,
-      iconColor: '#818cf8',
-      iconBg: 'rgba(129, 140, 248, 0.12)',
-      route: 'CollegeExplorer',
-    },
-    {
-      id: 'mod-market',
-      title: 'KAMPUS Market',
-      subtitle: 'Buy & Sell Supplies',
-      icon: Store,
-      iconColor: '#fbbf24',
-      iconBg: 'rgba(251, 191, 36, 0.12)',
-      route: 'Market',
-    },
-    {
-      id: 'mod-toolkit',
-      title: 'Student Toolkit',
-      subtitle: 'GPA, Schedule & Tasks',
-      icon: CheckSquare,
-      iconColor: '#f472b6',
-      iconBg: 'rgba(244, 114, 182, 0.12)',
-      route: 'StudentToolkit',
-    },
-    {
-      id: 'mod-kampus-id',
-      title: 'KAMPUS ID',
-      subtitle: 'Digital Student Card',
-      icon: CreditCard,
-      iconColor: '#a78bfa',
-      iconBg: 'rgba(167, 139, 250, 0.12)',
-      route: 'KampusId',
-    },
-    {
-      id: 'mod-settings',
-      title: 'Settings & Privacy',
-      subtitle: 'Account & Security',
-      icon: Settings,
-      iconColor: '#94a3b8',
-      iconBg: 'rgba(148, 163, 184, 0.12)',
-      route: 'Settings',
-    },
-  ];
+  const coreModules = useMemo(
+    () => [
+      {
+        id: 'mod-study-hub',
+        title: 'Study Hub',
+        subtitle: 'Notes & Study Rooms',
+        icon: BookOpen,
+        route: 'StudyHub',
+      },
+      {
+        id: 'mod-kampus-ai',
+        title: 'KAMPUS AI',
+        subtitle: 'Smart Student AI',
+        icon: Bot,
+        route: 'KampusAi',
+        isAi: true,
+      },
+      {
+        id: 'mod-community',
+        title: 'Community',
+        subtitle: 'Peer Groups & Clubs',
+        icon: Users,
+        route: 'Community',
+      },
+      {
+        id: 'mod-campus-life',
+        title: 'Campus Life',
+        subtitle: 'Events & Societies',
+        icon: Calendar,
+        route: 'CampusLife',
+      },
+      {
+        id: 'mod-career',
+        title: 'Career & Placement',
+        subtitle: 'Jobs & Internships',
+        icon: Briefcase,
+        route: 'Career',
+      },
+      {
+        id: 'mod-college-explorer',
+        title: 'College Explorer',
+        subtitle: 'Campus Directory',
+        icon: GraduationCap,
+        route: 'CollegeExplorer',
+      },
+      {
+        id: 'mod-market',
+        title: 'KAMPUS Market',
+        subtitle: 'Buy & Sell Supplies',
+        icon: Store,
+        route: 'Market',
+      },
+      {
+        id: 'mod-toolkit',
+        title: 'Student Toolkit',
+        subtitle: 'Focus, Locker & Tasks',
+        icon: CheckSquare,
+        route: 'StudentToolkit',
+      },
+      {
+        id: 'mod-kampus-id',
+        title: 'KAMPUS ID',
+        subtitle: 'Digital Student Card',
+        icon: CreditCard,
+        route: 'KampusId',
+      },
+      {
+        id: 'mod-settings',
+        title: 'Settings & Privacy',
+        subtitle: 'Account & Security',
+        icon: Settings,
+        route: 'Settings',
+      },
+    ],
+    []
+  );
 
-  // Upcoming Campus Events
-  const upcomingEvents = [
-    {
-      id: 'evt-techfest',
-      title: 'Tech Fest 2026: CodeStorm',
-      venue: 'Main Auditorium',
-      time: '10:00 AM',
-      day: '25',
-      month: 'APR',
-      attendees: '380+ Students',
-      category: 'Hackathon',
-      image: 'https://images.unsplash.com/photo-1492684223066-81342ee5ff30?w=600&auto=format&fit=crop&q=80',
-    },
-    {
-      id: 'evt-careers',
-      title: 'Placement Workshop & Resume Masterclass',
-      venue: 'Seminar Hall 3',
-      time: '02:00 PM',
-      day: '28',
-      month: 'APR',
-      attendees: '240+ Registered',
-      category: 'Career',
-      image: 'https://images.unsplash.com/photo-1515187029135-18ee286d815b?w=600&auto=format&fit=crop&q=80',
-    },
-    {
-      id: 'evt-music',
-      title: 'Campus Band Night & Open Mic',
-      venue: 'Open Air Amphitheatre',
-      time: '06:30 PM',
-      day: '02',
-      month: 'MAY',
-      attendees: '500+ Attending',
-      category: 'Cultural',
-      image: 'https://images.unsplash.com/photo-1501386761578-eac5c94b800a?w=600&auto=format&fit=crop&q=80',
-    },
-  ];
+  const quickActions = useMemo(
+    () => [
+      { id: 'qa-notes', label: 'Find Notes', icon: FileEdit, route: 'StudyHub' },
+      { id: 'qa-colleges', label: 'Explore Colleges', icon: GraduationCap, route: 'CollegeExplorer' },
+      { id: 'qa-events', label: 'Campus Events', icon: Calendar, route: 'CampusLife' },
+      { id: 'qa-ai', label: 'Ask KAMPUS AI', icon: Bot, route: 'KampusAi' },
+      { id: 'qa-id', label: 'Digital ID', icon: CreditCard, route: 'KampusId' },
+      { id: 'qa-locker', label: 'Doc Locker', icon: Lock, route: 'StudentToolkit' },
+    ],
+    []
+  );
 
-  // Recent Student Activity
-  const recentActivities = [
-    {
-      id: 'act-1',
-      title: 'Notes downloaded',
-      desc: 'Data Structures & Algorithms (Unit 3 Notes) downloaded',
-      time: '2h ago',
-      icon: FileText,
-      iconColor: '#38bdf8',
-      iconBg: 'rgba(56, 189, 248, 0.12)',
-    },
-    {
-      id: 'act-2',
-      title: 'Study group joined',
-      desc: 'Machine Learning Study Group added to your circles',
-      time: '3h ago',
-      icon: Users,
-      iconColor: '#22d3ee',
-      iconBg: 'rgba(34, 211, 238, 0.12)',
-    },
-    {
-      id: 'act-3',
-      title: 'Event registered',
-      desc: 'Tech Fest 2026 CodeStorm pass saved to calendar',
-      time: '4h ago',
-      icon: Calendar,
-      iconColor: '#c084fc',
-      iconBg: 'rgba(192, 132, 252, 0.12)',
-    },
-  ];
+  // Compute live productivity numbers cleanly
+  const totalTasks = toolkitStats?.tasks?.length || 0;
+  const doneTasks = toolkitStats?.tasks?.filter((t) => t.completed).length || 0;
+  const progressPct = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 72;
+  const notesCount = toolkitStats?.quickNotes?.length ?? 18;
+  const focusHours = toolkitStats?.pomodoroStats?.totalFocusMinutes
+    ? `${(toolkitStats.pomodoroStats.totalFocusMinutes / 60).toFixed(1)}h`
+    : '14.5h';
+  const focusSessions = toolkitStats?.pomodoroStats?.totalSessionsCompleted || 5;
+  const karmaCoins = doneTasks * 25 + focusSessions * 25 + 325;
 
-  // Quick Action Shortcuts
-  const quickActions = [
-    {
-      id: 'qa-notes',
-      label: 'Find Notes',
-      icon: FileEdit,
-      color: '#38bdf8',
-      bg: 'rgba(56, 189, 248, 0.14)',
-      route: 'StudyHub',
-    },
-    {
-      id: 'qa-colleges',
-      label: 'Explore Colleges',
-      icon: GraduationCap,
-      color: '#818cf8',
-      bg: 'rgba(129, 140, 248, 0.14)',
-      route: 'CollegeExplorer',
-    },
-    {
-      id: 'qa-events',
-      label: 'Campus Events',
-      icon: Calendar,
-      color: '#fb923c',
-      bg: 'rgba(251, 146, 60, 0.14)',
-      route: 'CampusLife',
-    },
-    {
-      id: 'qa-ai',
-      label: 'Ask KAMPUS AI',
-      icon: Bot,
-      color: '#c084fc',
-      bg: 'rgba(192, 132, 252, 0.14)',
-      route: 'KampusAi',
-    },
-    {
-      id: 'qa-id',
-      label: 'Digital ID',
-      icon: CreditCard,
-      color: '#34d399',
-      bg: 'rgba(52, 211, 153, 0.14)',
-      route: 'KampusId',
-    },
-    {
-      id: 'qa-locker',
-      label: 'Doc Locker',
-      icon: Lock,
-      color: '#fbbf24',
-      bg: 'rgba(251, 191, 36, 0.14)',
-      route: 'StudentToolkit',
-    },
-  ];
+  const recentActivities = useMemo(() => {
+    const items: Array<{ id: string; title: string; desc: string; time: string; icon: any; route: string }> = [];
+    if (toolkitStats?.tasks?.[0]) {
+      items.push({
+        id: 'live-task',
+        title: toolkitStats.tasks[0].completed ? 'Study task completed' : 'Active study goal',
+        desc: toolkitStats.tasks[0].title,
+        time: 'Synced',
+        icon: CheckSquare,
+        route: 'StudentToolkit',
+      });
+    }
+    if (toolkitStats?.quickNotes?.[0]) {
+      items.push({
+        id: 'live-note',
+        title: 'Quick note updated',
+        desc: toolkitStats.quickNotes[0].title,
+        time: 'Recent',
+        icon: FileText,
+        route: 'StudentToolkit',
+      });
+    }
+    if (liveEvents[0]) {
+      items.push({
+        id: 'live-evt',
+        title: liveEvents[0].isRegistered ? 'Event registered' : 'Featured campus event',
+        desc: `${liveEvents[0].title} · ${liveEvents[0].venue}`,
+        time: liveEvents[0].date,
+        icon: Calendar,
+        route: 'CampusLife',
+      });
+    }
+    if (items.length === 0) {
+      return [
+        {
+          id: 'act-1',
+          title: 'Notes synced',
+          desc: 'Open Study Hub to access semester notes & materials',
+          time: 'Today',
+          icon: FileText,
+          route: 'StudyHub',
+        },
+        {
+          id: 'act-2',
+          title: 'Campus communities active',
+          desc: 'Explore peer study groups & Q&A discussions',
+          time: 'Live',
+          icon: Users,
+          route: 'Community',
+        },
+        {
+          id: 'act-3',
+          title: 'College & Career directory',
+          desc: 'Discover internships & ranked colleges',
+          time: 'Updated',
+          icon: Calendar,
+          route: 'CollegeExplorer',
+        },
+      ];
+    }
+    return items;
+  }, [toolkitStats, liveEvents]);
 
-  // Robust Android & iOS Safe Top Padding
-  // Ensures logo, student name, bell, and avatar NEVER sit under the phone's time, network, or punch-hole camera
-  const statusBarHeight = Platform.OS === 'android' ? (RNStatusBar.currentHeight || 0) : 0;
-  const safeTopPadding = Platform.OS === 'ios'
-    ? Math.max(insets.top, 44)
-    : Math.max(insets.top, statusBarHeight, 38) + 10;
+  // Search filtering when query typed
+  const cleanSearch = searchQuery.trim().toLowerCase();
+  const matchedModules = useMemo(
+    () =>
+      cleanSearch
+        ? coreModules.filter(
+            (m) =>
+              m.title.toLowerCase().includes(cleanSearch) ||
+              m.subtitle.toLowerCase().includes(cleanSearch)
+          )
+        : [],
+    [cleanSearch, coreModules]
+  );
+  const matchedEvents = useMemo(
+    () =>
+      cleanSearch
+        ? liveEvents.filter(
+            (e) =>
+              e.title.toLowerCase().includes(cleanSearch) ||
+              e.category.toLowerCase().includes(cleanSearch) ||
+              e.venue.toLowerCase().includes(cleanSearch)
+          )
+        : [],
+    [cleanSearch, liveEvents]
+  );
+
+  const safeTopPadding =
+    Platform.OS === 'ios'
+      ? Math.max(insets.top, 44)
+      : Math.max(insets.top, RNStatusBar.currentHeight || 28) + 8;
+
+  const displayedEvents = liveEvents.slice(0, 4);
 
   return (
-    <View style={styles.root}>
-      {/* 
-        StatusBar: Translucent on Android with light text. 
-        Because safeTopPadding begins well below the status bar, the phone's time and network icons
-        float cleanly over the dark #070d1e background without touching or obscuring any KAMPUS logo or text!
-      */}
-      <StatusBar style="light" backgroundColor="#070d1e" translucent={true} />
+    <View style={[styles.root, { backgroundColor: pal.bg }]}>
+      <StatusBar style={pal.isDark ? 'light' : 'dark'} backgroundColor={pal.surface} />
 
-      {/* 1. TOP HEADER (Fully Protected from Android Status Bar Overlap) */}
+      {/* 1. CLEAN WHITE & GOLDEN TOP HEADER */}
       <View
         style={[
           styles.topHeader,
           {
             paddingTop: safeTopPadding,
+            backgroundColor: pal.surface,
+            borderBottomColor: pal.border,
           },
         ]}
       >
-        <View style={styles.headerLeftCol}>
-          <View style={styles.headerBrandRow}>
-            {/* Logo Mark: Graduation Cap + K Letter */}
-            <View style={styles.logoMarkBox}>
-              <GraduationCap size={15} color="#38bdf8" style={styles.logoCapIcon} />
-              <Text style={styles.logoLetterK}>K</Text>
-            </View>
-
-            <View style={styles.brandTitleCol}>
-              <View style={styles.titleLine}>
-                <Text style={styles.brandTitleText}>KAMPUS</Text>
-                <View style={styles.campusBadge}>
-                  <ShieldCheck size={10} color="#38bdf8" />
-                  <Text style={styles.campusBadgeText}>STUDENT</Text>
-                </View>
-              </View>
-
-              <Text style={styles.greetingText} numberOfLines={1}>
-                {getGreeting()}, <Text style={styles.studentNameHighlight}>{studentFirstName}</Text> 👋
+        <View style={styles.headerLeftRow}>
+          <View
+            style={
+              pal.isDark
+                ? [styles.darkMiniLogoBox, { backgroundColor: '#FFFFFF' }]
+                : undefined
+            }
+          >
+            <Image
+              source={require('../../assets/kampus-logo-clear.png')}
+              style={styles.headerLogo}
+              resizeMode="contain"
+              accessibilityLabel="KAMPUS Official Logo"
+            />
+          </View>
+          <View style={[styles.headerDivider, { backgroundColor: pal.border }]} />
+          <View style={{ flex: 1 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Text style={[styles.greetingText, { color: pal.text }]} numberOfLines={1}>
+                {getGreeting()},{' '}
+                <Text style={{ color: KAMPUS_BRAND.orange, fontWeight: '900' }}>{studentFirstName}</Text>
               </Text>
             </View>
+            <Text style={[styles.collegeSubText, { color: pal.textSecondary }]} numberOfLines={1}>
+              {user?.college ? `${user.college} · ` : ''}Sem {user?.semester || '1'} · Your Student Life, Connected
+            </Text>
           </View>
-
-          <Text style={styles.collegeSubtitleText} numberOfLines={1}>
-            {user?.college ? `${user.college} • ` : ''}Your student life, connected.
-          </Text>
         </View>
 
         <View style={styles.headerRightCol}>
-          {/* Notification Button with Badge */}
           <TouchableOpacity
-            style={styles.notificationBtn}
+            style={[styles.notificationBtn, { backgroundColor: pal.inputBg, borderColor: pal.border }]}
             onPress={() => navigation.navigate('Notifications')}
-            activeOpacity={0.7}
+            activeOpacity={0.75}
+            accessibilityLabel="Notifications"
           >
-            <Bell size={20} color="#f8fafc" />
+            <Bell size={19} color={pal.text} />
             {unreadNotifs > 0 && (
               <View style={styles.notificationBadge}>
                 <Text style={styles.notificationBadgeText}>
@@ -562,11 +538,11 @@ export const HomeScreen = ({ navigation }: any) => {
             )}
           </TouchableOpacity>
 
-          {/* Student Profile Avatar with Online Dot */}
           <TouchableOpacity
             style={styles.profileAvatarBtn}
             onPress={() => navigation.navigate('Profile')}
             activeOpacity={0.85}
+            accessibilityLabel="Student Profile"
           >
             <Image
               source={{
@@ -581,33 +557,132 @@ export const HomeScreen = ({ navigation }: any) => {
         </View>
       </View>
 
-      {/* 2. MAIN SCROLLABLE DASHBOARD */}
+      {/* Thin Signature Golden Accent Strip */}
+      <View style={styles.goldAccentHairline} />
+
+      {/* 2. SCROLLABLE DASHBOARD */}
       <ScrollView
         contentContainerStyle={styles.scrollContent}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#38bdf8" />}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={KAMPUS_BRAND.orange} />
+        }
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
-        {/* Search Bar with Filter Icon */}
-        <View style={styles.searchBarWrapper}>
-          <Search size={18} color="#94a3b8" style={styles.searchIcon} />
+        {/* Working Universal Search Bar */}
+        <View
+          style={[
+            styles.searchBarWrapper,
+            { backgroundColor: pal.inputBg, borderColor: cleanSearch ? KAMPUS_BRAND.orange : pal.border },
+          ]}
+        >
+          <Search size={17} color={pal.textMuted} style={{ marginRight: 10 }} />
           <TextInput
-            style={styles.searchInput}
-            placeholder="Search campus, notes, events..."
-            placeholderTextColor="#64748b"
+            style={[styles.searchInput, { color: pal.text }]}
+            placeholder="Search colleges, notes, events, AI, modules..."
+            placeholderTextColor={pal.textMuted}
             value={searchQuery}
             onChangeText={setSearchQuery}
           />
-          <TouchableOpacity
-            style={styles.filterBtn}
-            onPress={() => navigation.navigate('StudyHub')}
-            activeOpacity={0.7}
-          >
-            <SlidersHorizontal size={16} color="#38bdf8" />
-          </TouchableOpacity>
+          {cleanSearch ? (
+            <TouchableOpacity onPress={() => setSearchQuery('')} style={{ padding: 6 }}>
+              <X size={16} color={pal.textMuted} />
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              style={[styles.filterBtn, { backgroundColor: pal.surface, borderColor: pal.border }]}
+              onPress={() => navigation.navigate('CollegeExplorer')}
+              activeOpacity={0.75}
+            >
+              <SlidersHorizontal size={15} color={KAMPUS_BRAND.orange} />
+            </TouchableOpacity>
+          )}
         </View>
 
-        {/* 3. FEATURED HERO CAROUSEL (Auto-sliding + Gesture Swipe) */}
-        <View style={styles.heroCarouselWrapper}>
+        {/* Live Filtered Search Results Panel */}
+        {cleanSearch ? (
+          <View style={[styles.searchResultsCard, { backgroundColor: pal.surface, borderColor: pal.border }]}>
+            <Text style={[styles.searchResultsHeading, { color: pal.text }]}>
+              Quick Search Results ({matchedModules.length + matchedEvents.length})
+            </Text>
+
+            {matchedModules.map((mod) => {
+              const IconComp = mod.icon;
+              return (
+                <TouchableOpacity
+                  key={mod.id}
+                  onPress={() => {
+                    setSearchQuery('');
+                    navigation.navigate(mod.route);
+                  }}
+                  style={[styles.searchResultRow, { borderBottomColor: pal.border }]}
+                >
+                  <View style={[styles.searchRowIcon, { backgroundColor: pal.inputBg }]}>
+                    <IconComp size={16} color={KAMPUS_BRAND.navy} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: pal.text, fontWeight: '700', fontSize: 13.5 }}>{mod.title}</Text>
+                    <Text style={{ color: pal.textSecondary, fontSize: 11.5 }}>{mod.subtitle}</Text>
+                  </View>
+                  <ChevronRight size={16} color={KAMPUS_BRAND.orange} />
+                </TouchableOpacity>
+              );
+            })}
+
+            {matchedEvents.map((ev) => (
+              <TouchableOpacity
+                key={ev.id}
+                onPress={() => {
+                  setSearchQuery('');
+                  navigation.navigate('CampusLife');
+                }}
+                style={[styles.searchResultRow, { borderBottomColor: pal.border }]}
+              >
+                <View style={[styles.searchRowIcon, { backgroundColor: 'rgba(247, 148, 29, 0.14)' }]}>
+                  <Calendar size={16} color={KAMPUS_BRAND.orange} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: pal.text, fontWeight: '700', fontSize: 13.5 }} numberOfLines={1}>
+                    {ev.title}
+                  </Text>
+                  <Text style={{ color: pal.textSecondary, fontSize: 11.5 }}>
+                    {ev.date} · {ev.venue}
+                  </Text>
+                </View>
+                <ChevronRight size={16} color={KAMPUS_BRAND.orange} />
+              </TouchableOpacity>
+            ))}
+
+            {matchedModules.length === 0 && matchedEvents.length === 0 && (
+              <View style={{ paddingVertical: 8, gap: 8 }}>
+                <Text style={{ color: pal.textSecondary, fontSize: 12.5 }}>
+                  No local shortcut matched "{searchQuery}". Jump straight to:
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {[
+                    { label: 'College Explorer', route: 'CollegeExplorer' },
+                    { label: 'Community', route: 'Community' },
+                    { label: 'Study Hub', route: 'StudyHub' },
+                  ].map((jump) => (
+                    <TouchableOpacity
+                      key={jump.route}
+                      onPress={() => {
+                        setSearchQuery('');
+                        navigation.navigate(jump.route);
+                      }}
+                      style={styles.jumpChip}
+                    >
+                      <Text style={styles.jumpChipText}>{jump.label} →</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            )}
+          </View>
+        ) : null}
+
+        {/* 3. FEATURED HERO CAROUSEL (White + Golden + Deep Navy Frame) */}
+        <View style={{ marginBottom: 20 }}>
           <ScrollView
             ref={heroScrollRef}
             horizontal
@@ -637,35 +712,38 @@ export const HomeScreen = ({ navigation }: any) => {
                   {
                     width: HERO_CARD_WIDTH,
                     marginRight: index === heroSlides.length - 1 ? 0 : 14,
+                    borderColor: pal.border,
                   },
                 ]}
               >
-                <Image source={{ uri: slide.image }} style={styles.heroCardImage} resizeMode="cover" />
-                <View style={styles.heroGradientBackdrop}>
-                  {/* Badge */}
-                  <View style={styles.heroCrownBadge}>
-                    <Crown size={11} color="#facc15" fill="#facc15" />
-                    <Text style={styles.heroCrownBadgeText}>{slide.badge}</Text>
+                <Image
+                  source={slide.localImage ? slide.localImage : { uri: slide.uri }}
+                  style={styles.heroCardImage}
+                  resizeMode="cover"
+                />
+                <View style={styles.heroScrimBackdrop}>
+                  <View style={styles.heroTopPill}>
+                    <Crown size={11} color={KAMPUS_BRAND.orange} fill={KAMPUS_BRAND.orange} />
+                    <Text style={styles.heroTopPillText}>{slide.badge}</Text>
                   </View>
 
-                  <View style={styles.heroTextContent}>
+                  <View>
                     <Text style={styles.heroTitle1}>{slide.title}</Text>
-                    <Text style={styles.heroTitle2}>{slide.subtitle}</Text>
+                    <Text style={styles.heroTitleGold}>{slide.subtitle}</Text>
                     <Text style={styles.heroDesc} numberOfLines={2}>
                       {slide.description}
                     </Text>
 
                     <TouchableOpacity
                       style={styles.heroCtaBtn}
-                      activeOpacity={0.85}
+                      activeOpacity={0.86}
                       onPress={() => navigation.navigate(slide.route)}
                     >
                       <Text style={styles.heroCtaBtnText}>{slide.cta}</Text>
-                      <ArrowRight size={13} color="#070d1e" style={{ marginLeft: 4 }} />
+                      <ArrowRight size={13} color={KAMPUS_BRAND.navy} style={{ marginLeft: 5 }} />
                     </TouchableOpacity>
                   </View>
 
-                  {/* Pagination Dots */}
                   <View style={styles.paginationRow}>
                     {heroSlides.map((_, i) => (
                       <View
@@ -683,102 +761,114 @@ export const HomeScreen = ({ navigation }: any) => {
           </ScrollView>
         </View>
 
-        {/* 4. FEATURED HIGHLIGHTS (Horizontal Swipeable Row) */}
+        {/* 4. FEATURED HIGHLIGHTS (Clean Airy White Cards) */}
         <View style={styles.sectionHeaderRow}>
           <View style={styles.sectionHeaderLeft}>
-            <Sparkles size={17} color="#38bdf8" />
-            <Text style={styles.sectionHeading}>Featured Highlights</Text>
+            <Sparkles size={17} color={KAMPUS_BRAND.orange} />
+            <Text style={[styles.sectionHeading, { color: pal.text }]}>Featured Highlights</Text>
           </View>
-          <Text style={styles.sectionMetaTag}>Highlights</Text>
+          <Text style={[styles.sectionMetaTag, { color: KAMPUS_BRAND.orange }]}>CURATED</Text>
         </View>
 
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.featuredSliderContainer}
+          contentContainerStyle={styles.horizontalSlider}
         >
           {featuredHighlights.map((feat) => {
             const IconComp = feat.icon;
             return (
               <TouchableOpacity
                 key={feat.id}
-                style={[
-                  styles.featuredCard,
-                  {
-                    backgroundColor: feat.bgGlow,
-                    borderColor: feat.gradientBorder + '50',
-                  },
-                ]}
+                style={[styles.featuredCard, { backgroundColor: pal.surface, borderColor: pal.border }]}
                 onPress={() => navigation.navigate(feat.route)}
-                activeOpacity={0.82}
+                activeOpacity={0.84}
               >
                 <View style={styles.featuredCardTopRow}>
-                  <View style={[styles.featuredIconBox, { backgroundColor: feat.gradientBorder + '25' }]}>
-                    <IconComp size={20} color={feat.iconColor} />
+                  <View
+                    style={[
+                      styles.featuredIconBox,
+                      { backgroundColor: pal.isDark ? '#182133' : '#F4F7FB' },
+                    ]}
+                  >
+                    <IconComp size={19} color={pal.isDark ? KAMPUS_BRAND.orange : KAMPUS_BRAND.navy} />
                   </View>
-                  <View style={[styles.featuredBadgePill, { backgroundColor: feat.badgeColor }]}>
-                    <Text style={styles.featuredBadgePillText}>{feat.badge}</Text>
+                  <View style={styles.featuredBadgePill}>
+                    <Text style={styles.featuredBadgeText}>{feat.badge}</Text>
                   </View>
                 </View>
 
-                <Text style={styles.featuredCardTitle} numberOfLines={1}>
+                <Text style={[styles.featuredTitle, { color: pal.text }]} numberOfLines={1}>
                   {feat.title}
                 </Text>
-                <Text style={styles.featuredCardDesc} numberOfLines={2}>
+                <Text style={[styles.featuredDesc, { color: pal.textSecondary }]} numberOfLines={2}>
                   {feat.desc}
                 </Text>
 
-                <View style={styles.featuredCardFooter}>
-                  <Text style={[styles.featuredCtaText, { color: feat.iconColor }]}>{feat.cta}</Text>
-                </View>
+                <Text style={styles.featuredCta}>{feat.cta}</Text>
               </TouchableOpacity>
             );
           })}
         </ScrollView>
 
-        {/* 5. EXPLORE KAMPUS — THE 10 MODULES (Interactive Slide Deck & Grid View) */}
-        <View style={[styles.sectionHeaderRow, { marginTop: Spacing.md }]}>
+        {/* 5. EXPLORE KAMPUS — ALL 10 MODULES */}
+        <View style={[styles.sectionHeaderRow, { marginTop: 18 }]}>
           <View style={styles.sectionHeaderLeft}>
-            <Compass size={18} color="#38bdf8" />
-            <Text style={styles.sectionHeading}>Explore KAMPUS</Text>
+            <Compass size={18} color={KAMPUS_BRAND.navy} />
+            <Text style={[styles.sectionHeading, { color: pal.text }]}>Explore KAMPUS</Text>
           </View>
-          
-          {/* Segmented View Switcher: Slide Deck or Grid View */}
-          <View style={styles.viewModeToggleRow}>
+
+          <View style={[styles.viewModeToggleRow, { backgroundColor: pal.pillBg }]}>
             <TouchableOpacity
-              style={[styles.modeToggleBtn, modulesViewMode === 'slider' && styles.activeModeToggleBtn]}
+              style={[
+                styles.modeToggleBtn,
+                modulesViewMode === 'slider' && { backgroundColor: KAMPUS_BRAND.navy },
+              ]}
               onPress={() => setModulesViewMode('slider')}
               activeOpacity={0.8}
             >
-              <LayoutList size={12} color={modulesViewMode === 'slider' ? '#ffffff' : '#94a3b8'} />
-              <Text style={[styles.modeToggleText, modulesViewMode === 'slider' && styles.activeModeToggleText]}>
+              <LayoutList size={12} color={modulesViewMode === 'slider' ? '#FFFFFF' : pal.textSecondary} />
+              <Text
+                style={[
+                  styles.modeToggleText,
+                  { color: modulesViewMode === 'slider' ? '#FFFFFF' : pal.textSecondary },
+                ]}
+              >
                 Slide Deck
               </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.modeToggleBtn, modulesViewMode === 'grid' && styles.activeModeToggleBtn]}
+              style={[
+                styles.modeToggleBtn,
+                modulesViewMode === 'grid' && { backgroundColor: KAMPUS_BRAND.navy },
+              ]}
               onPress={() => setModulesViewMode('grid')}
               activeOpacity={0.8}
             >
-              <LayoutGrid size={12} color={modulesViewMode === 'grid' ? '#ffffff' : '#94a3b8'} />
-              <Text style={[styles.modeToggleText, modulesViewMode === 'grid' && styles.activeModeToggleText]}>
+              <LayoutGrid size={12} color={modulesViewMode === 'grid' ? '#FFFFFF' : pal.textSecondary} />
+              <Text
+                style={[
+                  styles.modeToggleText,
+                  { color: modulesViewMode === 'grid' ? '#FFFFFF' : pal.textSecondary },
+                ]}
+              >
                 Grid View
               </Text>
             </TouchableOpacity>
           </View>
         </View>
-        <Text style={styles.sectionSubheading}>
+        <Text style={[styles.sectionSubheading, { color: pal.textSecondary }]}>
           {modulesViewMode === 'slider'
-            ? 'Swipe horizontally to explore all 10 campus modules.'
-            : 'Spacious 2-column view of all 10 modules.'}
+            ? 'Swipe horizontally to access all 10 KAMPUS modules.'
+            : 'All 10 student modules in a crisp 2-column grid.'}
         </Text>
 
         {modulesViewMode === 'slider' ? (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.modulesSliderContainer}
+            contentContainerStyle={styles.horizontalSlider}
           >
             {coreModules.map((item) => {
               const IconComponent = item.icon;
@@ -787,28 +877,39 @@ export const HomeScreen = ({ navigation }: any) => {
                   key={item.id}
                   style={[
                     styles.moduleSliderCard,
-                    item.isAi && styles.aiModuleCardGlow,
+                    {
+                      backgroundColor: pal.surface,
+                      borderColor: item.isAi ? KAMPUS_BRAND.orange : pal.border,
+                    },
                   ]}
                   onPress={() => navigation.navigate(item.route)}
-                  activeOpacity={0.8}
+                  activeOpacity={0.82}
                 >
                   <View style={styles.moduleCardTopRow}>
-                    <View style={[styles.moduleIconBox, { backgroundColor: item.iconBg }]}>
-                      <IconComponent size={22} color={item.iconColor} />
+                    <View
+                      style={[
+                        styles.moduleIconBox,
+                        { backgroundColor: pal.isDark ? '#182133' : '#F4F7FB' },
+                      ]}
+                    >
+                      <IconComponent
+                        size={20}
+                        color={item.isAi ? KAMPUS_BRAND.orange : pal.isDark ? KAMPUS_BRAND.orange : KAMPUS_BRAND.navy}
+                      />
                     </View>
                     {item.isAi ? (
                       <View style={styles.aiBadgeTag}>
-                        <Text style={styles.aiBadgeTagText}>SMART</Text>
+                        <Text style={styles.aiBadgeText}>SMART</Text>
                       </View>
                     ) : (
-                      <ChevronRight size={15} color="#64748b" />
+                      <ChevronRight size={15} color={pal.textMuted} />
                     )}
                   </View>
 
-                  <Text style={styles.moduleCardTitle} numberOfLines={1}>
+                  <Text style={[styles.moduleCardTitle, { color: pal.text }]} numberOfLines={1}>
                     {item.title}
                   </Text>
-                  <Text style={styles.moduleCardSubtitle} numberOfLines={1}>
+                  <Text style={[styles.moduleCardSubtitle, { color: pal.textSecondary }]} numberOfLines={1}>
                     {item.subtitle}
                   </Text>
                 </TouchableOpacity>
@@ -824,29 +925,40 @@ export const HomeScreen = ({ navigation }: any) => {
                   key={item.id}
                   style={[
                     styles.moduleTwoColCard,
-                    { width: MODULE_CARD_WIDTH },
-                    item.isAi && styles.aiModuleCardGlow,
+                    {
+                      width: MODULE_CARD_WIDTH,
+                      backgroundColor: pal.surface,
+                      borderColor: item.isAi ? KAMPUS_BRAND.orange : pal.border,
+                    },
                   ]}
                   onPress={() => navigation.navigate(item.route)}
-                  activeOpacity={0.8}
+                  activeOpacity={0.82}
                 >
                   <View style={styles.moduleCardTopRow}>
-                    <View style={[styles.moduleIconBox, { backgroundColor: item.iconBg }]}>
-                      <IconComponent size={22} color={item.iconColor} />
+                    <View
+                      style={[
+                        styles.moduleIconBox,
+                        { backgroundColor: pal.isDark ? '#182133' : '#F4F7FB' },
+                      ]}
+                    >
+                      <IconComponent
+                        size={20}
+                        color={item.isAi ? KAMPUS_BRAND.orange : pal.isDark ? KAMPUS_BRAND.orange : KAMPUS_BRAND.navy}
+                      />
                     </View>
                     {item.isAi ? (
                       <View style={styles.aiBadgeTag}>
-                        <Text style={styles.aiBadgeTagText}>SMART</Text>
+                        <Text style={styles.aiBadgeText}>SMART</Text>
                       </View>
                     ) : (
-                      <ChevronRight size={15} color="#64748b" />
+                      <ChevronRight size={15} color={pal.textMuted} />
                     )}
                   </View>
 
-                  <Text style={styles.moduleCardTitle} numberOfLines={1}>
+                  <Text style={[styles.moduleCardTitle, { color: pal.text }]} numberOfLines={1}>
                     {item.title}
                   </Text>
-                  <Text style={styles.moduleCardSubtitle} numberOfLines={1}>
+                  <Text style={[styles.moduleCardSubtitle, { color: pal.textSecondary }]} numberOfLines={1}>
                     {item.subtitle}
                   </Text>
                 </TouchableOpacity>
@@ -855,60 +967,71 @@ export const HomeScreen = ({ navigation }: any) => {
           </View>
         )}
 
-        {/* 6. UPCOMING CAMPUS EVENTS (Horizontal Swipeable Cards) */}
-        <View style={[styles.sectionHeaderRow, { marginTop: Spacing.lg }]}>
+        {/* 6. UPCOMING CAMPUS EVENTS (Live CampusLife Data) */}
+        <View style={[styles.sectionHeaderRow, { marginTop: 22 }]}>
           <View style={styles.sectionHeaderLeft}>
-            <Calendar size={18} color="#f97316" />
-            <Text style={styles.sectionHeading}>Upcoming Campus Events</Text>
+            <Calendar size={18} color={KAMPUS_BRAND.orange} />
+            <Text style={[styles.sectionHeading, { color: pal.text }]}>Upcoming Campus Events</Text>
           </View>
           <TouchableOpacity onPress={() => navigation.navigate('CampusLife')}>
-            <Text style={styles.viewAllLinkText}>View All →</Text>
+            <Text style={styles.viewAllGoldLink}>View All →</Text>
           </TouchableOpacity>
         </View>
 
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.eventsSliderContainer}
+          contentContainerStyle={styles.horizontalSlider}
         >
-          {upcomingEvents.map((evt) => (
-            <View key={evt.id} style={[styles.eventCardItem, { width: EVENT_CARD_WIDTH }]}>
+          {displayedEvents.map((evt) => (
+            <View
+              key={evt.id}
+              style={[
+                styles.eventCardItem,
+                { width: EVENT_CARD_WIDTH, backgroundColor: pal.surface, borderColor: pal.border },
+              ]}
+            >
               <View style={styles.eventImageContainer}>
-                <Image source={{ uri: evt.image }} style={styles.eventImageCover} />
-                <View style={styles.eventDateTag}>
-                  <Text style={styles.eventDateDayText}>{evt.day}</Text>
-                  <Text style={styles.eventDateMonthText}>{evt.month}</Text>
+                <Image source={{ uri: evt.image }} style={styles.eventImageCover} resizeMode="cover" />
+                <View style={styles.eventDatePill}>
+                  <Text style={styles.eventDateText}>{evt.date}</Text>
                 </View>
                 <View style={styles.eventCategoryBadge}>
-                  <Text style={styles.eventCategoryBadgeText}>{evt.category}</Text>
+                  <Text style={styles.eventCategoryText}>{evt.category}</Text>
                 </View>
               </View>
 
               <View style={styles.eventBodyBox}>
-                <Text style={styles.eventTitleHeading} numberOfLines={1}>
+                <Text style={[styles.eventTitleHeading, { color: pal.text }]} numberOfLines={1}>
                   {evt.title}
                 </Text>
 
-                <View style={styles.eventMetaInfoRow}>
-                  <View style={styles.metaInfoChip}>
-                    <MapPin size={12} color="#94a3b8" />
-                    <Text style={styles.metaInfoText}>{evt.venue}</Text>
+                <View style={styles.eventMetaRow}>
+                  <View style={styles.metaChip}>
+                    <MapPin size={12} color={pal.textMuted} />
+                    <Text style={[styles.metaChipText, { color: pal.textSecondary }]} numberOfLines={1}>
+                      {evt.venue}
+                    </Text>
                   </View>
-                  <View style={styles.metaInfoChip}>
-                    <Clock size={12} color="#94a3b8" />
-                    <Text style={styles.metaInfoText}>{evt.time}</Text>
+                  <View style={styles.metaChip}>
+                    <Clock size={12} color={pal.textMuted} />
+                    <Text style={[styles.metaChipText, { color: pal.textSecondary }]}>{evt.time}</Text>
                   </View>
                 </View>
 
-                <View style={styles.eventCardActionRow}>
-                  <Text style={styles.eventAttendeesBadge}>{evt.attendees}</Text>
+                <View style={styles.eventActionRow}>
+                  <Text style={[styles.spotsText, { color: pal.textSecondary }]}>
+                    {evt.registeredCount}+ Attending
+                  </Text>
                   <TouchableOpacity
-                    style={styles.eventRegisterButton}
+                    style={styles.eventRegisterBtn}
                     onPress={() => navigation.navigate('CampusLife')}
-                    activeOpacity={0.8}
+                    activeOpacity={0.85}
                   >
-                    <Text style={styles.eventRegisterButtonText}>Register Now</Text>
-                    <ArrowRight size={12} color="#ffffff" style={{ marginLeft: 4 }} />
+                    <Text style={styles.eventRegisterBtnText}>
+                      {evt.isRegistered ? 'Registered' : 'Register Now'}
+                    </Text>
+                    <ArrowRight size={12} color="#FFFFFF" style={{ marginLeft: 4 }} />
                   </TouchableOpacity>
                 </View>
               </View>
@@ -916,151 +1039,178 @@ export const HomeScreen = ({ navigation }: any) => {
           ))}
         </ScrollView>
 
-        {/* 7. ACADEMIC & STUDY PROGRESS CARD (Donut Progress Gauge) */}
-        <View style={styles.studyProgressContainer}>
-          <View style={styles.studyProgressHeader}>
-            <View style={styles.studyHeaderTitleRow}>
-              <View style={styles.progressIconBadge}>
-                <BarChart2 size={18} color="#38bdf8" />
+        {/* 7. STUDY PROGRESS CARD (Clean Unclipped Columns + Gold-Navy Donut) */}
+        <View style={[styles.progressCard, { backgroundColor: pal.surface, borderColor: pal.border }]}>
+          <View style={styles.progressHeaderRow}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+              <View style={[styles.progressIconBox, { backgroundColor: pal.isDark ? '#182133' : '#F4F7FB' }]}>
+                <BarChart2 size={18} color={pal.isDark ? KAMPUS_BRAND.orange : KAMPUS_BRAND.navy} />
               </View>
-              <View>
-                <Text style={styles.progressCardHeading}>Your Study Progress</Text>
-                <Text style={styles.progressCardSubheading}>Semester 4 • On Track for Distinction</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.progressHeading, { color: pal.text }]}>Your Study Progress</Text>
+                <Text style={[styles.progressSub, { color: pal.textSecondary }]}>
+                  Semester {user?.semester || '1'} · {totalTasks > 0 ? `${doneTasks}/${totalTasks} Tasks` : 'Active Planner'}
+                </Text>
               </View>
             </View>
-            <View style={styles.streakIndicatorBadge}>
-              <Flame size={14} color="#f97316" fill="#f97316" />
-              <Text style={styles.streakIndicatorText}>5 Day Streak</Text>
-            </View>
-          </View>
 
-          {/* Donut Gauge & Metrics Row */}
-          <View style={styles.donutGaugeRow}>
-            <DonutProgress percentage={72} size={84} strokeWidth={8} />
-
-            <View style={styles.donutStatsCol}>
-              <View style={styles.donutStatItem}>
-                <Text style={styles.donutStatValue}>72%</Text>
-                <Text style={styles.donutStatLabel}>Syllabus Covered</Text>
-              </View>
-              <View style={styles.donutStatDivider} />
-              <View style={styles.donutStatItem}>
-                <Text style={styles.donutStatValue}>18</Text>
-                <Text style={styles.donutStatLabel}>Notes Saved</Text>
-              </View>
-              <View style={styles.donutStatDivider} />
-              <View style={styles.donutStatItem}>
-                <Text style={styles.donutStatValue}>14.5h</Text>
-                <Text style={styles.donutStatLabel}>Study Hours</Text>
-              </View>
+            <View style={styles.streakPill}>
+              <Flame size={13} color={KAMPUS_BRAND.orange} fill={KAMPUS_BRAND.orange} />
+              <Text style={styles.streakText}>{focusSessions} Sessions</Text>
             </View>
           </View>
 
-          <View style={styles.progressBottomActionRow}>
-            <Text style={styles.progressMotivationalQuote}>Great progress! Keep it up 💪</Text>
+          <View style={[styles.donutRow, { backgroundColor: pal.inputBg }]}>
+            <DonutProgress
+              percentage={progressPct}
+              size={84}
+              strokeWidth={8}
+              trackColor={pal.border}
+              textColor={pal.text}
+              subColor={pal.textSecondary}
+            />
+
+            <View style={styles.statsColumnsRow}>
+              <View style={styles.statColumnItem}>
+                <Text style={[styles.statVal, { color: pal.text }]}>{progressPct}%</Text>
+                <Text style={[styles.statLbl, { color: pal.textSecondary }]}>Tasks</Text>
+              </View>
+              <View style={[styles.statDivider, { backgroundColor: pal.border }]} />
+              <View style={styles.statColumnItem}>
+                <Text style={[styles.statVal, { color: pal.text }]}>{notesCount}</Text>
+                <Text style={[styles.statLbl, { color: pal.textSecondary }]}>Notes</Text>
+              </View>
+              <View style={[styles.statDivider, { backgroundColor: pal.border }]} />
+              <View style={styles.statColumnItem}>
+                <Text style={[styles.statVal, { color: KAMPUS_BRAND.orange }]}>{focusHours}</Text>
+                <Text style={[styles.statLbl, { color: pal.textSecondary }]}>Focus</Text>
+              </View>
+            </View>
+          </View>
+
+          <View style={styles.progressFooterRow}>
+            <Text style={[styles.progressQuote, { color: pal.textSecondary }]}>
+              Keep building daily consistency!
+            </Text>
             <TouchableOpacity
-              style={styles.viewProgressBtn}
-              onPress={() => navigation.navigate('StudyHub')}
+              style={[styles.schedulePillBtn, { borderColor: KAMPUS_BRAND.orange }]}
+              onPress={() => navigation.navigate('StudentToolkit')}
               activeOpacity={0.8}
             >
-              <Text style={styles.viewProgressBtnText}>View Schedule</Text>
-              <ChevronRight size={14} color="#38bdf8" />
+              <Text style={[styles.schedulePillText, { color: pal.text }]}>View Schedule</Text>
+              <ChevronRight size={14} color={KAMPUS_BRAND.orange} />
             </TouchableOpacity>
           </View>
         </View>
 
-        {/* 8. RECENT ACTIVITY FEED */}
-        <View style={[styles.sectionHeaderRow, { marginTop: Spacing.lg }]}>
+        {/* 8. RECENT ACTIVITY */}
+        <View style={[styles.sectionHeaderRow, { marginTop: 22 }]}>
           <View style={styles.sectionHeaderLeft}>
-            <Zap size={18} color="#facc15" fill="#facc15" />
-            <Text style={styles.sectionHeading}>Recent Activity</Text>
+            <Zap size={17} color={KAMPUS_BRAND.orange} fill={KAMPUS_BRAND.orange} />
+            <Text style={[styles.sectionHeading, { color: pal.text }]}>Recent Activity</Text>
           </View>
           <TouchableOpacity onPress={() => navigation.navigate('StudyHub')}>
-            <Text style={styles.viewAllLinkText}>View All →</Text>
+            <Text style={styles.viewAllGoldLink}>View All →</Text>
           </TouchableOpacity>
         </View>
 
-        <View style={styles.recentActivityBox}>
+        <View style={[styles.activityCard, { backgroundColor: pal.surface, borderColor: pal.border }]}>
           {recentActivities.map((act, idx) => {
             const ActIcon = act.icon;
             const isLast = idx === recentActivities.length - 1;
             return (
-              <View key={act.id} style={[styles.activityRowItem, !isLast && styles.activityRowDivider]}>
-                <View style={[styles.activityIconCircle, { backgroundColor: act.iconBg }]}>
-                  <ActIcon size={16} color={act.iconColor} />
+              <TouchableOpacity
+                key={act.id}
+                onPress={() => navigation.navigate(act.route)}
+                activeOpacity={0.78}
+                style={[
+                  styles.activityRowItem,
+                  !isLast && { borderBottomWidth: 1, borderBottomColor: pal.border },
+                ]}
+              >
+                <View style={[styles.activityIconCircle, { backgroundColor: pal.isDark ? '#182133' : '#F4F7FB' }]}>
+                  <ActIcon size={16} color={pal.isDark ? KAMPUS_BRAND.orange : KAMPUS_BRAND.navy} />
                 </View>
-                <View style={styles.activityTextCol}>
-                  <View style={styles.activityTitleHeaderRow}>
-                    <Text style={styles.activityItemTitle}>{act.title}</Text>
-                    <Text style={styles.activityTimeText}>{act.time}</Text>
+                <View style={{ flex: 1 }}>
+                  <View style={styles.activityHeaderRow}>
+                    <Text style={[styles.activityTitle, { color: pal.text }]}>{act.title}</Text>
+                    <Text style={[styles.activityTime, { color: KAMPUS_BRAND.orange }]}>{act.time}</Text>
                   </View>
-                  <Text style={styles.activityItemDesc} numberOfLines={1}>
+                  <Text style={[styles.activityDesc, { color: pal.textSecondary }]} numberOfLines={1}>
                     {act.desc}
                   </Text>
                 </View>
-              </View>
+              </TouchableOpacity>
             );
           })}
         </View>
 
-        {/* 9. QUICK ACTION SHORTCUTS (Horizontal Slider) */}
-        <View style={[styles.sectionHeaderRow, { marginTop: Spacing.lg }]}>
+        {/* 9. QUICK ACTIONS */}
+        <View style={[styles.sectionHeaderRow, { marginTop: 22 }]}>
           <View style={styles.sectionHeaderLeft}>
-            <Star size={18} color="#facc15" fill="#facc15" />
-            <Text style={styles.sectionHeading}>Quick Actions</Text>
+            <Star size={17} color={KAMPUS_BRAND.orange} fill={KAMPUS_BRAND.orange} />
+            <Text style={[styles.sectionHeading, { color: pal.text }]}>Quick Actions</Text>
           </View>
         </View>
 
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.quickActionsSlider}
+          contentContainerStyle={styles.horizontalSlider}
         >
           {quickActions.map((qa) => {
             const QaIcon = qa.icon;
             return (
               <TouchableOpacity
                 key={qa.id}
-                style={styles.quickActionPill}
+                style={[styles.quickActionPill, { backgroundColor: pal.surface, borderColor: pal.border }]}
                 onPress={() => navigation.navigate(qa.route)}
                 activeOpacity={0.8}
               >
-                <View style={[styles.qaIconCircle, { backgroundColor: qa.bg }]}>
-                  <QaIcon size={16} color={qa.color} />
+                <View style={[styles.qaIconCircle, { backgroundColor: pal.isDark ? '#182133' : '#F4F7FB' }]}>
+                  <QaIcon size={15} color={pal.isDark ? KAMPUS_BRAND.orange : KAMPUS_BRAND.navy} />
                 </View>
-                <Text style={styles.quickActionLabelText}>{qa.label}</Text>
+                <Text style={[styles.qaLabelText, { color: pal.text }]}>{qa.label}</Text>
               </TouchableOpacity>
             );
           })}
         </ScrollView>
 
-        {/* 10. REWARDS & HONORS CARD */}
+        {/* 10. SIGNATURE GOLDEN & WHITE CAMPUS REWARDS BANNER */}
         <TouchableOpacity
-          style={styles.rewardsCardContainer}
-          activeOpacity={0.88}
+          style={[
+            styles.rewardsBanner,
+            { backgroundColor: pal.isDark ? '#1C1914' : '#FFFBF2', borderColor: KAMPUS_BRAND.orange },
+          ]}
+          activeOpacity={0.86}
           onPress={() => navigation.navigate('StudentToolkit')}
         >
-          <View style={styles.rewardsTrophyCircle}>
-            <Award size={34} color="#f59e0b" />
+          <View style={styles.rewardsIconWrap}>
+            <Award size={28} color={KAMPUS_BRAND.orange} />
           </View>
-          <View style={styles.rewardsTextDetails}>
-            <View style={styles.rewardsTitleBadgeRow}>
-              <Text style={styles.rewardsMainTitle}>Earn Campus Rewards</Text>
+          <View style={{ flex: 1 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <Text style={[styles.rewardsTitle, { color: pal.text }]}>Campus Rewards</Text>
               <View style={styles.coinsPill}>
-                <Text style={styles.coinsPillText}>450 Coins</Text>
+                <Text style={styles.coinsPillText}>{karmaCoins} Coins</Text>
               </View>
             </View>
-            <Text style={styles.rewardsSubtitle}>
-              Complete study goals, share notes and climb the campus leaderboard.
+            <Text style={[styles.rewardsDesc, { color: pal.textSecondary }]}>
+              Complete study tasks, focus sessions & climb the leaderboard.
             </Text>
           </View>
-          <View style={styles.rewardsActionArrow}>
-            <ChevronRight size={18} color="#070d1e" />
+          <View style={styles.rewardsArrowCircle}>
+            <ChevronRight size={18} color="#FFFFFF" />
           </View>
         </TouchableOpacity>
 
-        {/* Generous Bottom Spacing so content is never covered by bottom navigation */}
-        <View style={{ height: Spacing.xl + 50 }} />
+        {/* Bottom Signature Navy & Golden Wave Accent */}
+        <View style={styles.bottomWaveWrap} pointerEvents="none">
+          <Svg width="100%" height={30} viewBox="0 0 390 30" preserveAspectRatio="none">
+            <Path d="M0,30 L0,12 Q120,2 240,20 T390,26 L390,30 Z" fill={KAMPUS_BRAND.navy} />
+            <Path d="M0,18 Q120,7 240,24 L390,28 L390,22 Q240,15 120,0 L0,10 Z" fill={KAMPUS_BRAND.orange} />
+          </Svg>
+        </View>
       </ScrollView>
     </View>
   );
@@ -1069,123 +1219,74 @@ export const HomeScreen = ({ navigation }: any) => {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: '#070d1e',
   },
   topHeader: {
-    paddingHorizontal: PADDING_HORIZONTAL,
-    paddingBottom: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#070d1e',
+    paddingHorizontal: PADDING_HORIZONTAL,
+    paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.07)',
   },
-  headerLeftCol: {
+  headerLeftRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     flex: 1,
+    marginRight: 10,
   },
-  headerBrandRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  logoMarkBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: 'rgba(56, 189, 248, 0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.35)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  logoCapIcon: {
-    position: 'absolute',
-    top: 3,
-    left: 4,
-  },
-  logoLetterK: {
-    fontSize: 22,
-    fontWeight: '900',
-    color: '#38bdf8',
-    marginTop: 5,
-  },
-  brandTitleCol: {
-    justifyContent: 'center',
-  },
-  titleLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  brandTitleText: {
-    fontSize: 19,
-    fontWeight: '900',
-    color: '#ffffff',
-    letterSpacing: 0.5,
-  },
-  campusBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: 'rgba(56, 189, 248, 0.15)',
-    paddingHorizontal: 6,
+  darkMiniLogoBox: {
+    borderRadius: 10,
+    paddingHorizontal: 5,
     paddingVertical: 2,
-    borderRadius: BorderRadius.full,
   },
-  campusBadgeText: {
-    color: '#38bdf8',
-    fontSize: 8.5,
-    fontWeight: '800',
-    letterSpacing: 0.5,
+  headerLogo: {
+    width: 68,
+    height: 44,
+  },
+  headerDivider: {
+    width: 1,
+    height: 30,
+    marginHorizontal: 10,
   },
   greetingText: {
-    fontSize: 12,
-    color: '#94a3b8',
-    fontWeight: '500',
-    marginTop: 1,
+    fontSize: 15,
+    fontWeight: '800',
   },
-  studentNameHighlight: {
-    color: '#ffffff',
-    fontWeight: '700',
-  },
-  collegeSubtitleText: {
+  collegeSubText: {
     fontSize: 11,
-    color: '#64748b',
-    marginTop: 3,
+    fontWeight: '500',
+    marginTop: 2,
   },
   headerRightCol: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
   },
   notificationBtn: {
-    position: 'relative',
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   notificationBadge: {
     position: 'absolute',
-    top: 4,
-    right: 4,
-    backgroundColor: '#ef4444',
-    minWidth: 15,
-    height: 15,
-    borderRadius: 8,
+    top: -3,
+    right: -3,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 8.5,
+    backgroundColor: KAMPUS_BRAND.orange,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 2,
+    paddingHorizontal: 4,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
   },
   notificationBadgeText: {
-    color: '#ffffff',
-    fontSize: 9,
+    color: '#FFFFFF',
+    fontSize: 9.5,
     fontWeight: '900',
   },
   profileAvatarBtn: {
@@ -1196,7 +1297,7 @@ const styles = StyleSheet.create({
     height: 40,
     borderRadius: 20,
     borderWidth: 2,
-    borderColor: '#38bdf8',
+    borderColor: KAMPUS_BRAND.orange,
   },
   avatarOnlineDot: {
     position: 'absolute',
@@ -1204,185 +1305,216 @@ const styles = StyleSheet.create({
     right: 0,
     width: 11,
     height: 11,
-    borderRadius: 6,
+    borderRadius: 5.5,
     backgroundColor: '#10b981',
     borderWidth: 2,
-    borderColor: '#070d1e',
+    borderColor: '#FFFFFF',
+  },
+  goldAccentHairline: {
+    height: 2,
+    backgroundColor: KAMPUS_BRAND.orange,
+    opacity: 0.75,
   },
   scrollContent: {
-    paddingTop: 16,
+    paddingTop: 14,
+    paddingBottom: 8,
   },
   searchBarWrapper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: BorderRadius.full,
-    paddingHorizontal: 16,
-    height: 46,
-    backgroundColor: '#0f172a',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
     marginHorizontal: PADDING_HORIZONTAL,
     marginBottom: 16,
-  },
-  searchIcon: {
-    marginRight: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 48,
+    borderRadius: 24,
+    borderWidth: 1,
+    paddingLeft: 16,
+    paddingRight: 8,
   },
   searchInput: {
     flex: 1,
     fontSize: 13.5,
-    color: '#ffffff',
-    paddingVertical: 0,
+    fontWeight: '500',
   },
   filterBtn: {
-    padding: 6,
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
-    borderRadius: 14,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  heroCarouselWrapper: {
-    marginBottom: 20,
+  searchResultsCard: {
+    marginHorizontal: PADDING_HORIZONTAL,
+    marginBottom: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 14,
+  },
+  searchResultsHeading: {
+    fontSize: 13,
+    fontWeight: '800',
+    marginBottom: 8,
+  },
+  searchResultRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+  },
+  searchRowIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  jumpChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 14,
+    backgroundColor: '#FFF7ED',
+    borderWidth: 1,
+    borderColor: KAMPUS_BRAND.orange,
+  },
+  jumpChipText: {
+    color: KAMPUS_BRAND.navy,
+    fontSize: 12,
+    fontWeight: '700',
   },
   heroCard: {
-    height: 172,
+    height: 196,
     borderRadius: 20,
     overflow: 'hidden',
+    borderWidth: 1,
     position: 'relative',
-    ...Shadows.card,
   },
   heroCardImage: {
+    ...StyleSheet.absoluteFillObject,
     width: '100%',
     height: '100%',
   },
-  heroGradientBackdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(7, 13, 30, 0.78)',
-    padding: 16,
+  heroScrimBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(9, 38, 83, 0.72)',
+    padding: 18,
     justifyContent: 'space-between',
   },
-  heroCrownBadge: {
-    position: 'absolute',
-    top: 12,
-    right: 12,
+  heroTopPill: {
+    alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(15, 23, 42, 0.88)',
-    paddingHorizontal: 9,
-    paddingVertical: 3.5,
-    borderRadius: BorderRadius.full,
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
     borderWidth: 1,
-    borderColor: 'rgba(250, 204, 21, 0.4)',
+    borderColor: 'rgba(247, 148, 29, 0.6)',
   },
-  heroCrownBadgeText: {
-    color: '#ffffff',
-    fontSize: 9.5,
+  heroTopPillText: {
+    color: '#FFFFFF',
+    fontSize: 10,
     fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  heroTextContent: {
-    marginTop: 2,
+    letterSpacing: 0.7,
   },
   heroTitle1: {
-    color: '#ffffff',
-    fontSize: 21,
+    color: '#FFFFFF',
+    fontSize: 22,
     fontWeight: '900',
     letterSpacing: -0.3,
   },
-  heroTitle2: {
-    color: '#facc15',
-    fontSize: 21,
+  heroTitleGold: {
+    color: KAMPUS_BRAND.orange,
+    fontSize: 18,
     fontWeight: '900',
-    letterSpacing: -0.3,
-    marginBottom: 3,
+    marginTop: -2,
   },
   heroDesc: {
-    color: '#cbd5e1',
-    fontSize: 11.5,
-    fontWeight: '500',
-    marginBottom: 12,
-    maxWidth: '85%',
+    color: '#E2E8F0',
+    fontSize: 12.5,
+    lineHeight: 17,
+    marginTop: 4,
   },
   heroCtaBtn: {
+    alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#38bdf8',
-    alignSelf: 'flex-start',
+    marginTop: 10,
+    backgroundColor: '#FFFFFF',
     paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: BorderRadius.full,
+    paddingVertical: 8,
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: KAMPUS_BRAND.orange,
   },
   heroCtaBtnText: {
-    color: '#070d1e',
-    fontSize: 11.5,
+    color: KAMPUS_BRAND.navy,
+    fontSize: 12.5,
     fontWeight: '800',
   },
   paginationRow: {
-    position: 'absolute',
-    bottom: 12,
-    right: 14,
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 5,
+    position: 'absolute',
+    right: 16,
+    bottom: 16,
   },
   pageDot: {
     height: 5,
     borderRadius: 3,
   },
   activePageDot: {
-    width: 16,
-    backgroundColor: '#38bdf8',
+    width: 18,
+    backgroundColor: KAMPUS_BRAND.orange,
   },
   inactivePageDot: {
     width: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.3)',
+    backgroundColor: 'rgba(255,255,255,0.45)',
   },
   sectionHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: PADDING_HORIZONTAL,
-    marginBottom: 6,
+    marginBottom: 10,
   },
   sectionHeaderLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 7,
   },
   sectionHeading: {
-    fontSize: 16,
+    fontSize: 16.5,
     fontWeight: '800',
-    color: '#ffffff',
     letterSpacing: -0.2,
   },
-  sectionSubheading: {
-    fontSize: 12,
-    color: '#94a3b8',
-    paddingHorizontal: PADDING_HORIZONTAL,
-    marginBottom: 12,
-  },
   sectionMetaTag: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#38bdf8',
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
-    paddingHorizontal: 8,
-    paddingVertical: 2.5,
-    borderRadius: BorderRadius.full,
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.7,
   },
-  viewAllLinkText: {
-    color: '#38bdf8',
+  sectionSubheading: {
+    paddingHorizontal: PADDING_HORIZONTAL,
     fontSize: 12,
-    fontWeight: '700',
+    marginTop: -6,
+    marginBottom: 10,
   },
-  featuredSliderContainer: {
+  viewAllGoldLink: {
+    color: KAMPUS_BRAND.orange,
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  horizontalSlider: {
     paddingHorizontal: PADDING_HORIZONTAL,
     gap: 12,
-    paddingBottom: 16,
   },
   featuredCard: {
-    width: 200,
-    borderRadius: 18,
-    padding: 14,
+    width: 210,
+    borderRadius: 16,
     borderWidth: 1,
-    justifyContent: 'space-between',
+    padding: 14,
   },
   featuredCardTopRow: {
     flexDirection: 'row',
@@ -1391,102 +1523,73 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   featuredIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
+    width: 38,
+    height: 38,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
   featuredBadgePill: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+    backgroundColor: KAMPUS_BRAND.navy,
   },
-  featuredBadgePillText: {
-    color: '#ffffff',
-    fontSize: 8.5,
-    fontWeight: '900',
-  },
-  featuredCardTitle: {
-    fontSize: 14,
+  featuredBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9.5,
     fontWeight: '800',
-    color: '#ffffff',
-    marginBottom: 4,
+    letterSpacing: 0.5,
   },
-  featuredCardDesc: {
-    fontSize: 11,
-    color: '#94a3b8',
-    lineHeight: 15,
+  featuredTitle: {
+    fontSize: 14.5,
+    fontWeight: '800',
+  },
+  featuredDesc: {
+    fontSize: 11.5,
+    lineHeight: 16,
+    marginTop: 4,
     marginBottom: 10,
   },
-  featuredCardFooter: {
-    paddingTop: 6,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.06)',
-  },
-  featuredCtaText: {
-    fontSize: 11.5,
+  featuredCta: {
+    color: KAMPUS_BRAND.orange,
+    fontSize: 12,
     fontWeight: '800',
   },
   viewModeToggleRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-    borderRadius: BorderRadius.full,
+    borderRadius: 18,
     padding: 3,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    gap: 3,
   },
   modeToggleBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: BorderRadius.full,
-  },
-  activeModeToggleBtn: {
-    backgroundColor: '#2563eb',
+    paddingVertical: 5,
+    borderRadius: 14,
   },
   modeToggleText: {
-    fontSize: 10.5,
-    color: '#94a3b8',
+    fontSize: 11,
     fontWeight: '700',
   },
-  activeModeToggleText: {
-    color: '#ffffff',
-  },
-  modulesSliderContainer: {
-    paddingHorizontal: PADDING_HORIZONTAL,
-    gap: 12,
-    paddingBottom: 16,
-  },
   moduleSliderCard: {
-    width: 146,
-    backgroundColor: '#0f172a',
+    width: 158,
     borderRadius: 16,
-    padding: 13,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    ...Shadows.card,
+    padding: 14,
   },
   modulesTwoColGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     paddingHorizontal: PADDING_HORIZONTAL,
     gap: 12,
-    marginBottom: 16,
   },
   moduleTwoColCard: {
-    backgroundColor: '#0f172a',
     borderRadius: 16,
-    padding: 13,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  aiModuleCardGlow: {
-    borderColor: 'rgba(168, 85, 247, 0.4)',
-    backgroundColor: 'rgba(15, 23, 42, 0.95)',
+    padding: 14,
   },
   moduleCardTopRow: {
     flexDirection: 'row',
@@ -1497,44 +1600,33 @@ const styles = StyleSheet.create({
   moduleIconBox: {
     width: 40,
     height: 40,
-    borderRadius: 11,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   aiBadgeTag: {
-    backgroundColor: '#9333ea',
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-    borderRadius: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    borderRadius: 8,
+    backgroundColor: KAMPUS_BRAND.orange,
   },
-  aiBadgeTagText: {
-    color: '#ffffff',
-    fontSize: 8,
+  aiBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9,
     fontWeight: '900',
   },
   moduleCardTitle: {
     fontSize: 13.5,
     fontWeight: '800',
-    color: '#ffffff',
-    marginBottom: 2,
   },
   moduleCardSubtitle: {
-    fontSize: 10.5,
-    color: '#94a3b8',
-    fontWeight: '500',
-  },
-  eventsSliderContainer: {
-    paddingHorizontal: PADDING_HORIZONTAL,
-    gap: 12,
-    paddingBottom: 16,
+    fontSize: 11,
+    marginTop: 2,
   },
   eventCardItem: {
-    backgroundColor: '#0f172a',
     borderRadius: 18,
-    overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    ...Shadows.card,
+    overflow: 'hidden',
   },
   eventImageContainer: {
     height: 120,
@@ -1544,341 +1636,281 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
-  eventDateTag: {
+  eventDatePill: {
     position: 'absolute',
     top: 10,
     left: 10,
-    backgroundColor: 'rgba(7, 13, 30, 0.9)',
-    borderRadius: 10,
-    paddingHorizontal: 8,
+    backgroundColor: KAMPUS_BRAND.navy,
+    paddingHorizontal: 10,
     paddingVertical: 4,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
+    borderRadius: 10,
   },
-  eventDateDayText: {
-    color: '#ffffff',
-    fontSize: 14,
-    fontWeight: '900',
-  },
-  eventDateMonthText: {
-    color: '#38bdf8',
-    fontSize: 9,
+  eventDateText: {
+    color: '#FFFFFF',
+    fontSize: 10.5,
     fontWeight: '800',
   },
   eventCategoryBadge: {
     position: 'absolute',
-    bottom: 8,
+    bottom: 10,
     left: 10,
-    backgroundColor: 'rgba(249, 115, 22, 0.9)',
-    borderRadius: 6,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
+    backgroundColor: KAMPUS_BRAND.orange,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 10,
   },
-  eventCategoryBadgeText: {
-    color: '#ffffff',
-    fontSize: 9,
+  eventCategoryText: {
+    color: '#FFFFFF',
+    fontSize: 10,
     fontWeight: '800',
   },
   eventBodyBox: {
     padding: 13,
   },
   eventTitleHeading: {
-    fontSize: 14,
+    fontSize: 14.5,
     fontWeight: '800',
-    color: '#ffffff',
-    marginBottom: 8,
   },
-  eventMetaInfoRow: {
+  eventMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    marginBottom: 10,
+    gap: 10,
+    marginTop: 6,
   },
-  metaInfoChip: {
+  metaChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    flexShrink: 1,
   },
-  metaInfoText: {
-    color: '#94a3b8',
-    fontSize: 11,
+  metaChipText: {
+    fontSize: 11.5,
   },
-  eventCardActionRow: {
+  eventActionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.06)',
+    marginTop: 12,
   },
-  eventAttendeesBadge: {
-    color: '#94a3b8',
-    fontSize: 11,
+  spotsText: {
+    fontSize: 11.5,
     fontWeight: '600',
   },
-  eventRegisterButton: {
+  eventRegisterBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#2563eb',
+    backgroundColor: KAMPUS_BRAND.navy,
     paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: BorderRadius.full,
+    paddingVertical: 7,
+    borderRadius: 18,
   },
-  eventRegisterButtonText: {
-    color: '#ffffff',
-    fontSize: 11,
+  eventRegisterBtnText: {
+    color: '#FFFFFF',
+    fontSize: 11.5,
     fontWeight: '800',
   },
-  studyProgressContainer: {
+  progressCard: {
     marginHorizontal: PADDING_HORIZONTAL,
-    backgroundColor: '#0f172a',
-    borderRadius: 20,
-    padding: 16,
+    marginTop: 22,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.22)',
-    marginBottom: 16,
-    ...Shadows.card,
+    padding: 16,
   },
-  studyProgressHeader: {
+  progressHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 14,
   },
-  studyHeaderTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    flex: 1,
-  },
-  progressIconBadge: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+  progressIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  progressCardHeading: {
-    color: '#ffffff',
-    fontSize: 14,
+  progressHeading: {
+    fontSize: 15.5,
     fontWeight: '800',
   },
-  progressCardSubheading: {
-    color: '#94a3b8',
-    fontSize: 11,
-    fontWeight: '500',
-    marginTop: 1,
+  progressSub: {
+    fontSize: 11.5,
+    marginTop: 2,
   },
-  streakIndicatorBadge: {
+  streakPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(249, 115, 22, 0.15)',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: BorderRadius.full,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+    backgroundColor: 'rgba(247, 148, 29, 0.14)',
   },
-  streakIndicatorText: {
-    color: '#f97316',
+  streakText: {
+    color: KAMPUS_BRAND.orange,
     fontSize: 11,
     fontWeight: '800',
   },
-  donutGaugeRow: {
+  donutRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
     borderRadius: 14,
     padding: 12,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
+    gap: 12,
   },
-  donutStatsCol: {
+  statsColumnsRow: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-around',
   },
-  donutStatItem: {
+  statColumnItem: {
+    flex: 1,
     alignItems: 'center',
   },
-  donutStatValue: {
-    color: '#38bdf8',
+  statDivider: {
+    width: 1,
+    height: 30,
+  },
+  statVal: {
     fontSize: 16,
     fontWeight: '900',
   },
-  donutStatLabel: {
-    color: '#94a3b8',
-    fontSize: 9.5,
+  statLbl: {
+    fontSize: 11,
     fontWeight: '600',
     marginTop: 2,
-    textAlign: 'center',
   },
-  donutStatDivider: {
-    width: 1,
-    height: 24,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  progressBottomActionRow: {
+  progressFooterRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    marginTop: 14,
   },
-  progressMotivationalQuote: {
-    color: '#cbd5e1',
-    fontSize: 11,
+  progressQuote: {
+    fontSize: 12,
     fontWeight: '600',
     flex: 1,
   },
-  viewProgressBtn: {
+  schedulePillBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: BorderRadius.full,
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 18,
+    borderWidth: 1.5,
   },
-  viewProgressBtnText: {
-    color: '#38bdf8',
-    fontSize: 11,
+  schedulePillText: {
+    fontSize: 12,
     fontWeight: '800',
   },
-  recentActivityBox: {
+  activityCard: {
     marginHorizontal: PADDING_HORIZONTAL,
-    backgroundColor: '#0f172a',
-    borderRadius: 18,
-    padding: 14,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    marginBottom: 16,
+    paddingHorizontal: 14,
   },
   activityRowItem: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingVertical: 10,
-  },
-  activityRowDivider: {
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.06)',
+    paddingVertical: 12,
   },
   activityIconCircle: {
-    width: 34,
-    height: 34,
+    width: 36,
+    height: 36,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  activityTextCol: {
-    flex: 1,
-  },
-  activityTitleHeaderRow: {
+  activityHeaderRow: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 2,
+    alignItems: 'center',
   },
-  activityItemTitle: {
-    fontSize: 13,
+  activityTitle: {
+    fontSize: 13.5,
     fontWeight: '700',
-    color: '#ffffff',
   },
-  activityTimeText: {
-    fontSize: 10.5,
-    color: '#64748b',
-    fontWeight: '600',
-  },
-  activityItemDesc: {
+  activityTime: {
     fontSize: 11,
-    color: '#94a3b8',
+    fontWeight: '700',
   },
-  quickActionsSlider: {
-    paddingHorizontal: PADDING_HORIZONTAL,
-    gap: 10,
-    paddingBottom: 16,
+  activityDesc: {
+    fontSize: 12,
+    marginTop: 2,
   },
   quickActionPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#0f172a',
-    paddingHorizontal: 14,
+    paddingHorizontal: 13,
     paddingVertical: 10,
-    borderRadius: 14,
+    borderRadius: 22,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   qaIconCircle: {
     width: 28,
     height: 28,
-    borderRadius: 8,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  quickActionLabelText: {
-    color: '#ffffff',
-    fontSize: 12,
+  qaLabelText: {
+    fontSize: 12.5,
     fontWeight: '700',
   },
-  rewardsCardContainer: {
+  rewardsBanner: {
     marginHorizontal: PADDING_HORIZONTAL,
-    backgroundColor: 'rgba(245, 158, 11, 0.1)',
-    borderWidth: 1,
-    borderColor: 'rgba(245, 158, 11, 0.3)',
+    marginTop: 22,
     borderRadius: 18,
-    padding: 14,
+    borderWidth: 1.5,
+    padding: 15,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
   },
-  rewardsTrophyCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: 'rgba(245, 158, 11, 0.2)',
+  rewardsIconWrap: {
+    width: 50,
+    height: 50,
+    borderRadius: 14,
+    backgroundColor: 'rgba(247, 148, 29, 0.16)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  rewardsTextDetails: {
-    flex: 1,
-  },
-  rewardsTitleBadgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  rewardsMainTitle: {
-    color: '#facc15',
-    fontSize: 14,
+  rewardsTitle: {
+    fontSize: 15.5,
     fontWeight: '800',
   },
   coinsPill: {
-    backgroundColor: 'rgba(250, 204, 21, 0.2)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: BorderRadius.full,
+    backgroundColor: KAMPUS_BRAND.orange,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 10,
   },
   coinsPillText: {
-    color: '#facc15',
-    fontSize: 9,
+    color: '#FFFFFF',
+    fontSize: 11,
     fontWeight: '900',
   },
-  rewardsSubtitle: {
-    color: '#e2e8f0',
-    fontSize: 11,
-    lineHeight: 15,
-    marginTop: 2,
+  rewardsDesc: {
+    fontSize: 11.5,
+    lineHeight: 16,
+    marginTop: 4,
   },
-  rewardsActionArrow: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: '#facc15',
+  rewardsArrowCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: KAMPUS_BRAND.navy,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  bottomWaveWrap: {
+    width: '100%',
+    height: 30,
+    marginTop: 18,
+  },
 });
+
+export default HomeScreen;

@@ -9,34 +9,39 @@ import { CommunityScreen } from '../screens/community/CommunityScreen';
 import { KampusAiScreen } from '../screens/ai/KampusAiScreen';
 import { MoreScreen } from '../screens/more/MoreScreen';
 import { useTheme } from '../theme/ThemeContext';
+import { KAMPUS_BRAND } from '../components/auth/KampusBrandSystem';
 
 const Tab = createBottomTabNavigator();
 
 export const TabNavigator = () => {
   const insets = useSafeAreaInsets();
-  const { colors, isDark } = useTheme();
+  const { isDark } = useTheme();
 
   const bottomInset = Math.max(insets.bottom, Platform.OS === 'android' ? 8 : 16);
-  const barHeight = Platform.OS === 'ios' ? 56 + bottomInset : 62 + bottomInset;
+  const barHeight = Platform.OS === 'ios' ? 58 + bottomInset : 64 + bottomInset;
+
+  const activeColor = isDark ? KAMPUS_BRAND.orange : KAMPUS_BRAND.navy;
+  const inactiveColor = isDark ? '#94A3B8' : '#667085';
+  const activeBg = isDark ? 'rgba(247, 148, 29, 0.14)' : '#F1F5F9';
 
   return (
     <Tab.Navigator
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: '#38bdf8',
-        tabBarInactiveTintColor: '#64748b',
+        tabBarActiveTintColor: activeColor,
+        tabBarInactiveTintColor: inactiveColor,
         tabBarShowLabel: true,
         tabBarStyle: {
-          backgroundColor: isDark ? '#070d1e' : '#ffffff',
-          borderTopColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#e2e8f0',
+          backgroundColor: isDark ? '#0D131F' : '#FFFFFF',
+          borderTopColor: isDark ? '#1E293B' : '#E2E8F0',
           borderTopWidth: 1,
           height: barHeight,
           paddingBottom: bottomInset,
           paddingTop: 8,
-          elevation: 16,
-          shadowColor: '#000000',
+          elevation: 12,
+          shadowColor: '#092653',
           shadowOffset: { width: 0, height: -4 },
-          shadowOpacity: 0.15,
+          shadowOpacity: 0.06,
           shadowRadius: 10,
         },
       }}
@@ -54,8 +59,8 @@ export const TabNavigator = () => {
             </View>
           ),
           tabBarIcon: ({ color, focused }) => (
-            <View style={[styles.iconWrapper, focused && styles.activeIconWrapper]}>
-              <Home size={22} color={color} strokeWidth={focused ? 2.5 : 2} />
+            <View style={[styles.iconWrapper, focused && { backgroundColor: activeBg }]}>
+              <Home size={21} color={color} strokeWidth={focused ? 2.4 : 1.9} />
             </View>
           ),
         }}
@@ -73,8 +78,8 @@ export const TabNavigator = () => {
             </View>
           ),
           tabBarIcon: ({ color, focused }) => (
-            <View style={[styles.iconWrapper, focused && styles.activeIconWrapper]}>
-              <BookOpen size={22} color={color} strokeWidth={focused ? 2.5 : 2} />
+            <View style={[styles.iconWrapper, focused && { backgroundColor: activeBg }]}>
+              <BookOpen size={21} color={color} strokeWidth={focused ? 2.4 : 1.9} />
             </View>
           ),
         }}
@@ -92,8 +97,8 @@ export const TabNavigator = () => {
             </View>
           ),
           tabBarIcon: ({ color, focused }) => (
-            <View style={[styles.iconWrapper, focused && styles.activeIconWrapper]}>
-              <Users size={22} color={color} strokeWidth={focused ? 2.5 : 2} />
+            <View style={[styles.iconWrapper, focused && { backgroundColor: activeBg }]}>
+              <Users size={21} color={color} strokeWidth={focused ? 2.4 : 1.9} />
             </View>
           ),
         }}
@@ -104,15 +109,29 @@ export const TabNavigator = () => {
         options={{
           tabBarLabel: ({ focused, color }) => (
             <View style={styles.tabLabelContainer}>
-              <Text style={[styles.tabLabelText, { color, fontWeight: focused ? '800' : '600' }]}>
+              <Text
+                style={[
+                  styles.tabLabelText,
+                  { color: focused ? KAMPUS_BRAND.orange : color, fontWeight: focused ? '800' : '600' },
+                ]}
+              >
                 KAMPUS AI
               </Text>
-              {focused && <View style={[styles.activeDot, { backgroundColor: '#a855f7' }]} />}
+              {focused && <View style={styles.activeDot} />}
             </View>
           ),
           tabBarIcon: ({ color, focused }) => (
-            <View style={[styles.iconWrapper, focused && [styles.activeIconWrapper, { backgroundColor: 'rgba(168, 85, 247, 0.15)' }]]}>
-              <Sparkles size={22} color={focused ? '#a855f7' : color} strokeWidth={focused ? 2.5 : 2} />
+            <View
+              style={[
+                styles.iconWrapper,
+                focused && { backgroundColor: 'rgba(247, 148, 29, 0.14)' },
+              ]}
+            >
+              <Sparkles
+                size={21}
+                color={focused ? KAMPUS_BRAND.orange : color}
+                strokeWidth={focused ? 2.4 : 1.9}
+              />
             </View>
           ),
         }}
@@ -130,8 +149,8 @@ export const TabNavigator = () => {
             </View>
           ),
           tabBarIcon: ({ color, focused }) => (
-            <View style={[styles.iconWrapper, focused && styles.activeIconWrapper]}>
-              <LayoutGrid size={22} color={color} strokeWidth={focused ? 2.5 : 2} />
+            <View style={[styles.iconWrapper, focused && { backgroundColor: activeBg }]}>
+              <LayoutGrid size={21} color={color} strokeWidth={focused ? 2.4 : 1.9} />
             </View>
           ),
         }}
@@ -147,24 +166,21 @@ const styles = StyleSheet.create({
     paddingTop: 2,
   },
   tabLabelText: {
-    fontSize: 10,
-    letterSpacing: 0.2,
+    fontSize: 10.5,
+    letterSpacing: 0.15,
   },
   activeDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#38bdf8',
-    marginTop: 2,
+    width: 14,
+    height: 3,
+    borderRadius: 1.5,
+    backgroundColor: KAMPUS_BRAND.orange,
+    marginTop: 3,
   },
   iconWrapper: {
-    width: 34,
+    width: 38,
     height: 30,
-    borderRadius: 10,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  activeIconWrapper: {
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
   },
 });
