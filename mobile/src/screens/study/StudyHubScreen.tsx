@@ -78,10 +78,10 @@ export const StudyHubScreen = () => {
     loadOverview();
   };
 
-  const bg = isDark ? '#080d1a' : '#f8fafc';
-  const cardBg = isDark ? '#11192d' : '#ffffff';
+  const bg = isDark ? '#0D131F' : '#FFFFFF';
+  const cardBg = isDark ? '#141C2B' : '#FFFFFF';
   const cardBorder = isDark ? 'rgba(255, 255, 255, 0.08)' : '#e2e8f0';
-  const textPrimary = isDark ? '#f8fafc' : '#0f172a';
+  const textPrimary = isDark ? '#f8fafc' : '#092653';
   const textSecondary = isDark ? '#94a3b8' : '#64748b';
 
   // Compute urgent assignments and upcoming sessions for the horizontal slider
@@ -103,8 +103,8 @@ export const StudyHubScreen = () => {
       title: sess.topic,
       subject: sess.subject,
       badge: `${sess.startTime} - ${sess.endTime}`,
-      badgeColor: '#38bdf8',
-      badgeBg: 'rgba(56, 189, 248, 0.15)',
+      badgeColor: '#F7941D',
+      badgeBg: 'rgba(247, 148, 29, 0.16)',
       priority: 'Today',
       route: 'StudyPlanner',
     })),
@@ -141,14 +141,14 @@ export const StudyHubScreen = () => {
             onPress={() => navigation.navigate('StudyProgress')}
             style={[styles.headerIconBtn, { backgroundColor: cardBg, borderColor: cardBorder }]}
           >
-            <TrendingUp size={18} color="#38bdf8" />
+            <TrendingUp size={18} color="#F7941D" />
           </TouchableOpacity>
         </View>
       </View>
 
       <ScrollView
         contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 90 }]}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#38bdf8" />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#F7941D" />}
         showsVerticalScrollIndicator={false}
       >
         {/* 2. Featured Study Hero Card: "Make today count." */}
@@ -259,14 +259,14 @@ export const StudyHubScreen = () => {
           style={[styles.wideModuleCard, { backgroundColor: cardBg, borderColor: cardBorder }]}
         >
           <View style={styles.wideCardLeft}>
-            <View style={[styles.moduleIconBox, { backgroundColor: 'rgba(56, 189, 248, 0.15)' }]}>
-              <FileText size={24} color="#38bdf8" />
+            <View style={[styles.moduleIconBox, { backgroundColor: 'rgba(247, 148, 29, 0.16)' }]}>
+              <FileText size={24} color="#F7941D" />
             </View>
             <View style={styles.wideCardTextWrap}>
               <View style={styles.badgeLine}>
                 <Text style={[styles.wideCardTitle, { color: textPrimary }]}>My Notes</Text>
-                <View style={[styles.countTag, { backgroundColor: 'rgba(56, 189, 248, 0.15)' }]}>
-                  <Text style={[styles.countTagText, { color: '#38bdf8' }]}>
+                <View style={[styles.countTag, { backgroundColor: 'rgba(247, 148, 29, 0.16)' }]}>
+                  <Text style={[styles.countTagText, { color: '#F7941D' }]}>
                     {overview?.notesCount ?? 0} saved
                   </Text>
                 </View>
@@ -442,7 +442,7 @@ export const StudyHubScreen = () => {
 
                   <View style={[styles.hFooter, { borderTopColor: cardBorder }]}>
                     <Text style={styles.hActionText}>Open Details</Text>
-                    <ArrowRight size={12} color="#38bdf8" />
+                    <ArrowRight size={12} color="#F7941D" />
                   </View>
                 </TouchableOpacity>
               ))}
@@ -451,9 +451,9 @@ export const StudyHubScreen = () => {
         )}
 
         {/* 6. Quick Recommendation Card */}
-        <View style={[styles.tipCard, { backgroundColor: isDark ? '#0d1527' : '#f0f9ff', borderColor: cardBorder }]}>
+        <View style={[styles.tipCard, { backgroundColor: isDark ? '#141C2B' : '#FFF7ED', borderColor: cardBorder }]}>
           <View style={styles.tipIconBox}>
-            <Sparkles size={20} color="#38bdf8" />
+            <Sparkles size={20} color="#F7941D" />
           </View>
           <View style={styles.tipTextWrap}>
             <Text style={[styles.tipTitle, { color: textPrimary }]}>Pro Study Strategy</Text>
@@ -496,8 +496,8 @@ export const StudyHubScreen = () => {
                 }}
                 style={[styles.sheetActionItem, { borderColor: cardBorder }]}
               >
-                <View style={[styles.sheetIconCircle, { backgroundColor: 'rgba(56, 189, 248, 0.15)' }]}>
-                  <FileText size={18} color="#38bdf8" />
+                <View style={[styles.sheetIconCircle, { backgroundColor: 'rgba(247, 148, 29, 0.16)' }]}>
+                  <FileText size={18} color="#F7941D" />
                 </View>
                 <View style={styles.sheetActionTextWrap}>
                   <Text style={[styles.sheetActionTitle, { color: textPrimary }]}>Create Study Note</Text>
@@ -612,13 +612,13 @@ const styles = StyleSheet.create({
     letterSpacing: -0.4,
   },
   proTag: {
-    backgroundColor: 'rgba(56, 189, 248, 0.15)',
+    backgroundColor: 'rgba(247, 148, 29, 0.16)',
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 6,
   },
   proTagText: {
-    color: '#38bdf8',
+    color: '#F7941D',
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.5,
@@ -701,7 +701,7 @@ const styles = StyleSheet.create({
   heroCtaBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: 10,
@@ -919,7 +919,7 @@ const styles = StyleSheet.create({
   hActionText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#38bdf8',
+    color: '#F7941D',
   },
   tipCard: {
     flexDirection: 'row',
@@ -933,7 +933,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    backgroundColor: 'rgba(247, 148, 29, 0.14)',
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 2,
@@ -956,7 +956,7 @@ const styles = StyleSheet.create({
     width: 54,
     height: 54,
     borderRadius: 27,
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
     alignItems: 'center',
     justifyContent: 'center',
     elevation: 6,

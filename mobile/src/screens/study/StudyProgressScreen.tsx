@@ -60,10 +60,10 @@ export const StudyProgressScreen = () => {
     loadProgress();
   };
 
-  const bg = isDark ? '#080d1a' : '#f8fafc';
-  const cardBg = isDark ? '#11192d' : '#ffffff';
+  const bg = isDark ? '#0D131F' : '#FFFFFF';
+  const cardBg = isDark ? '#141C2B' : '#FFFFFF';
   const cardBorder = isDark ? 'rgba(255, 255, 255, 0.08)' : '#e2e8f0';
-  const textPrimary = isDark ? '#f8fafc' : '#0f172a';
+  const textPrimary = isDark ? '#f8fafc' : '#092653';
   const textSecondary = isDark ? '#94a3b8' : '#64748b';
 
   return (
@@ -88,13 +88,13 @@ export const StudyProgressScreen = () => {
 
       {loading && !progress ? (
         <View style={styles.centered}>
-          <ActivityIndicator size="large" color="#38bdf8" />
+          <ActivityIndicator size="large" color="#F7941D" />
           <Text style={[styles.loadingText, { color: textSecondary }]}>Aggregating your study metrics...</Text>
         </View>
       ) : (
         <ScrollView
           contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 40 }]}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#38bdf8" />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#F7941D" />}
           showsVerticalScrollIndicator={false}
         >
           {/* Hero Banner: Overall Momentum */}
@@ -113,7 +113,7 @@ export const StudyProgressScreen = () => {
 
             <View style={styles.heroStatsGrid}>
               <View style={styles.heroStatItem}>
-                <Text style={[styles.heroStatVal, { color: '#38bdf8' }]}>
+                <Text style={[styles.heroStatVal, { color: '#F7941D' }]}>
                   {progress?.planner.estimatedStudyMinutes || 0}
                 </Text>
                 <Text style={[styles.heroStatLabel, { color: textSecondary }]}>Focus Mins</Text>
@@ -139,7 +139,7 @@ export const StudyProgressScreen = () => {
           <View style={styles.metricsRow}>
             <View style={[styles.miniMetricCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
               <View style={styles.miniCardHeader}>
-                <FileText size={18} color="#38bdf8" />
+                <FileText size={18} color="#F7941D" />
                 <Text style={[styles.miniMetricTitle, { color: textSecondary }]}>My Notes</Text>
               </View>
               <Text style={[styles.miniMetricVal, { color: textPrimary }]}>
@@ -202,25 +202,25 @@ export const StudyProgressScreen = () => {
           <View style={[styles.sectionCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
             <View style={styles.sectionCardHeader}>
               <View style={styles.sectionTitleRow}>
-                <Clock size={18} color="#38bdf8" />
+                <Clock size={18} color="#F7941D" />
                 <Text style={[styles.sectionTitle, { color: textPrimary }]}>Timetable & Sessions</Text>
               </View>
             </View>
 
             <View style={styles.plannerGrid}>
-              <View style={[styles.plannerPill, { backgroundColor: isDark ? '#141e33' : '#f1f5f9' }]}>
-                <Text style={[styles.plannerPillVal, { color: '#38bdf8' }]}>
+              <View style={[styles.plannerPill, { backgroundColor: isDark ? '#1C2538' : '#f1f5f9' }]}>
+                <Text style={[styles.plannerPillVal, { color: '#F7941D' }]}>
                   {progress?.planner.completed || 0}
                 </Text>
                 <Text style={[styles.plannerPillLabel, { color: textSecondary }]}>Finished</Text>
               </View>
-              <View style={[styles.plannerPill, { backgroundColor: isDark ? '#141e33' : '#f1f5f9' }]}>
+              <View style={[styles.plannerPill, { backgroundColor: isDark ? '#1C2538' : '#f1f5f9' }]}>
                 <Text style={[styles.plannerPillVal, { color: '#f59e0b' }]}>
                   {progress?.planner.upcoming || 0}
                 </Text>
                 <Text style={[styles.plannerPillLabel, { color: textSecondary }]}>Upcoming</Text>
               </View>
-              <View style={[styles.plannerPill, { backgroundColor: isDark ? '#141e33' : '#f1f5f9' }]}>
+              <View style={[styles.plannerPill, { backgroundColor: isDark ? '#1C2538' : '#f1f5f9' }]}>
                 <Text style={[styles.plannerPillVal, { color: '#10b981' }]}>
                   {progress?.planner.total || 0}
                 </Text>
@@ -240,7 +240,7 @@ export const StudyProgressScreen = () => {
 
             <View style={styles.quizStatsRow}>
               <View style={styles.quizStatCol}>
-                <Text style={[styles.quizStatBigVal, { color: '#38bdf8' }]}>
+                <Text style={[styles.quizStatBigVal, { color: '#F7941D' }]}>
                   {progress?.quiz.totalAttempts || 0}
                 </Text>
                 <Text style={[styles.quizStatLabel, { color: textSecondary }]}>Tests Taken</Text>
@@ -274,7 +274,7 @@ export const StudyProgressScreen = () => {
                 {progress.activityFeed.map((act) => {
                   return (
                     <View key={act.id} style={styles.activityItem}>
-                      <View style={[styles.activityDot, { backgroundColor: '#38bdf8' }]} />
+                      <View style={[styles.activityDot, { backgroundColor: '#F7941D' }]} />
                       <View style={styles.activityTextWrap}>
                         <Text style={[styles.activityTitle, { color: textPrimary }]}>{act.title}</Text>
                         <View style={styles.activitySubRow}>

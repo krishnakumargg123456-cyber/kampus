@@ -329,8 +329,8 @@ export const AiRecommenderAndEligibilityView: React.FC<{
           {recResult && (
             <View style={{ marginTop: 14 }}>
               {recResult.aiSummary && (
-                <View style={[styles.cardPanel, { backgroundColor: isDark ? '#0f172a' : '#eff6ff', borderColor: colors.primary, marginBottom: 12 }]}>
-                  <Text style={[styles.lbl, { color: colors.primary }]}>KAMPUS AI COUNSELOR SUMMARY</Text>
+                <View style={[styles.cardPanel, { backgroundColor: isDark ? '#141C2B' : '#FFF7ED', borderColor: '#F7941D', marginBottom: 12 }]}>
+                  <Text style={[styles.lbl, { color: isDark ? '#F7941D' : '#092653' }]}>KAMPUS AI COUNSELOR SUMMARY</Text>
                   <Text style={{ color: colors.text, fontSize: 13, lineHeight: 19, marginTop: 4 }}>
                     {recResult.aiSummary}
                   </Text>

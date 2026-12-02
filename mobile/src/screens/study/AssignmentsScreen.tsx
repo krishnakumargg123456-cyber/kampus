@@ -215,10 +215,10 @@ export const AssignmentsScreen = () => {
   const pendingCount = totalCount - completedCount;
   const completionRate = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
 
-  const bg = isDark ? '#080d1a' : '#f8fafc';
-  const cardBg = isDark ? '#11192d' : '#ffffff';
+  const bg = isDark ? '#0D131F' : '#FFFFFF';
+  const cardBg = isDark ? '#141C2B' : '#FFFFFF';
   const cardBorder = isDark ? 'rgba(255, 255, 255, 0.08)' : '#e2e8f0';
-  const textPrimary = isDark ? '#f8fafc' : '#0f172a';
+  const textPrimary = isDark ? '#f8fafc' : '#092653';
   const textSecondary = isDark ? '#94a3b8' : '#64748b';
 
   const renderAssignmentCard = ({ item }: { item: StudyAssignment }) => {
@@ -252,7 +252,7 @@ export const AssignmentsScreen = () => {
           {/* Details */}
           <View style={styles.contentWrap}>
             <View style={styles.badgeRow}>
-              <View style={[styles.subjectTag, { backgroundColor: isDark ? '#1a2642' : '#f1f5f9' }]}>
+              <View style={[styles.subjectTag, { backgroundColor: isDark ? '#1C2538' : '#f1f5f9' }]}>
                 <Text style={styles.subjectTagText}>{item.subject}</Text>
               </View>
 
@@ -263,7 +263,7 @@ export const AssignmentsScreen = () => {
               </View>
 
               {item.status === 'In Progress' && (
-                <View style={[styles.statusPill, { backgroundColor: 'rgba(56, 189, 248, 0.15)' }]}>
+                <View style={[styles.statusPill, { backgroundColor: 'rgba(247, 148, 29, 0.16)' }]}>
                   <Text style={styles.statusPillText}>In Progress</Text>
                 </View>
               )}
@@ -317,7 +317,7 @@ export const AssignmentsScreen = () => {
                   style={styles.iconBtn}
                   hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
-                  <Edit3 size={16} color="#38bdf8" />
+                  <Edit3 size={16} color="#F7941D" />
                 </TouchableOpacity>
                 <TouchableOpacity
                   onPress={() => handleDeleteAssignment(item.id, item.title)}
@@ -362,7 +362,7 @@ export const AssignmentsScreen = () => {
       <View style={[styles.metricCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
         <View style={styles.metricRow}>
           <View style={styles.metricItem}>
-            <Text style={[styles.metricNumber, { color: '#38bdf8' }]}>{totalCount}</Text>
+            <Text style={[styles.metricNumber, { color: '#F7941D' }]}>{totalCount}</Text>
             <Text style={[styles.metricLabel, { color: textSecondary }]}>Total</Text>
           </View>
           <View style={styles.metricDivider} />
@@ -398,8 +398,8 @@ export const AssignmentsScreen = () => {
                 style={[
                   styles.filterPill,
                   {
-                    backgroundColor: active ? '#0284c7' : isDark ? '#141e33' : '#e2e8f0',
-                    borderColor: active ? '#0284c7' : cardBorder,
+                    backgroundColor: active ? '#092653' : isDark ? '#1C2538' : '#e2e8f0',
+                    borderColor: active ? '#092653' : cardBorder,
                   },
                 ]}
               >
@@ -420,13 +420,13 @@ export const AssignmentsScreen = () => {
       {/* Assignments List */}
       {loading ? (
         <View style={styles.centered}>
-          <ActivityIndicator size="large" color="#38bdf8" />
+          <ActivityIndicator size="large" color="#F7941D" />
           <Text style={[styles.loadingText, { color: textSecondary }]}>Loading tasks...</Text>
         </View>
       ) : assignments.length === 0 ? (
         <View style={styles.emptyContainer}>
-          <View style={[styles.emptyIconBg, { backgroundColor: isDark ? 'rgba(56, 189, 248, 0.1)' : '#e0f2fe' }]}>
-            <ListTodo size={36} color="#38bdf8" />
+          <View style={[styles.emptyIconBg, { backgroundColor: isDark ? 'rgba(247, 148, 29, 0.12)' : '#FFF7ED' }]}>
+            <ListTodo size={36} color="#F7941D" />
           </View>
           <Text style={[styles.emptyTitle, { color: textPrimary }]}>No assignments found</Text>
           <Text style={[styles.emptySubtitle, { color: textSecondary }]}>
@@ -445,7 +445,7 @@ export const AssignmentsScreen = () => {
           keyExtractor={(item) => item.id}
           renderItem={renderAssignmentCard}
           contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 40 }]}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#38bdf8" />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#F7941D" />}
           showsVerticalScrollIndicator={false}
         />
       )}
@@ -494,7 +494,7 @@ export const AssignmentsScreen = () => {
                       style={[
                         styles.prioritySelectBtn,
                         {
-                          backgroundColor: isSel ? `${col}25` : isDark ? '#141e33' : '#f1f5f9',
+                          backgroundColor: isSel ? `${col}25` : isDark ? '#1C2538' : '#f1f5f9',
                           borderColor: isSel ? col : cardBorder,
                         },
                       ]}
@@ -518,15 +518,15 @@ export const AssignmentsScreen = () => {
                       style={[
                         styles.modalSubjectChip,
                         {
-                          backgroundColor: isSel ? '#38bdf8' : isDark ? '#141e33' : '#e2e8f0',
-                          borderColor: isSel ? '#38bdf8' : cardBorder,
+                          backgroundColor: isSel ? '#092653' : isDark ? '#1C2538' : '#e2e8f0',
+                          borderColor: isSel ? '#092653' : cardBorder,
                         },
                       ]}
                     >
                       <Text
                         style={[
                           styles.modalSubjectChipText,
-                          { color: isSel ? '#080d1a' : textSecondary, fontWeight: isSel ? '700' : '500' },
+                          { color: isSel ? '#ffffff' : textSecondary, fontWeight: isSel ? '700' : '500' },
                         ]}
                       >
                         {sub}
@@ -612,7 +612,7 @@ const styles = StyleSheet.create({
   addBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 10,
@@ -718,7 +718,7 @@ const styles = StyleSheet.create({
   subjectTagText: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#38bdf8',
+    color: '#F7941D',
   },
   priorityPill: {
     paddingHorizontal: 8,
@@ -737,7 +737,7 @@ const styles = StyleSheet.create({
   statusPillText: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#38bdf8',
+    color: '#F7941D',
   },
   itemTitle: {
     fontSize: 15,
@@ -815,7 +815,7 @@ const styles = StyleSheet.create({
   emptyActionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
     paddingHorizontal: 18,
     paddingVertical: 10,
     borderRadius: 12,
@@ -926,7 +926,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   saveBtn: {
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
   },
   saveBtnText: {
     color: '#ffffff',

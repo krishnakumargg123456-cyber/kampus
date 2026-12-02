@@ -22,49 +22,49 @@ export interface ColorTokens {
 }
 
 export const LightColors: ColorTokens = {
-  primary: '#2563eb', // Royal Blue
-  primaryDark: '#1d4ed8',
-  primaryLight: '#eff6ff',
-  secondary: '#0f172a', // Deep Navy
-  accent: '#f59e0b', // Amber Gold
-  background: '#f8fafc', // Slate 50
-  surface: '#ffffff',
-  surfaceElevated: '#f1f5f9',
-  border: '#e2e8f0',
-  borderLight: '#f1f5f9',
-  text: '#0f172a',
-  textSecondary: '#475569',
-  textMuted: '#94a3b8',
-  textInverse: '#ffffff',
-  success: '#10b981',
-  warning: '#f59e0b',
-  error: '#ef4444',
-  info: '#3b82f6',
-  card: '#ffffff',
-  cardBorder: '#e2e8f0',
+  primary: '#092653', // Official KAMPUS Deep Navy
+  primaryDark: '#061B3B',
+  primaryLight: '#FFF7ED', // Warm Golden-Ivory Highlight
+  secondary: '#092653',
+  accent: '#F7941D', // Official KAMPUS Gold
+  background: '#FFFFFF', // Pure Crisp White
+  surface: '#FFFFFF',
+  surfaceElevated: '#F8FAFC',
+  border: '#E2E8F0',
+  borderLight: '#F1F5F9',
+  text: '#092653',
+  textSecondary: '#667085',
+  textMuted: '#94A3B8',
+  textInverse: '#FFFFFF',
+  success: '#10B981',
+  warning: '#F7941D',
+  error: '#EF4444',
+  info: '#2864CE',
+  card: '#FFFFFF',
+  cardBorder: '#E2E8F0',
 };
 
 export const DarkColors: ColorTokens = {
-  primary: '#3b82f6',
-  primaryDark: '#1d4ed8',
-  primaryLight: '#1e293b',
-  secondary: '#38bdf8',
-  accent: '#fbbf24',
-  background: '#090d16',
-  surface: '#0f172a',
-  surfaceElevated: '#1e293b',
-  border: '#334155',
-  borderLight: '#1e293b',
-  text: '#f8fafc',
-  textSecondary: '#cbd5e1',
-  textMuted: '#64748b',
-  textInverse: '#0f172a',
-  success: '#34d399',
-  warning: '#fbbf24',
-  error: '#f87171',
-  info: '#60a5fa',
-  card: '#0f172a',
-  cardBorder: '#1e293b',
+  primary: '#2864CE',
+  primaryDark: '#1D4ED8',
+  primaryLight: '#1E293B',
+  secondary: '#F7941D',
+  accent: '#F7941D',
+  background: '#0D131F',
+  surface: '#141C2B',
+  surfaceElevated: '#1C2538',
+  border: '#27324A',
+  borderLight: '#1E293B',
+  text: '#F8FAFC',
+  textSecondary: '#CBD5E1',
+  textMuted: '#94A3B8',
+  textInverse: '#FFFFFF',
+  success: '#34D399',
+  warning: '#F7941D',
+  error: '#F87171',
+  info: '#60A5FA',
+  card: '#141C2B',
+  cardBorder: '#27324A',
 };
 
 export const Spacing = {
@@ -96,16 +96,16 @@ export const BorderRadius = {
 
 export const Shadows = {
   card: {
-    shadowColor: '#0f172a',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.06,
-    shadowRadius: 12,
-    elevation: 3,
+    shadowColor: '#092653',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    elevation: 2,
   },
   modal: {
-    shadowColor: '#0f172a',
+    shadowColor: '#092653',
     shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.15,
+    shadowOpacity: 0.14,
     shadowRadius: 20,
     elevation: 8,
   },

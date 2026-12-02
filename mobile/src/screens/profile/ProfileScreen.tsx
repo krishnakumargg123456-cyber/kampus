@@ -106,7 +106,7 @@ export const ProfileScreen = ({ navigation }: any) => {
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <StatusBar style="light" backgroundColor="#070d1e" translucent={true} />
+      <StatusBar style={isDark ? 'light' : 'dark'} backgroundColor={colors.surface} translucent={true} />
 
       {/* Top Navigation Bar */}
       <View
@@ -114,31 +114,32 @@ export const ProfileScreen = ({ navigation }: any) => {
           styles.navBar,
           {
             paddingTop: safeTopPadding,
-            backgroundColor: '#070d1e',
-            borderBottomColor: 'rgba(255,255,255,0.08)',
+            backgroundColor: colors.surface,
+            borderBottomColor: '#F7941D',
+            borderBottomWidth: 2,
           },
         ]}
       >
         <TouchableOpacity
-          style={styles.navIconButton}
+          style={[styles.navIconButton, { backgroundColor: colors.surfaceElevated }]}
           onPress={() => navigation.goBack()}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           activeOpacity={0.7}
         >
-          <ArrowLeft size={22} color="#f8fafc" />
+          <ArrowLeft size={22} color={colors.text} />
         </TouchableOpacity>
 
         <View style={styles.navTitleContainer}>
-          <Text style={styles.navTitleText}>Student Profile</Text>
-          <Text style={styles.navSubtitleText}>Verified Academic Identity</Text>
+          <Text style={[styles.navTitleText, { color: colors.text }]}>Student Profile</Text>
+          <Text style={[styles.navSubtitleText, { color: colors.textSecondary }]}>Verified Academic Identity</Text>
         </View>
 
         <TouchableOpacity
-          style={[styles.editButton, { backgroundColor: 'rgba(56, 189, 248, 0.15)' }]}
+          style={[styles.editButton, { backgroundColor: 'rgba(247, 148, 29, 0.14)' }]}
           onPress={() => navigation.navigate('EditProfile', { profile })}
           activeOpacity={0.8}
         >
-          <Edit3 size={15} color="#38bdf8" />
+          <Edit3 size={15} color="#F7941D" />
           <Text style={styles.editButtonText}>Edit</Text>
         </TouchableOpacity>
       </View>
@@ -147,7 +148,7 @@ export const ProfileScreen = ({ navigation }: any) => {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#38bdf8" colors={['#38bdf8']} />
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#F7941D" colors={['#F7941D']} />
         }
       >
         {errorMessage && (
@@ -207,7 +208,7 @@ export const ProfileScreen = ({ navigation }: any) => {
         <View style={[styles.completionCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={styles.completionHeader}>
             <View style={styles.completionTitleRow}>
-              <Sparkles size={16} color="#38bdf8" />
+              <Sparkles size={16} color="#F7941D" />
               <Text style={[styles.completionTitle, { color: colors.text }]}>Profile Strength</Text>
             </View>
             <Text style={[styles.completionPercentText, { color: colors.primary }]}>
@@ -244,8 +245,8 @@ export const ProfileScreen = ({ navigation }: any) => {
 
         <View style={[styles.infoCardGroup, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={styles.infoRow}>
-            <View style={[styles.iconBox, { backgroundColor: 'rgba(56, 189, 248, 0.12)' }]}>
-              <GraduationCap size={18} color="#38bdf8" />
+            <View style={[styles.iconBox, { backgroundColor: 'rgba(247, 148, 29, 0.14)' }]}>
+              <GraduationCap size={18} color="#F7941D" />
             </View>
             <View style={styles.infoTexts}>
               <Text style={[styles.infoLabel, { color: colors.textMuted }]}>College / University</Text>
@@ -257,7 +258,7 @@ export const ProfileScreen = ({ navigation }: any) => {
 
           <View style={styles.infoRow}>
             <View style={[styles.iconBox, { backgroundColor: 'rgba(129, 140, 248, 0.12)' }]}>
-              <BookOpen size={18} color="#818cf8" />
+              <BookOpen size={18} color="#F7941D" />
             </View>
             <View style={styles.infoTexts}>
               <Text style={[styles.infoLabel, { color: colors.textMuted }]}>Degree & Specialization</Text>
@@ -311,7 +312,7 @@ export const ProfileScreen = ({ navigation }: any) => {
                   key={index}
                   style={[styles.interestTag, { backgroundColor: colors.surfaceElevated, borderColor: colors.borderLight }]}
                 >
-                  <Tag size={12} color="#38bdf8" />
+                  <Tag size={12} color="#F7941D" />
                   <Text style={[styles.interestTagText, { color: colors.text }]}>{interest}</Text>
                 </View>
               ))}
@@ -327,8 +328,8 @@ export const ProfileScreen = ({ navigation }: any) => {
 
         <View style={styles.statsGrid}>
           <View style={[styles.statBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <View style={[styles.statIconBadge, { backgroundColor: 'rgba(56, 189, 248, 0.12)' }]}>
-              <FileText size={18} color="#38bdf8" />
+            <View style={[styles.statIconBadge, { backgroundColor: 'rgba(247, 148, 29, 0.14)' }]}>
+              <FileText size={18} color="#F7941D" />
             </View>
             <Text style={[styles.statNumber, { color: colors.text }]}>{stats?.notesUploaded ?? 12}</Text>
             <Text style={[styles.statLabel, { color: colors.textMuted }]}>Notes Uploaded</Text>
@@ -343,8 +344,8 @@ export const ProfileScreen = ({ navigation }: any) => {
           </View>
 
           <View style={[styles.statBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <View style={[styles.statIconBadge, { backgroundColor: 'rgba(192, 132, 252, 0.12)' }]}>
-              <Users size={18} color="#c084fc" />
+            <View style={[styles.statIconBadge, { backgroundColor: 'rgba(9, 38, 83, 0.08)' }]}>
+              <Users size={18} color="#092653" />
             </View>
             <Text style={[styles.statNumber, { color: colors.text }]}>{stats?.communityContributions ?? 24}</Text>
             <Text style={[styles.statLabel, { color: colors.textMuted }]}>Discussions</Text>
@@ -448,12 +449,12 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.3)',
+    borderColor: '#F7941D',
   },
   editButtonText: {
     fontSize: 13,
-    fontWeight: '600',
-    color: '#38bdf8',
+    fontWeight: '700',
+    color: '#092653',
   },
   scrollContent: {
     paddingHorizontal: 20,
@@ -506,7 +507,7 @@ const styles = StyleSheet.create({
     height: 76,
     borderRadius: 38,
     borderWidth: 2,
-    borderColor: '#38bdf8',
+    borderColor: '#F7941D',
   },
   avatarFallback: {
     width: 76,
@@ -515,7 +516,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
-    borderColor: '#38bdf8',
+    borderColor: '#F7941D',
   },
   avatarFallbackText: {
     fontSize: 26,
@@ -526,7 +527,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: -2,
     right: -2,
-    backgroundColor: '#070d1e',
+    backgroundColor: '#FFFFFF',
     borderRadius: 12,
     padding: 2,
   },
@@ -552,7 +553,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     alignSelf: 'flex-start',
-    backgroundColor: 'rgba(56, 189, 248, 0.1)',
+    backgroundColor: 'rgba(247, 148, 29, 0.14)',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 12,
@@ -562,12 +563,12 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#38bdf8',
+    backgroundColor: '#F7941D',
   },
   statusPillText: {
     fontSize: 11,
-    fontWeight: '600',
-    color: '#38bdf8',
+    fontWeight: '700',
+    color: '#F7941D',
   },
   collegeInfoBar: {
     flexDirection: 'row',
@@ -617,7 +618,7 @@ const styles = StyleSheet.create({
   },
   progressBarFill: {
     height: '100%',
-    backgroundColor: '#38bdf8',
+    backgroundColor: '#F7941D',
     borderRadius: 4,
   },
   completionFooter: {

@@ -196,10 +196,10 @@ export const MyNotesScreen = () => {
     );
   };
 
-  const bg = isDark ? '#080d1a' : '#f8fafc';
-  const cardBg = isDark ? '#11192d' : '#ffffff';
+  const bg = isDark ? '#0D131F' : '#FFFFFF';
+  const cardBg = isDark ? '#141C2B' : '#FFFFFF';
   const cardBorder = isDark ? 'rgba(255, 255, 255, 0.08)' : '#e2e8f0';
-  const textPrimary = isDark ? '#f8fafc' : '#0f172a';
+  const textPrimary = isDark ? '#f8fafc' : '#092653';
   const textSecondary = isDark ? '#94a3b8' : '#64748b';
 
   const renderNoteCard = ({ item }: { item: StudyNote }) => {
@@ -207,7 +207,7 @@ export const MyNotesScreen = () => {
       <View style={[styles.card, { backgroundColor: cardBg, borderColor: cardBorder }]}>
         <View style={styles.cardHeader}>
           <View style={styles.badgeRow}>
-            <View style={[styles.subjectBadge, { backgroundColor: isDark ? 'rgba(56, 189, 248, 0.15)' : '#e0f2fe' }]}>
+            <View style={[styles.subjectBadge, { backgroundColor: isDark ? 'rgba(247, 148, 29, 0.16)' : '#FFF7ED' }]}>
               <Text style={styles.subjectText}>{item.subject}</Text>
             </View>
             {item.pinned && (
@@ -235,7 +235,7 @@ export const MyNotesScreen = () => {
               style={styles.actionBtn}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <Edit3 size={16} color="#38bdf8" />
+              <Edit3 size={16} color="#F7941D" />
             </TouchableOpacity>
             <TouchableOpacity
               onPress={() => handleDeleteNote(item.id, item.title)}
@@ -327,15 +327,15 @@ export const MyNotesScreen = () => {
                 style={[
                   styles.subjectPill,
                   {
-                    backgroundColor: active ? '#38bdf8' : isDark ? '#141e33' : '#e2e8f0',
-                    borderColor: active ? '#38bdf8' : cardBorder,
+                    backgroundColor: active ? '#092653' : isDark ? '#1C2538' : '#e2e8f0',
+                    borderColor: active ? '#092653' : cardBorder,
                   },
                 ]}
               >
                 <Text
                   style={[
                     styles.subjectPillText,
-                    { color: active ? '#080d1a' : textSecondary, fontWeight: active ? '700' : '500' },
+                    { color: active ? '#ffffff' : textSecondary, fontWeight: active ? '700' : '500' },
                   ]}
                 >
                   {sub}
@@ -349,13 +349,13 @@ export const MyNotesScreen = () => {
       {/* Notes List */}
       {loading ? (
         <View style={styles.centered}>
-          <ActivityIndicator size="large" color="#38bdf8" />
+          <ActivityIndicator size="large" color="#F7941D" />
           <Text style={[styles.loadingText, { color: textSecondary }]}>Loading notes...</Text>
         </View>
       ) : notes.length === 0 ? (
         <View style={styles.emptyContainer}>
-          <View style={[styles.emptyIconBg, { backgroundColor: isDark ? 'rgba(56, 189, 248, 0.1)' : '#e0f2fe' }]}>
-            <FileText size={36} color="#38bdf8" />
+          <View style={[styles.emptyIconBg, { backgroundColor: isDark ? 'rgba(247, 148, 29, 0.12)' : '#FFF7ED' }]}>
+            <FileText size={36} color="#F7941D" />
           </View>
           <Text style={[styles.emptyTitle, { color: textPrimary }]}>No notes found</Text>
           <Text style={[styles.emptySubtitle, { color: textSecondary }]}>
@@ -374,7 +374,7 @@ export const MyNotesScreen = () => {
           keyExtractor={(item) => item.id}
           renderItem={renderNoteCard}
           contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 40 }]}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#38bdf8" />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#F7941D" />}
           showsVerticalScrollIndicator={false}
         />
       )}
@@ -413,15 +413,15 @@ export const MyNotesScreen = () => {
                       style={[
                         styles.modalSubjectChip,
                         {
-                          backgroundColor: isSel ? '#38bdf8' : isDark ? '#141e33' : '#e2e8f0',
-                          borderColor: isSel ? '#38bdf8' : cardBorder,
+                          backgroundColor: isSel ? '#092653' : isDark ? '#1C2538' : '#e2e8f0',
+                          borderColor: isSel ? '#092653' : cardBorder,
                         },
                       ]}
                     >
                       <Text
                         style={[
                           styles.modalSubjectChipText,
-                          { color: isSel ? '#080d1a' : textSecondary, fontWeight: isSel ? '700' : '500' },
+                          { color: isSel ? '#ffffff' : textSecondary, fontWeight: isSel ? '700' : '500' },
                         ]}
                       >
                         {sub}
@@ -541,7 +541,7 @@ const styles = StyleSheet.create({
   addBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 10,
@@ -620,7 +620,7 @@ const styles = StyleSheet.create({
   subjectText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#0284c7',
+    color: '#092653',
   },
   pinnedBadge: {
     flexDirection: 'row',
@@ -719,7 +719,7 @@ const styles = StyleSheet.create({
   emptyActionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
     paddingHorizontal: 18,
     paddingVertical: 10,
     borderRadius: 12,
@@ -837,7 +837,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   saveBtn: {
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
   },
   saveBtnText: {
     color: '#ffffff',

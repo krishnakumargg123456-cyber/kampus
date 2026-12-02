@@ -38,7 +38,7 @@ export const MoreScreen = ({ navigation }: any) => {
       id: 'notifications',
       title: '3. Notification Center',
       subtitle: 'Campus alerts, circulars, exam notices & deadlines',
-      icon: <Bell size={22} color="#0284c7" />,
+      icon: <Bell size={22} color="#F7941D" />,
       route: 'Notifications',
     },
     {
@@ -80,7 +80,7 @@ export const MoreScreen = ({ navigation }: any) => {
       id: 'student_profile',
       title: '9. Student Profile',
       subtitle: 'Academic details, bio, interests & badges',
-      icon: <User size={22} color="#38bdf8" />,
+      icon: <User size={22} color="#092653" />,
       route: 'Profile',
     },
     {
@@ -102,7 +102,7 @@ export const MoreScreen = ({ navigation }: any) => {
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       {/* Header */}
-      <View style={[styles.header, { paddingTop: topPadding, backgroundColor: colors.surface, borderBottomColor: colors.borderLight }]}>
+      <View style={[styles.header, { paddingTop: topPadding, backgroundColor: colors.surface, borderBottomColor: '#F7941D', borderBottomWidth: 2 }]}>
         <View>
           <Text style={[styles.headerTitle, { color: colors.text }]}>More Features</Text>
           <Text style={[styles.headerSubtitle, { color: colors.textMuted }]}>
@@ -138,12 +138,12 @@ export const MoreScreen = ({ navigation }: any) => {
         {/* Super Admin Control Center Entry */}
         <TouchableOpacity
           activeOpacity={0.85}
-          style={[styles.adminBanner, { backgroundColor: colors.secondary }, Shadows.card]}
+          style={[styles.adminBanner, { backgroundColor: '#092653', borderWidth: 1, borderColor: '#F7941D' }, Shadows.card]}
           onPress={() => navigation.navigate('AdminDashboard')}
         >
           <View style={styles.adminBannerLeft}>
-            <View style={styles.adminIconBox}>
-              <ShieldAlert size={22} color="#ffffff" />
+            <View style={[styles.adminIconBox, { backgroundColor: 'rgba(247, 148, 29, 0.2)' }]}>
+              <ShieldAlert size={22} color="#F7941D" />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.adminTitle}>Super Admin Control Center</Text>

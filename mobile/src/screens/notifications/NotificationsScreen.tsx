@@ -200,9 +200,9 @@ export const NotificationsScreen = ({ navigation }: any) => {
         };
       case 'Campus':
         return {
-          bg: isDark ? 'rgba(56, 189, 248, 0.16)' : '#e0f2fe',
-          color: '#0284c7',
-          icon: <Compass size={18} color="#0284c7" />,
+          bg: isDark ? 'rgba(247, 148, 29, 0.16)' : '#FFF7ED',
+          color: '#F7941D',
+          icon: <Compass size={18} color="#F7941D" />,
         };
       case 'Community':
         return {
@@ -218,9 +218,9 @@ export const NotificationsScreen = ({ navigation }: any) => {
         };
       case 'Career':
         return {
-          bg: isDark ? 'rgba(168, 85, 247, 0.16)' : '#f3e8ff',
-          color: '#a855f7',
-          icon: <Briefcase size={18} color="#a855f7" />,
+          bg: isDark ? 'rgba(9, 38, 83, 0.25)' : '#EEF2FF',
+          color: colors.primary,
+          icon: <Briefcase size={18} color={colors.primary} />,
         };
       case 'System':
       default:

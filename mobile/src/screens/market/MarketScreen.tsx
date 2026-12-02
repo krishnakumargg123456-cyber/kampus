@@ -520,22 +520,22 @@ export const MarketScreen = ({ navigation }: any) => {
   const myListings = useMemo(() => listings.filter((l) => l.sellerId === currentUserId), [listings, currentUserId]);
 
   return (
-    <View style={[styles.container, { backgroundColor: isDark ? '#050a18' : '#f8fafc', paddingTop: topPadding }]}>
+    <View style={[styles.container, { backgroundColor: isDark ? '#0D131F' : '#FFFFFF', paddingTop: topPadding }]}>
       {/* HEADER */}
       <View style={[styles.header, { borderBottomColor: isDark ? 'rgba(255,255,255,0.08)' : '#e2e8f0' }]}>
         <View style={styles.headerTop}>
           <View style={styles.headerLeft}>
-            <Text style={[styles.brandTitle, { color: isDark ? '#ffffff' : '#0f172a' }]}>
-              KAMPUS <Text style={{ color: '#38bdf8' }}>Market</Text>
+            <Text style={[styles.brandTitle, { color: isDark ? '#ffffff' : '#092653' }]}>
+              KAMPUS <Text style={{ color: '#F7941D' }}>Market</Text>
             </Text>
             <TouchableOpacity
               style={[
                 styles.campusBadge,
-                { backgroundColor: isDark ? 'rgba(56, 189, 248, 0.12)' : 'rgba(56, 189, 248, 0.15)' },
+                { backgroundColor: isDark ? 'rgba(247, 148, 29, 0.14)' : 'rgba(247, 148, 29, 0.16)' },
               ]}
               onPress={() => setCampusPickerVisible(true)}
             >
-              <MapPin size={12} color="#0284c7" />
+              <MapPin size={12} color="#092653" />
               <Text style={styles.campusBadgeText} numberOfLines={1}>
                 {selectedCampus}
               </Text>
@@ -547,7 +547,7 @@ export const MarketScreen = ({ navigation }: any) => {
             <TouchableOpacity
               style={[
                 styles.actionIconBtn,
-                { backgroundColor: isDark ? '#111827' : '#ffffff', borderColor: isDark ? '#1f2937' : '#e2e8f0' },
+                { backgroundColor: isDark ? '#141C2B' : '#FFFFFF', borderColor: isDark ? '#27324A' : '#E2E8F0' },
               ]}
               onPress={() => {
                 Alert.alert(
@@ -568,13 +568,13 @@ export const MarketScreen = ({ navigation }: any) => {
             <TouchableOpacity
               style={[
                 styles.actionIconBtn,
-                { backgroundColor: isDark ? '#111827' : '#ffffff', borderColor: isDark ? '#1f2937' : '#e2e8f0' },
+                { backgroundColor: isDark ? '#141C2B' : '#FFFFFF', borderColor: isDark ? '#27324A' : '#E2E8F0' },
               ]}
               onPress={() => setCartVisible(true)}
             >
-              <ShoppingBag size={20} color={isDark ? '#38bdf8' : '#0284c7'} />
+              <ShoppingBag size={20} color={isDark ? '#F7941D' : '#092653'} />
               {cart.length > 0 && (
-                <View style={[styles.badgeDot, { backgroundColor: '#38bdf8' }]}>
+                <View style={[styles.badgeDot, { backgroundColor: '#F7941D' }]}>
                   <Text style={[styles.badgeText, { color: '#000000' }]}>{cart.length}</Text>
                 </View>
               )}
@@ -584,7 +584,7 @@ export const MarketScreen = ({ navigation }: any) => {
             <TouchableOpacity
               style={[
                 styles.actionIconBtn,
-                { backgroundColor: isDark ? '#111827' : '#ffffff', borderColor: isDark ? '#1f2937' : '#e2e8f0' },
+                { backgroundColor: isDark ? '#141C2B' : '#FFFFFF', borderColor: isDark ? '#27324A' : '#E2E8F0' },
               ]}
               onPress={() => setOrdersVisible(true)}
             >
@@ -608,12 +608,12 @@ export const MarketScreen = ({ navigation }: any) => {
         <View
           style={[
             styles.searchContainer,
-            { backgroundColor: isDark ? '#0f172a' : '#f1f5f9', borderColor: isDark ? '#1e293b' : '#e2e8f0' },
+            { backgroundColor: isDark ? '#141C2B' : '#F4F7FB', borderColor: isDark ? '#27324A' : '#E2E8F0' },
           ]}
         >
           <Search size={18} color={isDark ? '#94a3b8' : '#64748b'} />
           <TextInput
-            style={[styles.searchInput, { color: isDark ? '#f8fafc' : '#0f172a' }]}
+            style={[styles.searchInput, { color: isDark ? '#f8fafc' : '#092653' }]}
             placeholder="Search books, calculators, lab coats, drafters..."
             placeholderTextColor={isDark ? '#64748b' : '#94a3b8'}
             value={searchQuery}
@@ -642,12 +642,12 @@ export const MarketScreen = ({ navigation }: any) => {
                   styles.categoryPill,
                   {
                     backgroundColor: isSelected
-                      ? '#38bdf8'
+                      ? '#F7941D'
                       : isDark
                       ? 'rgba(255,255,255,0.06)'
                       : '#ffffff',
                     borderColor: isSelected
-                      ? '#38bdf8'
+                      ? '#F7941D'
                       : isDark
                       ? 'rgba(255,255,255,0.08)'
                       : '#e2e8f0',
@@ -679,14 +679,14 @@ export const MarketScreen = ({ navigation }: any) => {
               style={[
                 styles.typeToggleItem,
                 listingTypeFilter === 'all' && styles.typeToggleActive,
-                { borderColor: isDark ? '#1e293b' : '#e2e8f0' },
+                { borderColor: isDark ? '#27324A' : '#E2E8F0' },
               ]}
               onPress={() => setListingTypeFilter('all')}
             >
               <Text
                 style={[
                   styles.typeToggleText,
-                  { color: listingTypeFilter === 'all' ? '#38bdf8' : isDark ? '#94a3b8' : '#64748b' },
+                  { color: listingTypeFilter === 'all' ? '#F7941D' : isDark ? '#94a3b8' : '#64748b' },
                 ]}
               >
                 All
@@ -696,14 +696,14 @@ export const MarketScreen = ({ navigation }: any) => {
               style={[
                 styles.typeToggleItem,
                 listingTypeFilter === 'For Sale' && styles.typeToggleActive,
-                { borderColor: isDark ? '#1e293b' : '#e2e8f0' },
+                { borderColor: isDark ? '#27324A' : '#E2E8F0' },
               ]}
               onPress={() => setListingTypeFilter('For Sale')}
             >
               <Text
                 style={[
                   styles.typeToggleText,
-                  { color: listingTypeFilter === 'For Sale' ? '#38bdf8' : isDark ? '#94a3b8' : '#64748b' },
+                  { color: listingTypeFilter === 'For Sale' ? '#F7941D' : isDark ? '#94a3b8' : '#64748b' },
                 ]}
               >
                 For Sale
@@ -713,7 +713,7 @@ export const MarketScreen = ({ navigation }: any) => {
               style={[
                 styles.typeToggleItem,
                 listingTypeFilter === 'Giveaway' && styles.typeToggleActive,
-                { borderColor: isDark ? '#1e293b' : '#e2e8f0' },
+                { borderColor: isDark ? '#27324A' : '#E2E8F0' },
               ]}
               onPress={() => setListingTypeFilter('Giveaway')}
             >
@@ -732,7 +732,7 @@ export const MarketScreen = ({ navigation }: any) => {
           <TouchableOpacity
             style={[
               styles.sortBtn,
-              { backgroundColor: isDark ? '#0f172a' : '#ffffff', borderColor: isDark ? '#1e293b' : '#e2e8f0' },
+              { backgroundColor: isDark ? '#141C2B' : '#FFFFFF', borderColor: isDark ? '#27324A' : '#E2E8F0' },
             ]}
             onPress={() => {
               if (sortOrder === 'newest') setSortOrder('price_low');
@@ -740,7 +740,7 @@ export const MarketScreen = ({ navigation }: any) => {
               else setSortOrder('newest');
             }}
           >
-            <ArrowUpDown size={13} color="#38bdf8" />
+            <ArrowUpDown size={13} color="#F7941D" />
             <Text style={[styles.sortBtnText, { color: isDark ? '#cbd5e1' : '#334155' }]}>
               {sortOrder === 'newest' ? 'Newest' : sortOrder === 'price_low' ? 'Price: Low' : 'Price: High'}
             </Text>
@@ -751,7 +751,7 @@ export const MarketScreen = ({ navigation }: any) => {
       {/* PRODUCT GRID FEED */}
       {loading ? (
         <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color="#38bdf8" />
+          <ActivityIndicator size="large" color="#F7941D" />
           <Text style={[styles.loadingText, { color: isDark ? '#94a3b8' : '#64748b' }]}>
             Loading Campus Marketplace...
           </Text>
@@ -759,10 +759,10 @@ export const MarketScreen = ({ navigation }: any) => {
       ) : filteredListings.length === 0 ? (
         <ScrollView
           contentContainerStyle={styles.emptyContainer}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#38bdf8" />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#F7941D" />}
         >
           <Package size={48} color={isDark ? '#334155' : '#cbd5e1'} />
-          <Text style={[styles.emptyTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}>No Listings Found</Text>
+          <Text style={[styles.emptyTitle, { color: isDark ? '#f8fafc' : '#092653' }]}>No Listings Found</Text>
           <Text style={[styles.emptySubtitle, { color: isDark ? '#94a3b8' : '#64748b' }]}>
             {searchQuery
               ? `No items matching "${searchQuery}". Try a different keyword.`
@@ -780,7 +780,7 @@ export const MarketScreen = ({ navigation }: any) => {
           numColumns={2}
           contentContainerStyle={styles.listContent}
           columnWrapperStyle={styles.columnWrapper}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#38bdf8" />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#F7941D" />}
           renderItem={({ item }) => {
             const isSaved = wishlistIds.includes(item.id);
             const isSold = item.status === 'Sold';
@@ -831,7 +831,7 @@ export const MarketScreen = ({ navigation }: any) => {
                 {/* Card Body */}
                 <View style={styles.cardBody}>
                   <Text
-                    style={[styles.cardTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}
+                    style={[styles.cardTitle, { color: isDark ? '#f8fafc' : '#092653' }]}
                     numberOfLines={2}
                   >
                     {item.title}
@@ -845,7 +845,7 @@ export const MarketScreen = ({ navigation }: any) => {
                       </View>
                     ) : (
                       <View style={styles.priceWithDiscount}>
-                        <Text style={[styles.cardPrice, { color: isDark ? '#38bdf8' : '#0284c7' }]}>
+                        <Text style={[styles.cardPrice, { color: isDark ? '#F7941D' : '#092653' }]}>
                           ₹{item.priceINR.toLocaleString('en-IN')}
                         </Text>
                         {item.originalPriceINR && item.originalPriceINR > item.priceINR && (
@@ -874,18 +874,18 @@ export const MarketScreen = ({ navigation }: any) => {
                         {
                           backgroundColor: isOwner
                             ? isDark
-                              ? '#1e293b'
+                              ? '#1C2538'
                               : '#f1f5f9'
                             : isDark
-                            ? 'rgba(56, 189, 248, 0.15)'
-                            : 'rgba(2, 132, 199, 0.08)',
+                            ? 'rgba(247, 148, 29, 0.16)'
+                            : 'rgba(247, 148, 29, 0.10)',
                           borderColor: isOwner
                             ? isDark
                               ? '#334155'
                               : '#cbd5e1'
                             : isDark
-                            ? 'rgba(56, 189, 248, 0.3)'
-                            : 'rgba(2, 132, 199, 0.25)',
+                            ? 'rgba(247, 148, 29, 0.35)'
+                            : 'rgba(247, 148, 29, 0.35)',
                         },
                       ]}
                       onPress={() => {
@@ -902,8 +902,8 @@ export const MarketScreen = ({ navigation }: any) => {
                         </Text>
                       ) : (
                         <>
-                          <ShoppingBag size={13} color={isDark ? '#38bdf8' : '#0284c7'} />
-                          <Text style={[styles.cardActionBtnText, { color: isDark ? '#38bdf8' : '#0284c7' }]}>
+                          <ShoppingBag size={13} color={isDark ? '#F7941D' : '#092653'} />
+                          <Text style={[styles.cardActionBtnText, { color: isDark ? '#F7941D' : '#092653' }]}>
                             Add to Cart
                           </Text>
                         </>
@@ -930,19 +930,19 @@ export const MarketScreen = ({ navigation }: any) => {
           <View
             style={[
               styles.pdpContainer,
-              { backgroundColor: isDark ? '#050a18' : '#f8fafc', paddingTop: topPadding },
+              { backgroundColor: isDark ? '#0D131F' : '#FFFFFF', paddingTop: topPadding },
             ]}
           >
             {/* PDP Top Bar */}
-            <View style={[styles.pdpHeader, { borderBottomColor: isDark ? '#1e293b' : '#e2e8f0' }]}>
+            <View style={[styles.pdpHeader, { borderBottomColor: isDark ? '#27324A' : '#E2E8F0' }]}>
               <TouchableOpacity
                 style={styles.pdpBackBtn}
                 onPress={() => setSelectedListing(null)}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
-                <ArrowLeft size={22} color={isDark ? '#ffffff' : '#0f172a'} />
+                <ArrowLeft size={22} color={isDark ? '#ffffff' : '#092653'} />
               </TouchableOpacity>
-              <Text style={[styles.pdpHeaderTitle, { color: isDark ? '#ffffff' : '#0f172a' }]} numberOfLines={1}>
+              <Text style={[styles.pdpHeaderTitle, { color: isDark ? '#ffffff' : '#092653' }]} numberOfLines={1}>
                 {selectedListing.title}
               </Text>
               <View style={styles.pdpHeaderActions}>
@@ -1005,7 +1005,7 @@ export const MarketScreen = ({ navigation }: any) => {
                   )}
                 </View>
 
-                <Text style={[styles.pdpTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+                <Text style={[styles.pdpTitle, { color: isDark ? '#f8fafc' : '#092653' }]}>
                   {selectedListing.title}
                 </Text>
 
@@ -1014,7 +1014,7 @@ export const MarketScreen = ({ navigation }: any) => {
                     <Text style={[styles.pdpPriceFree, { color: '#10b981' }]}>FREE DONATION</Text>
                   ) : (
                     <View style={styles.pdpPriceWithMrp}>
-                      <Text style={[styles.pdpPrice, { color: isDark ? '#38bdf8' : '#0284c7' }]}>
+                      <Text style={[styles.pdpPrice, { color: isDark ? '#F7941D' : '#092653' }]}>
                         ₹{selectedListing.priceINR.toLocaleString('en-IN')}
                       </Text>
                       {selectedListing.originalPriceINR &&
@@ -1045,7 +1045,7 @@ export const MarketScreen = ({ navigation }: any) => {
                   { backgroundColor: isDark ? '#0b1329' : '#ffffff', borderColor: isDark ? '#1a2647' : '#e2e8f0' },
                 ]}
               >
-                <Text style={[styles.pdpSectionTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+                <Text style={[styles.pdpSectionTitle, { color: isDark ? '#f8fafc' : '#092653' }]}>
                   Description & Condition Notes
                 </Text>
                 <Text style={[styles.pdpDescriptionText, { color: isDark ? '#cbd5e1' : '#475569' }]}>
@@ -1060,13 +1060,13 @@ export const MarketScreen = ({ navigation }: any) => {
                   { backgroundColor: isDark ? '#0b1329' : '#ffffff', borderColor: isDark ? '#1a2647' : '#e2e8f0' },
                 ]}
               >
-                <Text style={[styles.pdpSectionTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+                <Text style={[styles.pdpSectionTitle, { color: isDark ? '#f8fafc' : '#092653' }]}>
                   Campus Handover Point
                 </Text>
                 <View style={styles.pdpLocationRow}>
-                  <MapPin size={18} color="#38bdf8" />
+                  <MapPin size={18} color="#F7941D" />
                   <View style={{ flex: 1 }}>
-                    <Text style={[styles.pdpLocationTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+                    <Text style={[styles.pdpLocationTitle, { color: isDark ? '#f8fafc' : '#092653' }]}>
                       {selectedListing.pickupPoint}
                     </Text>
                     <Text style={[styles.pdpLocationCampus, { color: isDark ? '#94a3b8' : '#64748b' }]}>
@@ -1089,7 +1089,7 @@ export const MarketScreen = ({ navigation }: any) => {
                   { backgroundColor: isDark ? '#0b1329' : '#ffffff', borderColor: isDark ? '#1a2647' : '#e2e8f0' },
                 ]}
               >
-                <Text style={[styles.pdpSectionTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+                <Text style={[styles.pdpSectionTitle, { color: isDark ? '#f8fafc' : '#092653' }]}>
                   Seller Information
                 </Text>
                 <View style={styles.sellerRow}>
@@ -1100,11 +1100,11 @@ export const MarketScreen = ({ navigation }: any) => {
                   </View>
                   <View style={{ flex: 1 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <Text style={[styles.sellerName, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+                      <Text style={[styles.sellerName, { color: isDark ? '#f8fafc' : '#092653' }]}>
                         {selectedListing.sellerName}
                       </Text>
                       <View style={styles.verifiedTag}>
-                        <ShieldCheck size={11} color="#0284c7" />
+                        <ShieldCheck size={11} color="#092653" />
                         <Text style={styles.verifiedTagText}>Student</Text>
                       </View>
                     </View>
@@ -1131,7 +1131,7 @@ export const MarketScreen = ({ navigation }: any) => {
                 // Owner Controls
                 <View style={styles.pdpOwnerRow}>
                   <TouchableOpacity
-                    style={[styles.pdpOwnerBtn, { backgroundColor: isDark ? '#1e293b' : '#f1f5f9' }]}
+                    style={[styles.pdpOwnerBtn, { backgroundColor: isDark ? '#1C2538' : '#F4F7FB' }]}
                     onPress={async () => {
                       const nextStatus = selectedListing.status === 'Active' ? 'Sold' : 'Active';
                       try {
@@ -1147,7 +1147,7 @@ export const MarketScreen = ({ navigation }: any) => {
                     }}
                   >
                     <CheckCircle2 size={16} color="#10b981" />
-                    <Text style={[styles.pdpOwnerBtnText, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+                    <Text style={[styles.pdpOwnerBtnText, { color: isDark ? '#f8fafc' : '#092653' }]}>
                       {selectedListing.status === 'Active' ? 'Mark as Sold' : 'Reactivate'}
                     </Text>
                   </TouchableOpacity>
@@ -1195,7 +1195,7 @@ export const MarketScreen = ({ navigation }: any) => {
                     ]}
                     onPress={() => handleAddToCart(selectedListing)}
                   >
-                    <ShoppingBag size={18} color="#0284c7" />
+                    <ShoppingBag size={18} color="#092653" />
                     <Text style={styles.pdpAddToCartText}>Add to Cart</Text>
                   </TouchableOpacity>
 
@@ -1226,15 +1226,15 @@ export const MarketScreen = ({ navigation }: any) => {
         <View
           style={[
             styles.modalContainer,
-            { backgroundColor: isDark ? '#050a18' : '#f8fafc', paddingTop: topPadding },
+            { backgroundColor: isDark ? '#0D131F' : '#FFFFFF', paddingTop: topPadding },
           ]}
         >
           {/* Header */}
-          <View style={[styles.modalHeader, { borderBottomColor: isDark ? '#1e293b' : '#e2e8f0' }]}>
+          <View style={[styles.modalHeader, { borderBottomColor: isDark ? '#27324A' : '#E2E8F0' }]}>
             <TouchableOpacity onPress={() => setCartVisible(false)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <ArrowLeft size={22} color={isDark ? '#ffffff' : '#0f172a'} />
+              <ArrowLeft size={22} color={isDark ? '#ffffff' : '#092653'} />
             </TouchableOpacity>
-            <Text style={[styles.modalTitle, { color: isDark ? '#ffffff' : '#0f172a' }]}>
+            <Text style={[styles.modalTitle, { color: isDark ? '#ffffff' : '#092653' }]}>
               Campus Cart ({cart.length})
             </Text>
             {cart.length > 0 ? (
@@ -1249,7 +1249,7 @@ export const MarketScreen = ({ navigation }: any) => {
           {cart.length === 0 ? (
             <View style={styles.emptyCartBox}>
               <ShoppingBag size={56} color={isDark ? '#334155' : '#cbd5e1'} />
-              <Text style={[styles.emptyCartTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+              <Text style={[styles.emptyCartTitle, { color: isDark ? '#f8fafc' : '#092653' }]}>
                 Your cart is empty
               </Text>
               <Text style={[styles.emptyCartSubtitle, { color: isDark ? '#94a3b8' : '#64748b' }]}>
@@ -1287,7 +1287,7 @@ export const MarketScreen = ({ navigation }: any) => {
                       />
                       <View style={styles.cartItemDetails}>
                         <Text
-                          style={[styles.cartItemTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}
+                          style={[styles.cartItemTitle, { color: isDark ? '#f8fafc' : '#092653' }]}
                           numberOfLines={2}
                         >
                           {title}
@@ -1295,26 +1295,26 @@ export const MarketScreen = ({ navigation }: any) => {
                         <Text style={[styles.cartItemSeller, { color: isDark ? '#94a3b8' : '#64748b' }]}>
                           Seller: {sellerName}
                         </Text>
-                        <Text style={[styles.cartItemPrice, { color: isDark ? '#38bdf8' : '#0284c7' }]}>
+                        <Text style={[styles.cartItemPrice, { color: isDark ? '#F7941D' : '#092653' }]}>
                           {priceINR ? `₹${priceINR.toLocaleString('en-IN')}` : 'FREE'}
                         </Text>
 
                         {/* Quantity Modifier */}
                         <View style={styles.qtyRow}>
                           <TouchableOpacity
-                            style={[styles.qtyBtn, { borderColor: isDark ? '#1e293b' : '#cbd5e1' }]}
+                            style={[styles.qtyBtn, { borderColor: isDark ? '#27324A' : '#CBD5E1' }]}
                             onPress={() => handleUpdateCartQty(item.listingId, item.quantity, -1)}
                           >
-                            <Text style={[styles.qtyBtnText, { color: isDark ? '#f8fafc' : '#0f172a' }]}>-</Text>
+                            <Text style={[styles.qtyBtnText, { color: isDark ? '#f8fafc' : '#092653' }]}>-</Text>
                           </TouchableOpacity>
-                          <Text style={[styles.qtyText, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+                          <Text style={[styles.qtyText, { color: isDark ? '#f8fafc' : '#092653' }]}>
                             {item.quantity}
                           </Text>
                           <TouchableOpacity
-                            style={[styles.qtyBtn, { borderColor: isDark ? '#1e293b' : '#cbd5e1' }]}
+                            style={[styles.qtyBtn, { borderColor: isDark ? '#27324A' : '#CBD5E1' }]}
                             onPress={() => handleUpdateCartQty(item.listingId, item.quantity, 1)}
                           >
-                            <Text style={[styles.qtyBtnText, { color: isDark ? '#f8fafc' : '#0f172a' }]}>+</Text>
+                            <Text style={[styles.qtyBtnText, { color: isDark ? '#f8fafc' : '#092653' }]}>+</Text>
                           </TouchableOpacity>
 
                           <TouchableOpacity
@@ -1336,14 +1336,14 @@ export const MarketScreen = ({ navigation }: any) => {
                     { backgroundColor: isDark ? '#0b1329' : '#ffffff', borderColor: isDark ? '#1a2647' : '#e2e8f0' },
                   ]}
                 >
-                  <Text style={[styles.summaryTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+                  <Text style={[styles.summaryTitle, { color: isDark ? '#f8fafc' : '#092653' }]}>
                     Price Breakdown
                   </Text>
                   <View style={styles.summaryRow}>
                     <Text style={[styles.summaryLabel, { color: isDark ? '#94a3b8' : '#64748b' }]}>
                       Items Subtotal
                     </Text>
-                    <Text style={[styles.summaryValue, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+                    <Text style={[styles.summaryValue, { color: isDark ? '#f8fafc' : '#092653' }]}>
                       ₹{cartSubtotalINR.toLocaleString('en-IN')}
                     </Text>
                   </View>
@@ -1355,10 +1355,10 @@ export const MarketScreen = ({ navigation }: any) => {
                   </View>
                   <View style={[styles.summaryDivider, { backgroundColor: isDark ? '#1a2647' : '#e2e8f0' }]} />
                   <View style={styles.summaryRow}>
-                    <Text style={[styles.totalLabel, { color: isDark ? '#ffffff' : '#0f172a' }]}>
+                    <Text style={[styles.totalLabel, { color: isDark ? '#ffffff' : '#092653' }]}>
                       Total Amount
                     </Text>
-                    <Text style={[styles.totalValue, { color: isDark ? '#38bdf8' : '#0284c7' }]}>
+                    <Text style={[styles.totalValue, { color: isDark ? '#F7941D' : '#092653' }]}>
                       ₹{cartSubtotalINR.toLocaleString('en-IN')}
                     </Text>
                   </View>
@@ -1378,7 +1378,7 @@ export const MarketScreen = ({ navigation }: any) => {
               >
                 <View>
                   <Text style={[styles.barTotalLabel, { color: isDark ? '#94a3b8' : '#64748b' }]}>Total</Text>
-                  <Text style={[styles.barTotalValue, { color: isDark ? '#38bdf8' : '#0284c7' }]}>
+                  <Text style={[styles.barTotalValue, { color: isDark ? '#F7941D' : '#092653' }]}>
                     ₹{cartSubtotalINR.toLocaleString('en-IN')}
                   </Text>
                 </View>
@@ -1407,15 +1407,15 @@ export const MarketScreen = ({ navigation }: any) => {
         <View
           style={[
             styles.modalContainer,
-            { backgroundColor: isDark ? '#050a18' : '#f8fafc', paddingTop: topPadding },
+            { backgroundColor: isDark ? '#0D131F' : '#FFFFFF', paddingTop: topPadding },
           ]}
         >
           {/* Header */}
-          <View style={[styles.modalHeader, { borderBottomColor: isDark ? '#1e293b' : '#e2e8f0' }]}>
+          <View style={[styles.modalHeader, { borderBottomColor: isDark ? '#27324A' : '#E2E8F0' }]}>
             <TouchableOpacity onPress={() => setCheckoutVisible(false)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <ArrowLeft size={22} color={isDark ? '#ffffff' : '#0f172a'} />
+              <ArrowLeft size={22} color={isDark ? '#ffffff' : '#092653'} />
             </TouchableOpacity>
-            <Text style={[styles.modalTitle, { color: isDark ? '#ffffff' : '#0f172a' }]}>
+            <Text style={[styles.modalTitle, { color: isDark ? '#ffffff' : '#092653' }]}>
               Campus Handover Details
             </Text>
             <View style={{ width: 24 }} />
@@ -1429,7 +1429,7 @@ export const MarketScreen = ({ navigation }: any) => {
                 { backgroundColor: isDark ? '#0b1329' : '#ffffff', borderColor: isDark ? '#1a2647' : '#e2e8f0' },
               ]}
             >
-              <Text style={[styles.checkoutCardTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+              <Text style={[styles.checkoutCardTitle, { color: isDark ? '#f8fafc' : '#092653' }]}>
                 1. Handover Contact Phone
               </Text>
               <Text style={[styles.checkoutHelper, { color: isDark ? '#94a3b8' : '#64748b' }]}>
@@ -1438,12 +1438,12 @@ export const MarketScreen = ({ navigation }: any) => {
               <View
                 style={[
                   styles.checkoutInputRow,
-                  { backgroundColor: isDark ? '#050a18' : '#f1f5f9', borderColor: isDark ? '#1e293b' : '#e2e8f0' },
+                  { backgroundColor: isDark ? '#141C2B' : '#F4F7FB', borderColor: isDark ? '#27324A' : '#E2E8F0' },
                 ]}
               >
                 <Phone size={18} color={isDark ? '#94a3b8' : '#64748b'} />
                 <TextInput
-                  style={[styles.checkoutTextInput, { color: isDark ? '#f8fafc' : '#0f172a' }]}
+                  style={[styles.checkoutTextInput, { color: isDark ? '#f8fafc' : '#092653' }]}
                   placeholder="e.g. +91 9876543210"
                   placeholderTextColor={isDark ? '#64748b' : '#94a3b8'}
                   value={checkoutPhone}
@@ -1460,18 +1460,18 @@ export const MarketScreen = ({ navigation }: any) => {
                 { backgroundColor: isDark ? '#0b1329' : '#ffffff', borderColor: isDark ? '#1a2647' : '#e2e8f0' },
               ]}
             >
-              <Text style={[styles.checkoutCardTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+              <Text style={[styles.checkoutCardTitle, { color: isDark ? '#f8fafc' : '#092653' }]}>
                 2. Preferred Campus Pickup Spot
               </Text>
               <View
                 style={[
                   styles.checkoutInputRow,
-                  { backgroundColor: isDark ? '#050a18' : '#f1f5f9', borderColor: isDark ? '#1e293b' : '#e2e8f0' },
+                  { backgroundColor: isDark ? '#141C2B' : '#F4F7FB', borderColor: isDark ? '#27324A' : '#E2E8F0' },
                 ]}
               >
-                <MapPin size={18} color="#38bdf8" />
+                <MapPin size={18} color="#F7941D" />
                 <TextInput
-                  style={[styles.checkoutTextInput, { color: isDark ? '#f8fafc' : '#0f172a' }]}
+                  style={[styles.checkoutTextInput, { color: isDark ? '#f8fafc' : '#092653' }]}
                   placeholder="e.g. Library Entrance / Hostel 12 Gate"
                   placeholderTextColor={isDark ? '#64748b' : '#94a3b8'}
                   value={checkoutLocation}
@@ -1485,7 +1485,7 @@ export const MarketScreen = ({ navigation }: any) => {
                     key={loc}
                     style={[
                       styles.locChip,
-                      { backgroundColor: isDark ? '#111827' : '#f1f5f9', borderColor: isDark ? '#1e293b' : '#cbd5e1' },
+                      { backgroundColor: isDark ? '#141C2B' : '#F4F7FB', borderColor: isDark ? '#27324A' : '#CBD5E1' },
                     ]}
                     onPress={() => setCheckoutLocation(loc)}
                   >
@@ -1502,7 +1502,7 @@ export const MarketScreen = ({ navigation }: any) => {
                 { backgroundColor: isDark ? '#0b1329' : '#ffffff', borderColor: isDark ? '#1a2647' : '#e2e8f0' },
               ]}
             >
-              <Text style={[styles.checkoutCardTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+              <Text style={[styles.checkoutCardTitle, { color: isDark ? '#f8fafc' : '#092653' }]}>
                 3. Payment Method
               </Text>
               <Text style={[styles.checkoutHelper, { color: isDark ? '#94a3b8' : '#64748b' }]}>
@@ -1513,7 +1513,7 @@ export const MarketScreen = ({ navigation }: any) => {
                 style={[
                   styles.paymentChoiceCard,
                   checkoutPaymentMethod === 'Cash on Pickup' && styles.paymentChoiceActive,
-                  { backgroundColor: isDark ? '#050a18' : '#f8fafc', borderColor: isDark ? '#1e293b' : '#e2e8f0' },
+                  { backgroundColor: isDark ? '#0D131F' : '#FFFFFF', borderColor: isDark ? '#27324A' : '#E2E8F0' },
                 ]}
                 onPress={() => setCheckoutPaymentMethod('Cash on Pickup')}
               >
@@ -1521,7 +1521,7 @@ export const MarketScreen = ({ navigation }: any) => {
                   {checkoutPaymentMethod === 'Cash on Pickup' && <View style={styles.paymentRadioDot} />}
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.paymentTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+                  <Text style={[styles.paymentTitle, { color: isDark ? '#f8fafc' : '#092653' }]}>
                     Cash on Campus Handover
                   </Text>
                   <Text style={[styles.paymentSubtitle, { color: isDark ? '#94a3b8' : '#64748b' }]}>
@@ -1534,7 +1534,7 @@ export const MarketScreen = ({ navigation }: any) => {
                 style={[
                   styles.paymentChoiceCard,
                   checkoutPaymentMethod === 'UPI at Pickup' && styles.paymentChoiceActive,
-                  { backgroundColor: isDark ? '#050a18' : '#f8fafc', borderColor: isDark ? '#1e293b' : '#e2e8f0' },
+                  { backgroundColor: isDark ? '#0D131F' : '#FFFFFF', borderColor: isDark ? '#27324A' : '#E2E8F0' },
                 ]}
                 onPress={() => setCheckoutPaymentMethod('UPI at Pickup')}
               >
@@ -1542,7 +1542,7 @@ export const MarketScreen = ({ navigation }: any) => {
                   {checkoutPaymentMethod === 'UPI at Pickup' && <View style={styles.paymentRadioDot} />}
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.paymentTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+                  <Text style={[styles.paymentTitle, { color: isDark ? '#f8fafc' : '#092653' }]}>
                     UPI at Handover
                   </Text>
                   <Text style={[styles.paymentSubtitle, { color: isDark ? '#94a3b8' : '#64748b' }]}>
@@ -1559,16 +1559,16 @@ export const MarketScreen = ({ navigation }: any) => {
                 { backgroundColor: isDark ? '#0b1329' : '#ffffff', borderColor: isDark ? '#1a2647' : '#e2e8f0' },
               ]}
             >
-              <Text style={[styles.checkoutCardTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+              <Text style={[styles.checkoutCardTitle, { color: isDark ? '#f8fafc' : '#092653' }]}>
                 4. Note to Seller (Optional)
               </Text>
               <TextInput
                 style={[
                   styles.checkoutTextArea,
                   {
-                    backgroundColor: isDark ? '#050a18' : '#f1f5f9',
-                    borderColor: isDark ? '#1e293b' : '#e2e8f0',
-                    color: isDark ? '#f8fafc' : '#0f172a',
+                    backgroundColor: isDark ? '#141C2B' : '#F4F7FB',
+                    borderColor: isDark ? '#27324A' : '#E2E8F0',
+                    color: isDark ? '#f8fafc' : '#092653',
                   },
                 ]}
                 placeholder="e.g. Free after 4:30 PM lab; meet near front stairs."
@@ -1594,7 +1594,7 @@ export const MarketScreen = ({ navigation }: any) => {
           >
             <View>
               <Text style={[styles.barTotalLabel, { color: isDark ? '#94a3b8' : '#64748b' }]}>Payable</Text>
-              <Text style={[styles.barTotalValue, { color: isDark ? '#38bdf8' : '#0284c7' }]}>
+              <Text style={[styles.barTotalValue, { color: isDark ? '#F7941D' : '#092653' }]}>
                 ₹{cartSubtotalINR.toLocaleString('en-IN')}
               </Text>
             </View>
@@ -1628,19 +1628,19 @@ export const MarketScreen = ({ navigation }: any) => {
         <View
           style={[
             styles.modalContainer,
-            { backgroundColor: isDark ? '#050a18' : '#f8fafc', paddingTop: topPadding },
+            { backgroundColor: isDark ? '#0D131F' : '#FFFFFF', paddingTop: topPadding },
           ]}
         >
           {/* Header */}
-          <View style={[styles.modalHeader, { borderBottomColor: isDark ? '#1e293b' : '#e2e8f0' }]}>
+          <View style={[styles.modalHeader, { borderBottomColor: isDark ? '#27324A' : '#E2E8F0' }]}>
             <TouchableOpacity onPress={() => setOrdersVisible(false)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <ArrowLeft size={22} color={isDark ? '#ffffff' : '#0f172a'} />
+              <ArrowLeft size={22} color={isDark ? '#ffffff' : '#092653'} />
             </TouchableOpacity>
-            <Text style={[styles.modalTitle, { color: isDark ? '#ffffff' : '#0f172a' }]}>
+            <Text style={[styles.modalTitle, { color: isDark ? '#ffffff' : '#092653' }]}>
               Orders & Seller Hub
             </Text>
             <TouchableOpacity onPress={loadMarketData}>
-              <RefreshCw size={18} color={isDark ? '#38bdf8' : '#0284c7'} />
+              <RefreshCw size={18} color={isDark ? '#F7941D' : '#092653'} />
             </TouchableOpacity>
           </View>
 
@@ -1650,14 +1650,14 @@ export const MarketScreen = ({ navigation }: any) => {
               style={[
                 styles.hubTabItem,
                 ordersActiveTab === 'purchases' && styles.hubTabActive,
-                { borderBottomColor: ordersActiveTab === 'purchases' ? '#38bdf8' : 'transparent' },
+                { borderBottomColor: ordersActiveTab === 'purchases' ? '#F7941D' : 'transparent' },
               ]}
               onPress={() => setOrdersActiveTab('purchases')}
             >
               <Text
                 style={[
                   styles.hubTabText,
-                  { color: ordersActiveTab === 'purchases' ? '#38bdf8' : isDark ? '#94a3b8' : '#64748b' },
+                  { color: ordersActiveTab === 'purchases' ? '#F7941D' : isDark ? '#94a3b8' : '#64748b' },
                 ]}
               >
                 My Purchases ({buyerOrders.length})
@@ -1668,14 +1668,14 @@ export const MarketScreen = ({ navigation }: any) => {
               style={[
                 styles.hubTabItem,
                 ordersActiveTab === 'seller' && styles.hubTabActive,
-                { borderBottomColor: ordersActiveTab === 'seller' ? '#38bdf8' : 'transparent' },
+                { borderBottomColor: ordersActiveTab === 'seller' ? '#F7941D' : 'transparent' },
               ]}
               onPress={() => setOrdersActiveTab('seller')}
             >
               <Text
                 style={[
                   styles.hubTabText,
-                  { color: ordersActiveTab === 'seller' ? '#38bdf8' : isDark ? '#94a3b8' : '#64748b' },
+                  { color: ordersActiveTab === 'seller' ? '#F7941D' : isDark ? '#94a3b8' : '#64748b' },
                 ]}
               >
                 Seller Hub ({sellerOrders.length})
@@ -1688,7 +1688,7 @@ export const MarketScreen = ({ navigation }: any) => {
               buyerOrders.length === 0 ? (
                 <View style={styles.emptyHubBox}>
                   <Package size={48} color={isDark ? '#334155' : '#cbd5e1'} />
-                  <Text style={[styles.emptyHubTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+                  <Text style={[styles.emptyHubTitle, { color: isDark ? '#f8fafc' : '#092653' }]}>
                     No Purchases Yet
                   </Text>
                   <Text style={[styles.emptyHubSubtitle, { color: isDark ? '#94a3b8' : '#64748b' }]}>
@@ -1699,8 +1699,8 @@ export const MarketScreen = ({ navigation }: any) => {
                 buyerOrders.map((order) => {
                   const statusColors: Record<string, string> = {
                     Pending: '#f59e0b',
-                    Accepted: '#38bdf8',
-                    'Ready for Pickup': '#a855f7',
+                    Accepted: '#F7941D',
+                    'Ready for Pickup': '#F7941D',
                     Completed: '#10b981',
                     Cancelled: '#ef4444',
                     Rejected: '#64748b',
@@ -1734,12 +1734,12 @@ export const MarketScreen = ({ navigation }: any) => {
                         {order.items.map((it, idx) => (
                           <View key={idx} style={styles.orderItemRow}>
                             <Text
-                              style={[styles.orderItemTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}
+                              style={[styles.orderItemTitle, { color: isDark ? '#f8fafc' : '#092653' }]}
                               numberOfLines={1}
                             >
                               {it.title} × {it.quantity}
                             </Text>
-                            <Text style={[styles.orderItemPrice, { color: isDark ? '#38bdf8' : '#0284c7' }]}>
+                            <Text style={[styles.orderItemPrice, { color: isDark ? '#F7941D' : '#092653' }]}>
                               {it.priceINR ? `₹${(it.priceINR * it.quantity).toLocaleString('en-IN')}` : 'FREE'}
                             </Text>
                           </View>
@@ -1747,22 +1747,22 @@ export const MarketScreen = ({ navigation }: any) => {
                       </View>
 
                       {/* Handover Details */}
-                      <View style={[styles.orderDetailBox, { backgroundColor: isDark ? '#050a18' : '#f8fafc' }]}>
+                      <View style={[styles.orderDetailBox, { backgroundColor: isDark ? '#0D131F' : '#FFFFFF' }]}>
                         <View style={styles.detailRow}>
                           <Text style={[styles.detailKey, { color: isDark ? '#94a3b8' : '#64748b' }]}>Seller:</Text>
-                          <Text style={[styles.detailVal, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+                          <Text style={[styles.detailVal, { color: isDark ? '#f8fafc' : '#092653' }]}>
                             {order.sellerName}
                           </Text>
                         </View>
                         <View style={styles.detailRow}>
                           <Text style={[styles.detailKey, { color: isDark ? '#94a3b8' : '#64748b' }]}>Meetup Spot:</Text>
-                          <Text style={[styles.detailVal, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+                          <Text style={[styles.detailVal, { color: isDark ? '#f8fafc' : '#092653' }]}>
                             {order.pickupLocation}
                           </Text>
                         </View>
                         <View style={styles.detailRow}>
                           <Text style={[styles.detailKey, { color: isDark ? '#94a3b8' : '#64748b' }]}>Payment:</Text>
-                          <Text style={[styles.detailVal, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+                          <Text style={[styles.detailVal, { color: isDark ? '#f8fafc' : '#092653' }]}>
                             {order.paymentMethod} ({order.paymentStatus})
                           </Text>
                         </View>
@@ -1785,13 +1785,13 @@ export const MarketScreen = ({ navigation }: any) => {
             ) : (
               // Seller Hub Tab
               <View>
-                <Text style={[styles.sellerSectionHeading, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+                <Text style={[styles.sellerSectionHeading, { color: isDark ? '#f8fafc' : '#092653' }]}>
                   Incoming Orders ({sellerOrders.length})
                 </Text>
                 {sellerOrders.length === 0 ? (
                   <View style={styles.emptyHubBox}>
                     <Package size={48} color={isDark ? '#334155' : '#cbd5e1'} />
-                    <Text style={[styles.emptyHubTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+                    <Text style={[styles.emptyHubTitle, { color: isDark ? '#f8fafc' : '#092653' }]}>
                       No Orders Received Yet
                     </Text>
                     <Text style={[styles.emptyHubSubtitle, { color: isDark ? '#94a3b8' : '#64748b' }]}>
@@ -1819,8 +1819,8 @@ export const MarketScreen = ({ navigation }: any) => {
                               Phone: {order.buyerPhone || 'Not provided'}
                             </Text>
                           </View>
-                          <View style={[styles.statusBadge, { backgroundColor: 'rgba(56, 189, 248, 0.15)' }]}>
-                            <Text style={[styles.statusBadgeText, { color: '#38bdf8' }]}>{order.status}</Text>
+                          <View style={[styles.statusBadge, { backgroundColor: 'rgba(247, 148, 29, 0.16)' }]}>
+                            <Text style={[styles.statusBadgeText, { color: '#F7941D' }]}>{order.status}</Text>
                           </View>
                         </View>
 
@@ -1829,12 +1829,12 @@ export const MarketScreen = ({ navigation }: any) => {
                           {order.items.map((it, idx) => (
                             <View key={idx} style={styles.orderItemRow}>
                               <Text
-                                style={[styles.orderItemTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}
+                                style={[styles.orderItemTitle, { color: isDark ? '#f8fafc' : '#092653' }]}
                                 numberOfLines={1}
                               >
                                 {it.title} × {it.quantity}
                               </Text>
-                              <Text style={[styles.orderItemPrice, { color: isDark ? '#38bdf8' : '#0284c7' }]}>
+                              <Text style={[styles.orderItemPrice, { color: isDark ? '#F7941D' : '#092653' }]}>
                                 {it.priceINR ? `₹${(it.priceINR * it.quantity).toLocaleString('en-IN')}` : 'FREE'}
                               </Text>
                             </View>
@@ -1842,12 +1842,12 @@ export const MarketScreen = ({ navigation }: any) => {
                         </View>
 
                         {/* Handover Details */}
-                        <View style={[styles.orderDetailBox, { backgroundColor: isDark ? '#050a18' : '#f8fafc' }]}>
+                        <View style={[styles.orderDetailBox, { backgroundColor: isDark ? '#0D131F' : '#FFFFFF' }]}>
                           <View style={styles.detailRow}>
                             <Text style={[styles.detailKey, { color: isDark ? '#94a3b8' : '#64748b' }]}>
                               Meetup Location:
                             </Text>
-                            <Text style={[styles.detailVal, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+                            <Text style={[styles.detailVal, { color: isDark ? '#f8fafc' : '#092653' }]}>
                               {order.pickupLocation}
                             </Text>
                           </View>
@@ -1856,7 +1856,7 @@ export const MarketScreen = ({ navigation }: any) => {
                               <Text style={[styles.detailKey, { color: isDark ? '#94a3b8' : '#64748b' }]}>
                                 Buyer Note:
                               </Text>
-                              <Text style={[styles.detailVal, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+                              <Text style={[styles.detailVal, { color: isDark ? '#f8fafc' : '#092653' }]}>
                                 {order.buyerNote}
                               </Text>
                             </View>
@@ -1914,7 +1914,7 @@ export const MarketScreen = ({ navigation }: any) => {
                 )}
 
                 {/* My Listings Section */}
-                <Text style={[styles.sellerSectionHeading, { color: isDark ? '#f8fafc' : '#0f172a', marginTop: 24 }]}>
+                <Text style={[styles.sellerSectionHeading, { color: isDark ? '#f8fafc' : '#092653', marginTop: 24 }]}>
                   My Active Listings ({myListings.length})
                 </Text>
                 {myListings.map((l) => (
@@ -1932,12 +1932,12 @@ export const MarketScreen = ({ navigation }: any) => {
                     />
                     <View style={{ flex: 1, marginLeft: 12 }}>
                       <Text
-                        style={[styles.myListingTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}
+                        style={[styles.myListingTitle, { color: isDark ? '#f8fafc' : '#092653' }]}
                         numberOfLines={1}
                       >
                         {l.title}
                       </Text>
-                      <Text style={[styles.myListingPrice, { color: isDark ? '#38bdf8' : '#0284c7' }]}>
+                      <Text style={[styles.myListingPrice, { color: isDark ? '#F7941D' : '#092653' }]}>
                         {l.priceINR ? `₹${l.priceINR.toLocaleString('en-IN')}` : 'FREE'} • {l.status}
                       </Text>
                     </View>
@@ -1970,15 +1970,15 @@ export const MarketScreen = ({ navigation }: any) => {
         <View
           style={[
             styles.modalContainer,
-            { backgroundColor: isDark ? '#050a18' : '#f8fafc', paddingTop: topPadding },
+            { backgroundColor: isDark ? '#0D131F' : '#FFFFFF', paddingTop: topPadding },
           ]}
         >
           {/* Header */}
-          <View style={[styles.modalHeader, { borderBottomColor: isDark ? '#1e293b' : '#e2e8f0' }]}>
+          <View style={[styles.modalHeader, { borderBottomColor: isDark ? '#27324A' : '#E2E8F0' }]}>
             <TouchableOpacity onPress={() => setSellModalVisible(false)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <ArrowLeft size={22} color={isDark ? '#ffffff' : '#0f172a'} />
+              <ArrowLeft size={22} color={isDark ? '#ffffff' : '#092653'} />
             </TouchableOpacity>
-            <Text style={[styles.modalTitle, { color: isDark ? '#ffffff' : '#0f172a' }]}>
+            <Text style={[styles.modalTitle, { color: isDark ? '#ffffff' : '#092653' }]}>
               List Item on KAMPUS
             </Text>
             <View style={{ width: 24 }} />
@@ -1992,7 +1992,7 @@ export const MarketScreen = ({ navigation }: any) => {
                 { backgroundColor: isDark ? '#0b1329' : '#ffffff', borderColor: isDark ? '#1a2647' : '#e2e8f0' },
               ]}
             >
-              <Text style={[styles.sellCardTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+              <Text style={[styles.sellCardTitle, { color: isDark ? '#f8fafc' : '#092653' }]}>
                 1. Item Photo
               </Text>
               <Text style={[styles.sellCardSubtitle, { color: isDark ? '#94a3b8' : '#64748b' }]}>
@@ -2003,17 +2003,17 @@ export const MarketScreen = ({ navigation }: any) => {
               <TouchableOpacity
                 style={[
                   styles.uploadPhotoBtn,
-                  { borderColor: isDark ? '#1e293b' : '#cbd5e1', backgroundColor: isDark ? '#050a18' : '#f1f5f9' },
+                  { borderColor: isDark ? '#27324A' : '#CBD5E1', backgroundColor: isDark ? '#141C2B' : '#F4F7FB' },
                 ]}
                 onPress={handlePickListingPhoto}
                 disabled={isUploadingPhoto}
               >
                 {isUploadingPhoto ? (
-                  <ActivityIndicator size="small" color="#38bdf8" />
+                  <ActivityIndicator size="small" color="#F7941D" />
                 ) : (
                   <>
-                    <Camera size={22} color="#38bdf8" />
-                    <Text style={[styles.uploadPhotoText, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+                    <Camera size={22} color="#F7941D" />
+                    <Text style={[styles.uploadPhotoText, { color: isDark ? '#f8fafc' : '#092653' }]}>
                       Pick Photo from Gallery / Camera
                     </Text>
                   </>
@@ -2031,14 +2031,14 @@ export const MarketScreen = ({ navigation }: any) => {
                     style={[
                       styles.presetChip,
                       sellImages[0] === pst.key && styles.presetChipActive,
-                      { backgroundColor: isDark ? '#111827' : '#f1f5f9', borderColor: isDark ? '#1f2937' : '#e2e8f0' },
+                      { backgroundColor: isDark ? '#141C2B' : '#F4F7FB', borderColor: isDark ? '#27324A' : '#E2E8F0' },
                     ]}
                     onPress={() => setSellImages([pst.key])}
                   >
                     <Text
                       style={[
                         styles.presetChipText,
-                        { color: sellImages[0] === pst.key ? '#38bdf8' : isDark ? '#cbd5e1' : '#475569' },
+                        { color: sellImages[0] === pst.key ? '#F7941D' : isDark ? '#cbd5e1' : '#475569' },
                       ]}
                     >
                       {pst.label}
@@ -2055,7 +2055,7 @@ export const MarketScreen = ({ navigation }: any) => {
                 { backgroundColor: isDark ? '#0b1329' : '#ffffff', borderColor: isDark ? '#1a2647' : '#e2e8f0' },
               ]}
             >
-              <Text style={[styles.sellCardTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+              <Text style={[styles.sellCardTitle, { color: isDark ? '#f8fafc' : '#092653' }]}>
                 2. Listing Details
               </Text>
 
@@ -2065,15 +2065,15 @@ export const MarketScreen = ({ navigation }: any) => {
                   style={[
                     styles.sellTypeOption,
                     sellType === 'For Sale' && styles.sellTypeOptionActive,
-                    { borderColor: isDark ? '#1e293b' : '#e2e8f0' },
+                    { borderColor: isDark ? '#27324A' : '#E2E8F0' },
                   ]}
                   onPress={() => setSellType('For Sale')}
                 >
-                  <Tag size={16} color={sellType === 'For Sale' ? '#38bdf8' : (isDark ? '#94a3b8' : '#64748b')} />
+                  <Tag size={16} color={sellType === 'For Sale' ? '#F7941D' : (isDark ? '#94a3b8' : '#64748b')} />
                   <Text
                     style={[
                       styles.sellTypeText,
-                      { color: sellType === 'For Sale' ? '#38bdf8' : (isDark ? '#cbd5e1' : '#475569') },
+                      { color: sellType === 'For Sale' ? '#F7941D' : (isDark ? '#cbd5e1' : '#475569') },
                     ]}
                   >
                     For Sale
@@ -2084,7 +2084,7 @@ export const MarketScreen = ({ navigation }: any) => {
                   style={[
                     styles.sellTypeOption,
                     sellType === 'Giveaway' && styles.sellTypeOptionActive,
-                    { borderColor: isDark ? '#1e293b' : '#e2e8f0' },
+                    { borderColor: isDark ? '#27324A' : '#E2E8F0' },
                   ]}
                   onPress={() => setSellType('Giveaway')}
                 >
@@ -2105,7 +2105,7 @@ export const MarketScreen = ({ navigation }: any) => {
               <TextInput
                 style={[
                   styles.formInput,
-                  { backgroundColor: isDark ? '#050a18' : '#f8fafc', borderColor: isDark ? '#1e293b' : '#cbd5e1', color: isDark ? '#f8fafc' : '#0f172a' },
+                  { backgroundColor: isDark ? '#0D131F' : '#FFFFFF', borderColor: isDark ? '#27324A' : '#CBD5E1', color: isDark ? '#f8fafc' : '#092653' },
                 ]}
                 placeholder="e.g. Higher Engineering Mathematics by B.S. Grewal (44th Ed)"
                 placeholderTextColor={isDark ? '#64748b' : '#94a3b8'}
@@ -2122,14 +2122,14 @@ export const MarketScreen = ({ navigation }: any) => {
                     style={[
                       styles.catSelectChip,
                       sellCategory === cat.value && styles.catSelectChipActive,
-                      { backgroundColor: isDark ? '#050a18' : '#f1f5f9', borderColor: isDark ? '#1e293b' : '#cbd5e1' },
+                      { backgroundColor: isDark ? '#141C2B' : '#F4F7FB', borderColor: isDark ? '#27324A' : '#CBD5E1' },
                     ]}
                     onPress={() => setSellCategory(cat.value as MarketCategory)}
                   >
                     <Text
                       style={[
                         styles.catSelectText,
-                        { color: sellCategory === cat.value ? '#38bdf8' : isDark ? '#cbd5e1' : '#475569' },
+                        { color: sellCategory === cat.value ? '#F7941D' : isDark ? '#cbd5e1' : '#475569' },
                       ]}
                     >
                       {cat.label}
@@ -2147,14 +2147,14 @@ export const MarketScreen = ({ navigation }: any) => {
                     style={[
                       styles.condChip,
                       sellCondition === cond && styles.condChipActive,
-                      { backgroundColor: isDark ? '#050a18' : '#f1f5f9', borderColor: isDark ? '#1e293b' : '#cbd5e1' },
+                      { backgroundColor: isDark ? '#141C2B' : '#F4F7FB', borderColor: isDark ? '#27324A' : '#CBD5E1' },
                     ]}
                     onPress={() => setSellCondition(cond)}
                   >
                     <Text
                       style={[
                         styles.condText,
-                        { color: sellCondition === cond ? '#38bdf8' : isDark ? '#cbd5e1' : '#475569' },
+                        { color: sellCondition === cond ? '#F7941D' : isDark ? '#cbd5e1' : '#475569' },
                       ]}
                     >
                       {cond}
@@ -2171,7 +2171,7 @@ export const MarketScreen = ({ navigation }: any) => {
                     <TextInput
                       style={[
                         styles.formInput,
-                        { backgroundColor: isDark ? '#050a18' : '#f8fafc', borderColor: isDark ? '#1e293b' : '#cbd5e1', color: isDark ? '#f8fafc' : '#0f172a' },
+                        { backgroundColor: isDark ? '#0D131F' : '#FFFFFF', borderColor: isDark ? '#27324A' : '#CBD5E1', color: isDark ? '#f8fafc' : '#092653' },
                       ]}
                       placeholder="e.g. 450"
                       placeholderTextColor={isDark ? '#64748b' : '#94a3b8'}
@@ -2185,7 +2185,7 @@ export const MarketScreen = ({ navigation }: any) => {
                     <TextInput
                       style={[
                         styles.formInput,
-                        { backgroundColor: isDark ? '#050a18' : '#f8fafc', borderColor: isDark ? '#1e293b' : '#cbd5e1', color: isDark ? '#f8fafc' : '#0f172a' },
+                        { backgroundColor: isDark ? '#0D131F' : '#FFFFFF', borderColor: isDark ? '#27324A' : '#CBD5E1', color: isDark ? '#f8fafc' : '#092653' },
                       ]}
                       placeholder="e.g. 950"
                       placeholderTextColor={isDark ? '#64748b' : '#94a3b8'}
@@ -2202,7 +2202,7 @@ export const MarketScreen = ({ navigation }: any) => {
               <TextInput
                 style={[
                   styles.formTextArea,
-                  { backgroundColor: isDark ? '#050a18' : '#f8fafc', borderColor: isDark ? '#1e293b' : '#cbd5e1', color: isDark ? '#f8fafc' : '#0f172a' },
+                  { backgroundColor: isDark ? '#0D131F' : '#FFFFFF', borderColor: isDark ? '#27324A' : '#CBD5E1', color: isDark ? '#f8fafc' : '#092653' },
                 ]}
                 placeholder="Include details about marks, highlights, accessories included, and history of the item..."
                 placeholderTextColor={isDark ? '#64748b' : '#94a3b8'}
@@ -2220,13 +2220,13 @@ export const MarketScreen = ({ navigation }: any) => {
                 { backgroundColor: isDark ? '#0b1329' : '#ffffff', borderColor: isDark ? '#1a2647' : '#e2e8f0' },
               ]}
             >
-              <Text style={[styles.sellCardTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+              <Text style={[styles.sellCardTitle, { color: isDark ? '#f8fafc' : '#092653' }]}>
                 3. Campus Handover Location
               </Text>
               <TextInput
                 style={[
                   styles.formInput,
-                  { backgroundColor: isDark ? '#050a18' : '#f8fafc', borderColor: isDark ? '#1e293b' : '#cbd5e1', color: isDark ? '#f8fafc' : '#0f172a' },
+                  { backgroundColor: isDark ? '#0D131F' : '#FFFFFF', borderColor: isDark ? '#27324A' : '#CBD5E1', color: isDark ? '#f8fafc' : '#092653' },
                 ]}
                 placeholder="e.g. Hostel 12 Mess / Main Library Gate"
                 placeholderTextColor={isDark ? '#64748b' : '#94a3b8'}
@@ -2285,7 +2285,7 @@ export const MarketScreen = ({ navigation }: any) => {
               { backgroundColor: isDark ? '#0b1329' : '#ffffff', borderColor: isDark ? '#1a2647' : '#e2e8f0' },
             ]}
           >
-            <Text style={[styles.pickerTitle, { color: isDark ? '#f8fafc' : '#0f172a' }]}>
+            <Text style={[styles.pickerTitle, { color: isDark ? '#f8fafc' : '#092653' }]}>
               Select Campus Location
             </Text>
             {CAMPUS_LOCATIONS.map((loc) => (
@@ -2294,7 +2294,7 @@ export const MarketScreen = ({ navigation }: any) => {
                 style={[
                   styles.pickerItem,
                   selectedCampus === loc && styles.pickerItemActive,
-                  { borderBottomColor: isDark ? '#1e293b' : '#f1f5f9' },
+                  { borderBottomColor: isDark ? '#1C2538' : '#F4F7FB' },
                 ]}
                 onPress={() => {
                   setSelectedCampus(loc);
@@ -2305,14 +2305,14 @@ export const MarketScreen = ({ navigation }: any) => {
                   style={[
                     styles.pickerItemText,
                     {
-                      color: selectedCampus === loc ? '#38bdf8' : isDark ? '#cbd5e1' : '#334155',
+                      color: selectedCampus === loc ? '#F7941D' : isDark ? '#cbd5e1' : '#334155',
                       fontWeight: selectedCampus === loc ? '700' : '500',
                     },
                   ]}
                 >
                   {loc}
                 </Text>
-                {selectedCampus === loc && <Check size={16} color="#38bdf8" />}
+                {selectedCampus === loc && <Check size={16} color="#F7941D" />}
               </TouchableOpacity>
             ))}
           </View>
@@ -2360,7 +2360,7 @@ const styles = StyleSheet.create({
   campusBadgeText: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#0284c7',
+    color: '#092653',
   },
   headerActions: {
     flexDirection: 'row',
@@ -2396,7 +2396,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 20,
@@ -2452,8 +2452,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   typeToggleActive: {
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
-    borderColor: '#38bdf8',
+    backgroundColor: 'rgba(247, 148, 29, 0.14)',
+    borderColor: '#F7941D',
   },
   typeToggleText: {
     fontSize: 11,
@@ -2503,7 +2503,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
     paddingHorizontal: 18,
     paddingVertical: 10,
     borderRadius: 20,
@@ -2537,7 +2537,7 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 140,
     position: 'relative',
-    backgroundColor: '#1e293b',
+    backgroundColor: '#F1F5F9',
   },
   cardImage: {
     width: '100%',
@@ -2684,7 +2684,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     overflow: 'hidden',
     position: 'relative',
-    backgroundColor: '#1e293b',
+    backgroundColor: '#F1F5F9',
   },
   pdpImage: {
     width: '100%',
@@ -2733,7 +2733,7 @@ const styles = StyleSheet.create({
   pdpCategoryPillText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#38bdf8',
+    color: '#F7941D',
     textTransform: 'uppercase',
   },
   deliveryBadge: {
@@ -2837,7 +2837,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2854,7 +2854,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    backgroundColor: 'rgba(2, 132, 199, 0.12)',
+    backgroundColor: 'rgba(247, 148, 29, 0.14)',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
@@ -2862,7 +2862,7 @@ const styles = StyleSheet.create({
   verifiedTagText: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#0284c7',
+    color: '#092653',
   },
   sellerCollege: {
     fontSize: 12,
@@ -2890,11 +2890,11 @@ const styles = StyleSheet.create({
   pdpAddToCartText: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#0284c7',
+    color: '#092653',
   },
   pdpBuyNowBtn: {
     flex: 1.2,
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
     alignItems: 'center',
     justifyContent: 'center',
     height: 48,
@@ -2972,7 +2972,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   browseBtn: {
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
     paddingHorizontal: 20,
     paddingVertical: 10,
     borderRadius: 20,
@@ -2998,7 +2998,7 @@ const styles = StyleSheet.create({
     width: 80,
     height: 80,
     borderRadius: 12,
-    backgroundColor: '#1e293b',
+    backgroundColor: '#F1F5F9',
   },
   cartItemDetails: {
     flex: 1,
@@ -3098,7 +3098,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
     paddingHorizontal: 20,
     height: 46,
     borderRadius: 14,
@@ -3167,15 +3167,15 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   paymentChoiceActive: {
-    borderColor: '#38bdf8',
-    backgroundColor: 'rgba(56, 189, 248, 0.08)',
+    borderColor: '#F7941D',
+    backgroundColor: 'rgba(247, 148, 29, 0.10)',
   },
   paymentRadio: {
     width: 18,
     height: 18,
     borderRadius: 9,
     borderWidth: 2,
-    borderColor: '#38bdf8',
+    borderColor: '#F7941D',
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 2,
@@ -3184,7 +3184,7 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#38bdf8',
+    backgroundColor: '#F7941D',
   },
   paymentTitle: {
     fontSize: 13,
@@ -3347,7 +3347,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
     paddingVertical: 8,
     borderRadius: 10,
   },
@@ -3377,7 +3377,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: '#a855f7',
+    backgroundColor: '#F7941D',
     paddingVertical: 10,
     borderRadius: 10,
   },
@@ -3413,7 +3413,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 8,
-    backgroundColor: '#1e293b',
+    backgroundColor: '#F1F5F9',
   },
   myListingTitle: {
     fontSize: 13,
@@ -3427,11 +3427,11 @@ const styles = StyleSheet.create({
   myListingManageBtn: {
     paddingHorizontal: 10,
     paddingVertical: 6,
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    backgroundColor: 'rgba(247, 148, 29, 0.14)',
     borderRadius: 8,
   },
   myListingManageText: {
-    color: '#38bdf8',
+    color: '#F7941D',
     fontSize: 11,
     fontWeight: '700',
   },
@@ -3486,8 +3486,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   presetChipActive: {
-    borderColor: '#38bdf8',
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    borderColor: '#F7941D',
+    backgroundColor: 'rgba(247, 148, 29, 0.14)',
   },
   presetChipText: {
     fontSize: 11,
@@ -3508,8 +3508,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   sellTypeOptionActive: {
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
-    borderColor: '#38bdf8',
+    backgroundColor: 'rgba(247, 148, 29, 0.14)',
+    borderColor: '#F7941D',
   },
   sellTypeText: {
     fontSize: 13,
@@ -3538,8 +3538,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   catSelectChipActive: {
-    borderColor: '#38bdf8',
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    borderColor: '#F7941D',
+    backgroundColor: 'rgba(247, 148, 29, 0.14)',
   },
   catSelectText: {
     fontSize: 11,
@@ -3557,8 +3557,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   condChipActive: {
-    borderColor: '#38bdf8',
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    borderColor: '#F7941D',
+    backgroundColor: 'rgba(247, 148, 29, 0.14)',
   },
   condText: {
     fontSize: 11,
@@ -3581,7 +3581,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
     height: 48,
     borderRadius: 14,
   },

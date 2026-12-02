@@ -167,13 +167,13 @@ export const CollegeCard: React.FC<CollegeCardProps> = ({
             </Text>
           </View>
           {college.facilities.hostel && (
-            <View style={[styles.metaPill, { backgroundColor: isDark ? '#1e293b' : '#ecfdf5' }]}>
+            <View style={[styles.metaPill, { backgroundColor: isDark ? '#1C2538' : '#ecfdf5' }]}>
               <Home size={11} color={colors.success} />
               <Text style={[styles.metaPillText, { color: colors.success }]}>Hostel</Text>
             </View>
           )}
           {college.scholarshipAvailable && (
-            <View style={[styles.metaPill, { backgroundColor: isDark ? '#1e293b' : '#fffbeb' }]}>
+            <View style={[styles.metaPill, { backgroundColor: isDark ? '#1C2538' : '#fffbeb' }]}>
               <Award size={11} color={colors.warning} />
               <Text style={[styles.metaPillText, { color: colors.warning }]}>Scholarships</Text>
             </View>
@@ -182,8 +182,8 @@ export const CollegeCard: React.FC<CollegeCardProps> = ({
 
         {/* AI / Preference Match Reasons (when recommended) */}
         {reasons && reasons.length > 0 && (
-          <View style={[styles.reasonBox, { backgroundColor: isDark ? '#0f172a' : '#eff6ff', borderColor: colors.primary + '30' }]}>
-            <Text style={[styles.reasonHeader, { color: colors.primary }]}>
+          <View style={[styles.reasonBox, { backgroundColor: isDark ? '#141C2B' : '#FFF7ED', borderColor: 'rgba(247, 148, 29, 0.4)' }]}>
+            <Text style={[styles.reasonHeader, { color: isDark ? '#F7941D' : '#092653' }]}>
               Why this matches your preferences:
             </Text>
             {reasons.slice(0, 2).map((r, i) => (

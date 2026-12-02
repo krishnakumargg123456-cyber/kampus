@@ -518,7 +518,7 @@ export const CollegeDetailModal: React.FC<CollegeDetailModalProps> = ({
           {section === 'cutoffs' && (
             <View style={[styles.panel, { backgroundColor: colors.surface, borderColor: colors.border }, Shadows.card]}>
               <Text style={[styles.panelTitle, { color: colors.text }]}>Historical Cutoffs Archive</Text>
-              <View style={[styles.warningBox, { backgroundColor: isDark ? '#1e293b' : '#fffbeb', borderColor: colors.warning }]}>
+              <View style={[styles.warningBox, { backgroundColor: isDark ? '#1C2538' : '#FFF7ED', borderColor: colors.warning }]}>
                 <Info size={15} color={colors.warning} />
                 <Text style={[styles.warningText, { color: colors.textSecondary }]}>
                   Historical cutoffs are reference snapshots from prior cycles only and never guarantee admission eligibility in upcoming cycles.

@@ -230,10 +230,10 @@ export const StudyMaterialsScreen = () => {
     );
   };
 
-  const bg = isDark ? '#080d1a' : '#f8fafc';
-  const cardBg = isDark ? '#11192d' : '#ffffff';
+  const bg = isDark ? '#0D131F' : '#FFFFFF';
+  const cardBg = isDark ? '#141C2B' : '#FFFFFF';
   const cardBorder = isDark ? 'rgba(255, 255, 255, 0.08)' : '#e2e8f0';
-  const textPrimary = isDark ? '#f8fafc' : '#0f172a';
+  const textPrimary = isDark ? '#f8fafc' : '#092653';
   const textSecondary = isDark ? '#94a3b8' : '#64748b';
 
   const renderMaterialCard = ({ item }: { item: StudyMaterial }) => {
@@ -273,7 +273,7 @@ export const StudyMaterialsScreen = () => {
           {/* Details */}
           <View style={styles.detailsContainer}>
             <View style={styles.topInfoRow}>
-              <View style={[styles.subjectTag, { backgroundColor: isDark ? '#1a2642' : '#f1f5f9' }]}>
+              <View style={[styles.subjectTag, { backgroundColor: isDark ? '#1C2538' : '#f1f5f9' }]}>
                 <Text style={styles.subjectTagText}>{item.subject}</Text>
               </View>
               <Text style={[styles.sizeText, { color: textSecondary }]}>{item.fileSize}</Text>
@@ -289,7 +289,7 @@ export const StudyMaterialsScreen = () => {
               </Text>
               {item.lastOpenedAt && (
                 <View style={styles.openedBadge}>
-                  <Clock size={11} color="#38bdf8" />
+                  <Clock size={11} color="#F7941D" />
                   <Text style={styles.openedText}>Opened recently</Text>
                 </View>
               )}
@@ -301,7 +301,7 @@ export const StudyMaterialsScreen = () => {
         <View style={[styles.cardBottomBar, { borderTopColor: isDark ? 'rgba(255,255,255,0.06)' : '#f1f5f9' }]}>
           <TouchableOpacity
             onPress={() => handleOpenMaterial(item)}
-            style={[styles.primaryActionBtn, { backgroundColor: '#0284c7' }]}
+            style={[styles.primaryActionBtn, { backgroundColor: '#092653' }]}
           >
             <ExternalLink size={15} color="#ffffff" />
             <Text style={styles.primaryActionBtnText}>Open Document</Text>
@@ -310,14 +310,14 @@ export const StudyMaterialsScreen = () => {
           <View style={styles.secondaryActions}>
             <TouchableOpacity
               onPress={() => handleShareMaterial(item)}
-              style={[styles.iconActionBtn, { backgroundColor: isDark ? '#1a2642' : '#f1f5f9' }]}
+              style={[styles.iconActionBtn, { backgroundColor: isDark ? '#1C2538' : '#f1f5f9' }]}
             >
               <Share2 size={16} color={textSecondary} />
             </TouchableOpacity>
 
             <TouchableOpacity
               onPress={() => handleDeleteMaterial(item.id, item.title)}
-              style={[styles.iconActionBtn, { backgroundColor: isDark ? '#1a2642' : '#f1f5f9' }]}
+              style={[styles.iconActionBtn, { backgroundColor: isDark ? '#1C2538' : '#f1f5f9' }]}
             >
               <Trash2 size={16} color="#ef4444" />
             </TouchableOpacity>
@@ -382,15 +382,15 @@ export const StudyMaterialsScreen = () => {
                 style={[
                   styles.subjectPill,
                   {
-                    backgroundColor: active ? '#38bdf8' : isDark ? '#141e33' : '#e2e8f0',
-                    borderColor: active ? '#38bdf8' : cardBorder,
+                    backgroundColor: active ? '#092653' : isDark ? '#1C2538' : '#e2e8f0',
+                    borderColor: active ? '#092653' : cardBorder,
                   },
                 ]}
               >
                 <Text
                   style={[
                     styles.subjectPillText,
-                    { color: active ? '#080d1a' : textSecondary, fontWeight: active ? '700' : '500' },
+                    { color: active ? '#ffffff' : textSecondary, fontWeight: active ? '700' : '500' },
                   ]}
                 >
                   {sub}
@@ -404,13 +404,13 @@ export const StudyMaterialsScreen = () => {
       {/* Materials List */}
       {loading ? (
         <View style={styles.centered}>
-          <ActivityIndicator size="large" color="#38bdf8" />
+          <ActivityIndicator size="large" color="#F7941D" />
           <Text style={[styles.loadingText, { color: textSecondary }]}>Loading documents...</Text>
         </View>
       ) : materials.length === 0 ? (
         <View style={styles.emptyContainer}>
-          <View style={[styles.emptyIconBg, { backgroundColor: isDark ? 'rgba(56, 189, 248, 0.1)' : '#e0f2fe' }]}>
-            <FileText size={36} color="#38bdf8" />
+          <View style={[styles.emptyIconBg, { backgroundColor: isDark ? 'rgba(247, 148, 29, 0.12)' : '#FFF7ED' }]}>
+            <FileText size={36} color="#F7941D" />
           </View>
           <Text style={[styles.emptyTitle, { color: textPrimary }]}>No materials found</Text>
           <Text style={[styles.emptySubtitle, { color: textSecondary }]}>
@@ -429,7 +429,7 @@ export const StudyMaterialsScreen = () => {
           keyExtractor={(item) => item.id}
           renderItem={renderMaterialCard}
           contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 40 }]}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#38bdf8" />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#F7941D" />}
           showsVerticalScrollIndicator={false}
         />
       )}
@@ -452,8 +452,8 @@ export const StudyMaterialsScreen = () => {
                 style={[
                   styles.pickerBox,
                   {
-                    backgroundColor: isDark ? '#141e33' : '#f8fafc',
-                    borderColor: selectedFile ? '#38bdf8' : cardBorder,
+                    backgroundColor: isDark ? '#1C2538' : '#f8fafc',
+                    borderColor: selectedFile ? '#F7941D' : cardBorder,
                   },
                 ]}
               >
@@ -472,7 +472,7 @@ export const StudyMaterialsScreen = () => {
                   </View>
                 ) : (
                   <View style={styles.pickerPlaceholder}>
-                    <HardDrive size={32} color="#38bdf8" />
+                    <HardDrive size={32} color="#F7941D" />
                     <Text style={[styles.pickerTitle, { color: textPrimary }]}>Select file from device</Text>
                     <Text style={[styles.pickerSubtitle, { color: textSecondary }]}>
                       Supports PDF, DOCX, PPTX, TXT, Images (up to 10MB)
@@ -501,15 +501,15 @@ export const StudyMaterialsScreen = () => {
                       style={[
                         styles.modalSubjectChip,
                         {
-                          backgroundColor: isSel ? '#38bdf8' : isDark ? '#141e33' : '#e2e8f0',
-                          borderColor: isSel ? '#38bdf8' : cardBorder,
+                          backgroundColor: isSel ? '#092653' : isDark ? '#1C2538' : '#e2e8f0',
+                          borderColor: isSel ? '#092653' : cardBorder,
                         },
                       ]}
                     >
                       <Text
                         style={[
                           styles.modalSubjectChipText,
-                          { color: isSel ? '#080d1a' : textSecondary, fontWeight: isSel ? '700' : '500' },
+                          { color: isSel ? '#ffffff' : textSecondary, fontWeight: isSel ? '700' : '500' },
                         ]}
                       >
                         {sub}
@@ -580,7 +580,7 @@ const styles = StyleSheet.create({
   uploadBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 10,
@@ -672,7 +672,7 @@ const styles = StyleSheet.create({
   subjectTagText: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#38bdf8',
+    color: '#F7941D',
   },
   sizeText: {
     fontSize: 11,
@@ -698,7 +698,7 @@ const styles = StyleSheet.create({
   },
   openedText: {
     fontSize: 10,
-    color: '#38bdf8',
+    color: '#F7941D',
     fontWeight: '600',
   },
   cardBottomBar: {
@@ -770,7 +770,7 @@ const styles = StyleSheet.create({
   emptyActionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
     paddingHorizontal: 18,
     paddingVertical: 10,
     borderRadius: 12,
@@ -849,7 +849,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   changeFileText: {
-    color: '#38bdf8',
+    color: '#F7941D',
     fontSize: 12,
     fontWeight: '700',
   },
@@ -901,7 +901,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   saveBtn: {
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
   },
   saveBtnText: {
     color: '#ffffff',

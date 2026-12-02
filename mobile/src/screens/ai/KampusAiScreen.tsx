@@ -372,7 +372,7 @@ export const KampusAiScreen = () => {
       style={[styles.root, { backgroundColor: colors.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <StatusBar style="light" backgroundColor="#070d1e" translucent={true} />
+      <StatusBar style={isDark ? 'light' : 'dark'} backgroundColor={colors.surface} translucent={true} />
 
       {/* Top Header */}
       <View
@@ -380,29 +380,30 @@ export const KampusAiScreen = () => {
           styles.header,
           {
             paddingTop: safeTopPadding,
-            backgroundColor: '#070d1e',
-            borderBottomColor: 'rgba(255,255,255,0.08)',
+            backgroundColor: colors.surface,
+            borderBottomColor: '#F7941D',
+            borderBottomWidth: 2,
           },
         ]}
       >
         <View style={styles.headerLeft}>
           {activeConversation ? (
             <TouchableOpacity
-              style={styles.headerBackButton}
+              style={[styles.headerBackButton, { backgroundColor: colors.surfaceElevated }]}
               onPress={handleNewChat}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             >
-              <ArrowLeft size={20} color="#f8fafc" />
+              <ArrowLeft size={20} color={colors.text} />
             </TouchableOpacity>
           ) : (
             <View style={styles.brandIconBox}>
-              <Sparkles size={18} color="#38bdf8" />
+              <Sparkles size={18} color="#F7941D" />
             </View>
           )}
 
           <View style={styles.headerTitleGroup}>
             <View style={styles.headerTitleRow}>
-              <Text style={styles.headerTitleText}>
+              <Text style={[styles.headerTitleText, { color: colors.text }]} numberOfLines={1}>
                 {activeConversation ? activeConversation.title : 'KAMPUS AI'}
               </Text>
               {Boolean(aiStatus?.providers?.openai?.configured || aiStatus?.providers?.gemini?.configured) && (
@@ -413,7 +414,7 @@ export const KampusAiScreen = () => {
                 </View>
               )}
             </View>
-            <Text style={styles.headerSubtitleText} numberOfLines={1}>
+            <Text style={[styles.headerSubtitleText, { color: colors.textSecondary }]} numberOfLines={1}>
               {activeConversation
                 ? `${messages.length} messages • ${activeConversation.mode === 'study' ? 'Study Mode' : 'General Workspace'}`
                 : 'Your intelligent learning workspace'}
@@ -423,19 +424,19 @@ export const KampusAiScreen = () => {
 
         <View style={styles.headerRightActions}>
           <TouchableOpacity
-            style={styles.headerIconBtn}
+            style={[styles.headerIconBtn, { backgroundColor: colors.surfaceElevated }]}
             onPress={() => setHistoryModalVisible(true)}
             activeOpacity={0.7}
           >
-            <History size={20} color="#f8fafc" />
+            <History size={20} color={colors.text} />
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.headerIconBtn, { backgroundColor: 'rgba(56, 189, 248, 0.15)' }]}
+            style={[styles.headerIconBtn, { backgroundColor: 'rgba(247, 148, 29, 0.14)' }]}
             onPress={handleNewChat}
             activeOpacity={0.7}
           >
-            <Plus size={20} color="#38bdf8" />
+            <Plus size={20} color="#F7941D" />
           </TouchableOpacity>
         </View>
       </View>
@@ -455,10 +456,12 @@ export const KampusAiScreen = () => {
             {/* Greeting Hero */}
             <View style={styles.welcomeSection}>
               <View style={styles.welcomeAccentDot} />
-              <Text style={styles.welcomeGreeting}>
+              <Text style={[styles.welcomeGreeting, { color: colors.text }]}>
                 {getGreeting()}, <Text style={styles.welcomeStudentName}>{studentName}</Text>
               </Text>
-              <Text style={styles.welcomePromptTitle}>What would you like to explore today?</Text>
+              <Text style={[styles.welcomePromptTitle, { color: colors.textSecondary }]}>
+                What would you like to explore today?
+              </Text>
             </View>
 
             {/* 4 Interactive Suggested Prompts */}
@@ -481,8 +484,8 @@ export const KampusAiScreen = () => {
                     activeOpacity={0.8}
                   >
                     <View style={styles.promptIconRow}>
-                      <View style={[styles.promptIconBadge, { backgroundColor: 'rgba(56, 189, 248, 0.12)' }]}>
-                        <IconComponent size={18} color="#38bdf8" />
+                      <View style={[styles.promptIconBadge, { backgroundColor: 'rgba(247, 148, 29, 0.14)' }]}>
+                        <IconComponent size={18} color="#F7941D" />
                       </View>
                       {item.mode === 'study' && (
                         <View style={styles.modeTagPill}>
@@ -525,9 +528,9 @@ export const KampusAiScreen = () => {
                     >
                       <View style={[styles.recentIconBox, { backgroundColor: colors.surfaceElevated }]}>
                         {c.mode === 'study' ? (
-                          <BookOpen size={16} color="#818cf8" />
+                          <BookOpen size={16} color="#092653" />
                         ) : (
-                          <Sparkles size={16} color="#38bdf8" />
+                          <Sparkles size={16} color="#F7941D" />
                         )}
                       </View>
                       <View style={styles.recentTexts}>
@@ -567,7 +570,7 @@ export const KampusAiScreen = () => {
                         <View style={styles.bubbleAttachmentsRow}>
                           {msg.attachments.map((att, aIdx) => (
                             <View key={aIdx} style={styles.attachmentChip}>
-                              <FileText size={12} color="#38bdf8" />
+                              <FileText size={12} color="#F7941D" />
                               <Text style={styles.attachmentChipText} numberOfLines={1}>
                                 {att.fileName}
                               </Text>
@@ -581,9 +584,9 @@ export const KampusAiScreen = () => {
                     // AI Response Card
                     <View style={[styles.aiResponseCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                       {/* Provider & Model Badge */}
-                      <View style={styles.aiCardHeader}>
+                      <View style={[styles.aiCardHeader, { borderBottomColor: colors.borderLight }]}>
                         <View style={styles.aiBadgeRow}>
-                          <Sparkles size={14} color="#38bdf8" />
+                          <Sparkles size={14} color="#F7941D" />
                           <Text style={styles.aiBadgeText}>
                             {msg.model || 'KAMPUS AI'}
                           </Text>
@@ -593,8 +596,8 @@ export const KampusAiScreen = () => {
                             </View>
                           )}
                           {msg.mode === 'study' && (
-                            <View style={[styles.fallbackPill, { backgroundColor: 'rgba(129, 140, 248, 0.15)' }]}>
-                              <Text style={[styles.fallbackPillText, { color: '#818cf8' }]}>Study Mode</Text>
+                            <View style={[styles.fallbackPill, { backgroundColor: 'rgba(9, 38, 83, 0.1)' }]}>
+                              <Text style={[styles.fallbackPillText, { color: '#092653' }]}>Study Mode</Text>
                             </View>
                           )}
                         </View>
@@ -620,9 +623,9 @@ export const KampusAiScreen = () => {
 
                       {/* Clickable Citations Section if Live Search returned sources */}
                       {msg.citations && msg.citations.length > 0 && (
-                        <View style={styles.citationsSection}>
+                        <View style={[styles.citationsSection, { borderTopColor: colors.borderLight }]}>
                           <View style={styles.citationsHeaderRow}>
-                            <Globe size={13} color="#38bdf8" />
+                            <Globe size={13} color="#F7941D" />
                             <Text style={styles.citationsHeaderTitle}>Verified Web Sources</Text>
                           </View>
                           <View style={styles.citationsGrid}>
@@ -653,7 +656,7 @@ export const KampusAiScreen = () => {
             {isGenerating && (
               <View style={[styles.aiThinkingCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                 <View style={styles.thinkingHeader}>
-                  <ActivityIndicator size="small" color="#38bdf8" />
+                  <ActivityIndicator size="small" color="#F7941D" />
                   <Text style={[styles.thinkingText, { color: colors.textMuted }]}>
                     {isWebSearch ? 'Searching web & reasoning...' : 'Analyzing & formulating answer...'}
                   </Text>
@@ -676,8 +679,8 @@ export const KampusAiScreen = () => {
           styles.composerContainer,
           {
             paddingBottom: Math.max(insets.bottom, 12),
-            backgroundColor: '#070d1e',
-            borderTopColor: 'rgba(255,255,255,0.08)',
+            backgroundColor: colors.surface,
+            borderTopColor: colors.borderLight,
           },
         ]}
       >
@@ -686,7 +689,7 @@ export const KampusAiScreen = () => {
           <View style={styles.composerAttachmentsRow}>
             {attachedFiles.map((att, idx) => (
               <View key={idx} style={[styles.composerAttChip, { backgroundColor: colors.surfaceElevated }]}>
-                <FileText size={13} color="#38bdf8" />
+                <FileText size={13} color="#F7941D" />
                 <Text style={[styles.composerAttChipText, { color: colors.text }]} numberOfLines={1}>
                   {att.fileName}
                 </Text>
@@ -707,13 +710,14 @@ export const KampusAiScreen = () => {
           <TouchableOpacity
             style={[
               styles.togglePill,
+              { backgroundColor: colors.surfaceElevated },
               isWebSearch && styles.togglePillActiveWeb,
             ]}
             onPress={() => setIsWebSearch(!isWebSearch)}
             activeOpacity={0.7}
           >
-            <Globe size={13} color={isWebSearch ? '#38bdf8' : '#94a3b8'} />
-            <Text style={[styles.togglePillText, isWebSearch && { color: '#38bdf8', fontWeight: '700' }]}>
+            <Globe size={13} color={isWebSearch ? '#F7941D' : colors.textSecondary} />
+            <Text style={[styles.togglePillText, { color: colors.textSecondary }, isWebSearch && { color: '#F7941D', fontWeight: '700' }]}>
               Web Search
             </Text>
           </TouchableOpacity>
@@ -722,30 +726,31 @@ export const KampusAiScreen = () => {
           <TouchableOpacity
             style={[
               styles.togglePill,
+              { backgroundColor: colors.surfaceElevated },
               isStudyMode && styles.togglePillActiveStudy,
             ]}
             onPress={() => setIsStudyMode(!isStudyMode)}
             activeOpacity={0.7}
           >
-            <BookOpen size={13} color={isStudyMode ? '#818cf8' : '#94a3b8'} />
-            <Text style={[styles.togglePillText, isStudyMode && { color: '#818cf8', fontWeight: '700' }]}>
+            <BookOpen size={13} color={isStudyMode ? '#092653' : colors.textSecondary} />
+            <Text style={[styles.togglePillText, { color: colors.textSecondary }, isStudyMode && { color: '#092653', fontWeight: '700' }]}>
               Study Mode
             </Text>
           </TouchableOpacity>
 
           {/* Attach Document Button */}
           <TouchableOpacity
-            style={styles.attachBtn}
+            style={[styles.attachBtn, { backgroundColor: colors.surfaceElevated }]}
             onPress={handlePickDocument}
             disabled={isUploadingFile}
             activeOpacity={0.7}
           >
             {isUploadingFile ? (
-              <ActivityIndicator size="small" color="#38bdf8" />
+              <ActivityIndicator size="small" color="#F7941D" />
             ) : (
               <>
-                <Paperclip size={13} color="#94a3b8" />
-                <Text style={styles.attachBtnText}>Attach</Text>
+                <Paperclip size={13} color={colors.textSecondary} />
+                <Text style={[styles.attachBtnText, { color: colors.textSecondary }]}>Attach</Text>
               </>
             )}
           </TouchableOpacity>
@@ -788,26 +793,26 @@ export const KampusAiScreen = () => {
         onRequestClose={() => setHistoryModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalDrawer, { backgroundColor: '#070d1e' }]}>
+          <View style={[styles.modalDrawer, { backgroundColor: colors.surface }]}>
             <View style={styles.modalHeaderRow}>
               <View>
-                <Text style={styles.modalTitle}>Conversation History</Text>
-                <Text style={styles.modalSubtitle}>All workspace chat sessions</Text>
+                <Text style={[styles.modalTitle, { color: colors.text }]}>Conversation History</Text>
+                <Text style={[styles.modalSubtitle, { color: colors.textSecondary }]}>All workspace chat sessions</Text>
               </View>
               <TouchableOpacity onPress={() => setHistoryModalVisible(false)}>
-                <X size={22} color="#f8fafc" />
+                <X size={22} color={colors.text} />
               </TouchableOpacity>
             </View>
 
             {/* Search History */}
-            <View style={[styles.historySearchBar, { backgroundColor: 'rgba(255,255,255,0.06)' }]}>
-              <Search size={16} color="#64748b" />
+            <View style={[styles.historySearchBar, { backgroundColor: colors.surfaceElevated }]}>
+              <Search size={16} color={colors.textMuted} />
               <TextInput
-                style={styles.historySearchInput}
+                style={[styles.historySearchInput, { color: colors.text }]}
                 value={historySearchQuery}
                 onChangeText={setHistorySearchQuery}
                 placeholder="Search past conversations..."
-                placeholderTextColor="#64748b"
+                placeholderTextColor={colors.textMuted}
               />
             </View>
 
@@ -827,9 +832,9 @@ export const KampusAiScreen = () => {
                     >
                       <View style={[styles.historyIconBox, { backgroundColor: colors.surfaceElevated }]}>
                         {conv.mode === 'study' ? (
-                          <BookOpen size={16} color="#818cf8" />
+                          <BookOpen size={16} color="#092653" />
                         ) : (
-                          <Sparkles size={16} color="#38bdf8" />
+                          <Sparkles size={16} color="#F7941D" />
                         )}
                       </View>
                       <View style={styles.historyTexts}>
@@ -895,7 +900,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 12,
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    backgroundColor: 'rgba(247, 148, 29, 0.14)',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 10,
@@ -915,15 +920,15 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
   },
   activeModelBadge: {
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
-    paddingHorizontal: 6,
+    backgroundColor: 'rgba(247, 148, 29, 0.14)',
+    paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 6,
   },
   activeModelText: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#38bdf8',
+    color: '#F7941D',
   },
   headerSubtitleText: {
     fontSize: 11,
@@ -954,20 +959,19 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   welcomeAccentDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#38bdf8',
+    width: 24,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#F7941D',
     marginBottom: 10,
   },
   welcomeGreeting: {
     fontSize: 22,
-    fontWeight: '700',
-    color: '#f8fafc',
+    fontWeight: '800',
     letterSpacing: -0.4,
   },
   welcomeStudentName: {
-    color: '#38bdf8',
+    color: '#F7941D',
   },
   welcomePromptTitle: {
     fontSize: 14,
@@ -1011,7 +1015,7 @@ const styles = StyleSheet.create({
   modeTagText: {
     fontSize: 10,
     fontWeight: '600',
-    color: '#818cf8',
+    color: '#F7941D',
   },
   promptCardTitle: {
     fontSize: 14,
@@ -1080,7 +1084,7 @@ const styles = StyleSheet.create({
   },
   userBubble: {
     maxWidth: '85%',
-    backgroundColor: '#1e293b',
+    backgroundColor: '#092653',
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 16,
@@ -1096,14 +1100,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(56, 189, 248, 0.15)',
+    backgroundColor: 'rgba(247, 148, 29, 0.18)',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
   },
   attachmentChipText: {
     fontSize: 10,
-    color: '#38bdf8',
+    color: '#F7941D',
   },
   userMessageText: {
     fontSize: 14,
@@ -1133,7 +1137,7 @@ const styles = StyleSheet.create({
   aiBadgeText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#38bdf8',
+    color: '#F7941D',
   },
   fallbackPill: {
     backgroundColor: 'rgba(245, 158, 11, 0.15)',
@@ -1170,7 +1174,7 @@ const styles = StyleSheet.create({
   citationsHeaderTitle: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#38bdf8',
+    color: '#F7941D',
   },
   citationsGrid: {
     flexDirection: 'row',
@@ -1273,14 +1277,14 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.06)',
   },
   togglePillActiveWeb: {
-    backgroundColor: 'rgba(56, 189, 248, 0.15)',
+    backgroundColor: 'rgba(247, 148, 29, 0.14)',
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.4)',
+    borderColor: '#F7941D',
   },
   togglePillActiveStudy: {
-    backgroundColor: 'rgba(129, 140, 248, 0.15)',
+    backgroundColor: 'rgba(9, 38, 83, 0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(129, 140, 248, 0.4)',
+    borderColor: '#092653',
   },
   togglePillText: {
     fontSize: 11,
@@ -1318,7 +1322,7 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 12,
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
     alignItems: 'center',
     justifyContent: 'center',
   },

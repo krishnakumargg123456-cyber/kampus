@@ -149,10 +149,10 @@ export const QuizPracticeScreen = () => {
     ]);
   };
 
-  const bg = isDark ? '#080d1a' : '#f8fafc';
-  const cardBg = isDark ? '#11192d' : '#ffffff';
+  const bg = isDark ? '#0D131F' : '#FFFFFF';
+  const cardBg = isDark ? '#141C2B' : '#FFFFFF';
   const cardBorder = isDark ? 'rgba(255, 255, 255, 0.08)' : '#e2e8f0';
-  const textPrimary = isDark ? '#f8fafc' : '#0f172a';
+  const textPrimary = isDark ? '#f8fafc' : '#092653';
   const textSecondary = isDark ? '#94a3b8' : '#64748b';
 
   // -------------------------------------------------------------
@@ -204,12 +204,12 @@ export const QuizPracticeScreen = () => {
         <ScrollView contentContainerStyle={styles.quizScrollContent}>
           <View style={styles.topicBadgeRow}>
             {currentQ.topic && (
-              <View style={[styles.topicTag, { backgroundColor: isDark ? '#1a2642' : '#f1f5f9' }]}>
+              <View style={[styles.topicTag, { backgroundColor: isDark ? '#1C2538' : '#f1f5f9' }]}>
                 <Text style={styles.topicTagText}>{currentQ.topic}</Text>
               </View>
             )}
             {currentQ.difficulty && (
-              <View style={[styles.difficultyTag, { backgroundColor: 'rgba(56, 189, 248, 0.15)' }]}>
+              <View style={[styles.difficultyTag, { backgroundColor: 'rgba(247, 148, 29, 0.16)' }]}>
                 <Text style={styles.difficultyTagText}>{currentQ.difficulty}</Text>
               </View>
             )}
@@ -228,8 +228,8 @@ export const QuizPracticeScreen = () => {
                   style={[
                     styles.optionItem,
                     {
-                      backgroundColor: isSelected ? 'rgba(56, 189, 248, 0.15)' : cardBg,
-                      borderColor: isSelected ? '#38bdf8' : cardBorder,
+                      backgroundColor: isSelected ? 'rgba(247, 148, 29, 0.16)' : cardBg,
+                      borderColor: isSelected ? '#F7941D' : cardBorder,
                     },
                   ]}
                 >
@@ -237,8 +237,8 @@ export const QuizPracticeScreen = () => {
                     style={[
                       styles.optionRadio,
                       {
-                        borderColor: isSelected ? '#38bdf8' : textSecondary,
-                        backgroundColor: isSelected ? '#38bdf8' : 'transparent',
+                        borderColor: isSelected ? '#F7941D' : textSecondary,
+                        backgroundColor: isSelected ? '#F7941D' : 'transparent',
                       },
                     ]}
                   >
@@ -429,10 +429,10 @@ export const QuizPracticeScreen = () => {
                 <View
                   style={[
                     styles.explanationBox,
-                    { backgroundColor: isDark ? '#141e33' : '#f1f5f9', borderColor: cardBorder },
+                    { backgroundColor: isDark ? '#1C2538' : '#f1f5f9', borderColor: cardBorder },
                   ]}
                 >
-                  <Text style={[styles.explanationLabel, { color: '#38bdf8' }]}>EXPLANATION</Text>
+                  <Text style={[styles.explanationLabel, { color: '#F7941D' }]}>EXPLANATION</Text>
                   <Text style={[styles.explanationText, { color: textSecondary }]}>{item.explanation}</Text>
                 </View>
               </View>
@@ -472,14 +472,14 @@ export const QuizPracticeScreen = () => {
           onPress={() => setActiveTab('subjects')}
           style={[
             styles.tabBtn,
-            activeTab === 'subjects' && { borderBottomColor: '#38bdf8', borderBottomWidth: 2 },
+            activeTab === 'subjects' && { borderBottomColor: '#F7941D', borderBottomWidth: 2 },
           ]}
         >
-          <BookOpen size={16} color={activeTab === 'subjects' ? '#38bdf8' : textSecondary} />
+          <BookOpen size={16} color={activeTab === 'subjects' ? '#F7941D' : textSecondary} />
           <Text
             style={[
               styles.tabBtnText,
-              { color: activeTab === 'subjects' ? '#38bdf8' : textSecondary, fontWeight: '700' },
+              { color: activeTab === 'subjects' ? '#F7941D' : textSecondary, fontWeight: '700' },
             ]}
           >
             Practice Subjects
@@ -490,14 +490,14 @@ export const QuizPracticeScreen = () => {
           onPress={() => setActiveTab('history')}
           style={[
             styles.tabBtn,
-            activeTab === 'history' && { borderBottomColor: '#38bdf8', borderBottomWidth: 2 },
+            activeTab === 'history' && { borderBottomColor: '#F7941D', borderBottomWidth: 2 },
           ]}
         >
-          <History size={16} color={activeTab === 'history' ? '#38bdf8' : textSecondary} />
+          <History size={16} color={activeTab === 'history' ? '#F7941D' : textSecondary} />
           <Text
             style={[
               styles.tabBtnText,
-              { color: activeTab === 'history' ? '#38bdf8' : textSecondary, fontWeight: '700' },
+              { color: activeTab === 'history' ? '#F7941D' : textSecondary, fontWeight: '700' },
             ]}
           >
             Attempt History ({history.length})
@@ -507,7 +507,7 @@ export const QuizPracticeScreen = () => {
 
       {loading ? (
         <View style={styles.centered}>
-          <ActivityIndicator size="large" color="#38bdf8" />
+          <ActivityIndicator size="large" color="#F7941D" />
           <Text style={[styles.loadingText, { color: textSecondary }]}>Loading questions bank...</Text>
         </View>
       ) : activeTab === 'subjects' ? (
@@ -542,7 +542,7 @@ export const QuizPracticeScreen = () => {
                   {sub.topics.map((t, tIdx) => (
                     <View
                       key={tIdx}
-                      style={[styles.topicChip, { backgroundColor: isDark ? '#141e33' : '#f1f5f9' }]}
+                      style={[styles.topicChip, { backgroundColor: isDark ? '#1C2538' : '#f1f5f9' }]}
                     >
                       <Text style={[styles.topicChipText, { color: textSecondary }]}>{t}</Text>
                     </View>
@@ -591,7 +591,7 @@ export const QuizPracticeScreen = () => {
           }}
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
-              <HelpCircle size={36} color="#38bdf8" />
+              <HelpCircle size={36} color="#F7941D" />
               <Text style={[styles.emptyTitle, { color: textPrimary }]}>No quiz attempts yet</Text>
               <Text style={[styles.emptySubtitle, { color: textSecondary }]}>
                 Select any subject from the Practice tab to begin your first test.
@@ -636,7 +636,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   finishTopBtn: {
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 10,
@@ -668,7 +668,7 @@ const styles = StyleSheet.create({
   },
   progressFill: {
     height: '100%',
-    backgroundColor: '#38bdf8',
+    backgroundColor: '#F7941D',
   },
   quizScrollContent: {
     padding: 18,
@@ -695,7 +695,7 @@ const styles = StyleSheet.create({
   },
   difficultyTagText: {
     fontSize: 11,
-    color: '#38bdf8',
+    color: '#F7941D',
     fontWeight: '700',
   },
   questionText: {
@@ -751,7 +751,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   nextBtn: {
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
     borderWidth: 0,
   },
   nextBtnText: {
@@ -806,7 +806,7 @@ const styles = StyleSheet.create({
   retakeBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
     paddingHorizontal: 20,
     paddingVertical: 12,
     borderRadius: 12,
@@ -936,7 +936,7 @@ const styles = StyleSheet.create({
   startTestBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 10,

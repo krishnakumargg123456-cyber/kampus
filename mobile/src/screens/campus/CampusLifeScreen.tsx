@@ -364,8 +364,8 @@ export const CampusLifeScreen = ({ navigation }: any) => {
           <View>
             <View style={styles.campusBadgeRow}>
               <Text style={[styles.topBarTitle, { color: colors.text }]}>Campus Life</Text>
-              <View style={[styles.campusPill, { backgroundColor: 'rgba(56, 189, 248, 0.15)' }]}>
-                <Text style={[styles.campusPillText, { color: '#0284c7' }]}>GLA Campus</Text>
+              <View style={[styles.campusPill, { backgroundColor: isDark ? 'rgba(247, 148, 29, 0.16)' : '#FFF7ED', borderWidth: 1, borderColor: 'rgba(247, 148, 29, 0.35)' }]}>
+                <Text style={[styles.campusPillText, { color: '#F7941D' }]}>GLA Campus</Text>
               </View>
             </View>
             <Text style={[styles.topBarSubtitle, { color: colors.textMuted }]}>
@@ -637,8 +637,8 @@ export const CampusLifeScreen = ({ navigation }: any) => {
                     onPress={() => setSelectedEvent(event)}
                   >
                     <View style={styles.eventCardTop}>
-                      <View style={[styles.eventCatBadge, { backgroundColor: 'rgba(56, 189, 248, 0.12)' }]}>
-                        <Text style={[styles.eventCatText, { color: '#0284c7' }]}>{event.category}</Text>
+                      <View style={[styles.eventCatBadge, { backgroundColor: isDark ? 'rgba(247, 148, 29, 0.16)' : '#FFF7ED' }]}>
+                        <Text style={[styles.eventCatText, { color: '#F7941D' }]}>{event.category}</Text>
                       </View>
                       <Text style={[styles.spotsPill, { color: colors.textMuted }]}>
                         {event.spotsLeft} seats left
@@ -1009,8 +1009,8 @@ export const CampusLifeScreen = ({ navigation }: any) => {
           <View style={[styles.modalSheet, { backgroundColor: colors.surface }]}>
             <View style={styles.modalHeader}>
               <View style={{ flex: 1 }}>
-                <View style={[styles.eventCatBadge, { backgroundColor: 'rgba(56, 189, 248, 0.12)', alignSelf: 'flex-start', marginBottom: 4 }]}>
-                  <Text style={[styles.eventCatText, { color: '#0284c7' }]}>{selectedEvent?.category}</Text>
+                <View style={[styles.eventCatBadge, { backgroundColor: isDark ? 'rgba(247, 148, 29, 0.16)' : '#FFF7ED', alignSelf: 'flex-start', marginBottom: 4 }]}>
+                  <Text style={[styles.eventCatText, { color: '#F7941D' }]}>{selectedEvent?.category}</Text>
                 </View>
                 <Text style={[styles.modalTitle, { color: colors.text }]}>{selectedEvent?.title}</Text>
                 <Text style={[styles.modalSubtitle, { color: colors.textMuted }]}>
@@ -1347,7 +1347,9 @@ const styles = StyleSheet.create({
     top: 12,
     left: 12,
     zIndex: 10,
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
+    borderWidth: 1,
+    borderColor: '#F7941D',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 20,

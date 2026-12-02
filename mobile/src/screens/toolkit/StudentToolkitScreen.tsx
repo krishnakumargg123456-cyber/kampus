@@ -716,9 +716,9 @@ export const StudentToolkitScreen = () => {
       {activeTab === 'locker' && (
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
           {/* Vault Security Banner */}
-          <View style={[styles.vaultBanner, { backgroundColor: '#0f172a' }]}>
+          <View style={[styles.vaultBanner, { backgroundColor: '#092653', borderWidth: 1, borderColor: '#F7941D' }]}>
             <View style={styles.vaultIconWrapper}>
-              <Lock size={22} color="#38bdf8" />
+              <Lock size={22} color="#F7941D" />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.vaultTitle}>Encrypted Student Vault</Text>
@@ -2170,7 +2170,7 @@ const styles = StyleSheet.create({
     textAlign: 'right',
   },
   degBadge: {
-    backgroundColor: '#2563eb',
+    backgroundColor: '#092653',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,

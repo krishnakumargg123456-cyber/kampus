@@ -226,9 +226,9 @@ export const CommunityPostCard: React.FC<CommunityPostCardProps> = ({
 
       {/* Optional Code Snippet */}
       {post.codeSnippet?.code ? (
-        <View style={[styles.codeBox, { backgroundColor: isDark ? '#020617' : '#0f172a' }]}>
+        <View style={[styles.codeBox, { backgroundColor: isDark ? '#0D131F' : '#092653' }]}>
           <View style={styles.codeHeader}>
-            <Code2 size={12} color="#38bdf8" />
+            <Code2 size={12} color="#F7941D" />
             <Text style={styles.codeLang}>{post.codeSnippet.language || 'code'}</Text>
           </View>
           <Text style={styles.codeText}>{post.codeSnippet.code}</Text>
@@ -557,7 +557,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   codeLang: {
-    color: '#38bdf8',
+    color: '#F7941D',
     fontSize: 10,
     fontWeight: '700',
     textTransform: 'uppercase',

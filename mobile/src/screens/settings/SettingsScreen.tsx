@@ -297,7 +297,7 @@ export const SettingsScreen = ({ navigation }: any) => {
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <StatusBar style="light" backgroundColor="#070d1e" translucent={true} />
+      <StatusBar style={isDark ? 'light' : 'dark'} backgroundColor={colors.surface} translucent={true} />
 
       {/* Header */}
       <View
@@ -305,14 +305,15 @@ export const SettingsScreen = ({ navigation }: any) => {
           styles.header,
           {
             paddingTop: safeTopPadding,
-            backgroundColor: '#070d1e',
-            borderBottomColor: 'rgba(255,255,255,0.08)',
+            backgroundColor: colors.surface,
+            borderBottomColor: '#F7941D',
+            borderBottomWidth: 2,
           },
         ]}
       >
         <View>
-          <Text style={styles.headerTitle}>Settings & Privacy</Text>
-          <Text style={styles.headerSubtitle}>
+          <Text style={[styles.headerTitle, { color: colors.text }]}>Settings & Privacy</Text>
+          <Text style={[styles.headerSubtitle, { color: colors.textMuted }]}>
             Account Security, Display Preferences & Data Controls
           </Text>
         </View>
@@ -433,7 +434,7 @@ export const SettingsScreen = ({ navigation }: any) => {
 
           <View style={styles.settingRow}>
             <View style={styles.rowLeft}>
-              <Sparkles size={20} color="#c084fc" />
+              <Sparkles size={20} color="#F7941D" />
               <View style={styles.rowTexts}>
                 <Text style={[styles.rowTitle, { color: colors.text }]}>Reduce Animations</Text>
                 <Text style={[styles.rowDesc, { color: colors.textMuted }]}>
@@ -498,7 +499,7 @@ export const SettingsScreen = ({ navigation }: any) => {
           {/* Study Reminders */}
           <View style={styles.settingRow}>
             <View style={styles.rowLeft}>
-              <BookOpen size={20} color="#38bdf8" />
+              <BookOpen size={20} color={colors.primary} />
               <View style={styles.rowTexts}>
                 <Text style={[styles.rowTitle, { color: colors.text }]}>Study Reminders</Text>
                 <Text style={[styles.rowDesc, { color: colors.textMuted }]}>
@@ -582,7 +583,7 @@ export const SettingsScreen = ({ navigation }: any) => {
           {/* System Announcements */}
           <View style={styles.settingRow}>
             <View style={styles.rowLeft}>
-              <ShieldCheck size={20} color="#38bdf8" />
+              <ShieldCheck size={20} color="#F7941D" />
               <View style={styles.rowTexts}>
                 <Text style={[styles.rowTitle, { color: colors.text }]}>System Announcements</Text>
                 <Text style={[styles.rowDesc, { color: colors.textMuted }]}>
@@ -631,7 +632,7 @@ export const SettingsScreen = ({ navigation }: any) => {
 
           <View style={styles.settingRow}>
             <View style={styles.rowLeft}>
-              <Eye size={20} color="#38bdf8" />
+              <Eye size={20} color={colors.primary} />
               <View style={styles.rowTexts}>
                 <Text style={[styles.rowTitle, { color: colors.text }]}>Share Notes in Profile</Text>
                 <Text style={[styles.rowDesc, { color: colors.textMuted }]}>
@@ -651,7 +652,7 @@ export const SettingsScreen = ({ navigation }: any) => {
 
           <View style={styles.settingRow}>
             <View style={styles.rowLeft}>
-              <Shield size={20} color="#818cf8" />
+              <Shield size={20} color="#F7941D" />
               <View style={styles.rowTexts}>
                 <Text style={[styles.rowTitle, { color: colors.text }]}>Discoverable by Students</Text>
                 <Text style={[styles.rowDesc, { color: colors.textMuted }]}>
@@ -717,7 +718,7 @@ export const SettingsScreen = ({ navigation }: any) => {
             activeOpacity={0.7}
           >
             <View style={styles.rowLeft}>
-              <HelpCircle size={20} color="#38bdf8" />
+              <HelpCircle size={20} color="#F7941D" />
               <View style={styles.rowTexts}>
                 <Text style={[styles.rowTitle, { color: colors.text }]}>Help & Student Support</Text>
                 <Text style={[styles.rowDesc, { color: colors.textMuted }]}>Submit queries or report issues</Text>
@@ -974,12 +975,12 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 20,
     fontWeight: '700',
-    color: '#f8fafc',
+    color: '#092653',
     letterSpacing: -0.3,
   },
   headerSubtitle: {
     fontSize: 12,
-    color: '#94a3b8',
+    color: '#667085',
     marginTop: 2,
   },
   scrollContent: {
@@ -1002,7 +1003,7 @@ const styles = StyleSheet.create({
     height: 60,
     borderRadius: 30,
     borderWidth: 2,
-    borderColor: '#38bdf8',
+    borderColor: '#F7941D',
     marginRight: 14,
   },
   identityAvatarFallback: {
@@ -1012,7 +1013,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
-    borderColor: '#38bdf8',
+    borderColor: '#F7941D',
     marginRight: 14,
   },
   identityAvatarFallbackText: {
@@ -1095,7 +1096,7 @@ const styles = StyleSheet.create({
   },
   themeOptionBtnActive: {
     borderWidth: 2,
-    backgroundColor: 'rgba(56, 189, 248, 0.08)',
+    backgroundColor: 'rgba(247, 148, 29, 0.08)',
   },
   themeOptionText: {
     fontSize: 12,
@@ -1115,7 +1116,7 @@ const styles = StyleSheet.create({
   },
   visibilityBtnActive: {
     borderWidth: 2,
-    backgroundColor: 'rgba(56, 189, 248, 0.08)',
+    backgroundColor: 'rgba(247, 148, 29, 0.08)',
   },
   visibilityBtnText: {
     fontSize: 11,
@@ -1157,10 +1158,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 8,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: 'rgba(9, 38, 83, 0.06)',
   },
   langBtnActive: {
-    backgroundColor: '#38bdf8',
+    backgroundColor: '#092653',
   },
   langBtnText: {
     fontSize: 12,

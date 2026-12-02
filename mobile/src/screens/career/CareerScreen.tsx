@@ -361,7 +361,7 @@ export const CareerScreen = ({ navigation }: any) => {
                       {/* Skills */}
                       <View style={styles.skillsRow}>
                         {opp.requiredSkills.slice(0, 4).map((skill, idx) => (
-                          <View key={idx} style={[styles.skillTag, { backgroundColor: isDark ? '#1e293b' : '#f1f5f9' }]}>
+                          <View key={idx} style={[styles.skillTag, { backgroundColor: isDark ? '#1C2538' : '#F4F7FB' }]}>
                             <Text style={[styles.skillText, { color: colors.text }]}>{skill}</Text>
                           </View>
                         ))}
@@ -421,8 +421,8 @@ export const CareerScreen = ({ navigation }: any) => {
                         <Text style={[styles.roleTitle, { color: colors.text }]}>{app.roleTitle}</Text>
                         <Text style={[styles.companyText, { color: colors.textMuted }]}>{app.companyName}</Text>
                       </View>
-                      <View style={[styles.statusBadge, { backgroundColor: app.status === 'Applied' ? '#eff6ff' : '#f0fdf4' }]}>
-                        <Text style={[styles.statusText, { color: app.status === 'Applied' ? '#2563eb' : '#16a34a' }]}>
+                      <View style={[styles.statusBadge, { backgroundColor: app.status === 'Applied' ? '#FFF7ED' : '#f0fdf4' }]}>
+                        <Text style={[styles.statusText, { color: app.status === 'Applied' ? '#F7941D' : '#16a34a' }]}>
                           {app.status}
                         </Text>
                       </View>
@@ -483,7 +483,7 @@ export const CareerScreen = ({ navigation }: any) => {
                     )}
                     <View style={styles.skillsRow}>
                       {(resume.skills || []).slice(0, 5).map((s: string, idx: number) => (
-                        <View key={idx} style={[styles.skillTag, { backgroundColor: isDark ? '#1e293b' : '#f1f5f9' }]}>
+                        <View key={idx} style={[styles.skillTag, { backgroundColor: isDark ? '#1C2538' : '#F4F7FB' }]}>
                           <Text style={[styles.skillText, { color: colors.text }]}>{s}</Text>
                         </View>
                       ))}
@@ -729,7 +729,7 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   applyBtn: {
-    backgroundColor: '#2563eb',
+    backgroundColor: '#092653',
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: 8,
@@ -759,7 +759,7 @@ const styles = StyleSheet.create({
     fontStyle: 'italic',
   },
   createResumeBtn: {
-    backgroundColor: '#2563eb',
+    backgroundColor: '#092653',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -812,7 +812,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   modalSubmitBtn: {
-    backgroundColor: '#2563eb',
+    backgroundColor: '#092653',
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 8,

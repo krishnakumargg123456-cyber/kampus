@@ -257,7 +257,7 @@ export const EditProfileScreen = ({ navigation, route }: any) => {
       style={[styles.root, { backgroundColor: colors.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <StatusBar style="light" backgroundColor="#070d1e" translucent={true} />
+      <StatusBar style={isDark ? 'light' : 'dark'} backgroundColor={colors.surface} translucent={true} />
 
       {/* Navigation Bar */}
       <View
@@ -265,8 +265,9 @@ export const EditProfileScreen = ({ navigation, route }: any) => {
           styles.navBar,
           {
             paddingTop: safeTopPadding,
-            backgroundColor: '#070d1e',
-            borderBottomColor: 'rgba(255,255,255,0.08)',
+            backgroundColor: colors.surface,
+            borderBottomColor: '#F7941D',
+            borderBottomWidth: 2,
           },
         ]}
       >
@@ -276,12 +277,12 @@ export const EditProfileScreen = ({ navigation, route }: any) => {
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           activeOpacity={0.7}
         >
-          <ArrowLeft size={22} color="#f8fafc" />
+          <ArrowLeft size={22} color={colors.text} />
         </TouchableOpacity>
 
         <View style={styles.navTitleContainer}>
-          <Text style={styles.navTitleText}>Edit Profile</Text>
-          <Text style={styles.navSubtitleText}>Update Academic Information</Text>
+          <Text style={[styles.navTitleText, { color: colors.text }]}>Edit Profile</Text>
+          <Text style={[styles.navSubtitleText, { color: colors.textMuted }]}>Update Academic Information</Text>
         </View>
 
         <TouchableOpacity
@@ -333,12 +334,19 @@ export const EditProfileScreen = ({ navigation, route }: any) => {
 
           <View style={styles.photoActionsRow}>
             <TouchableOpacity
-              style={[styles.photoActionButton, { backgroundColor: 'rgba(56, 189, 248, 0.15)' }]}
+              style={[
+                styles.photoActionButton,
+                {
+                  backgroundColor: isDark ? 'rgba(247, 148, 29, 0.16)' : '#FFF7ED',
+                  borderWidth: 1,
+                  borderColor: 'rgba(247, 148, 29, 0.35)',
+                },
+              ]}
               onPress={handlePickAndUploadAvatar}
               disabled={isUploadingPhoto}
               activeOpacity={0.7}
             >
-              <Text style={[styles.photoActionText, { color: '#38bdf8' }]}>
+              <Text style={[styles.photoActionText, { color: isDark ? '#FDB856' : '#092653' }]}>
                 {isUploadingPhoto ? 'Uploading...' : 'Change Photo'}
               </Text>
             </TouchableOpacity>
@@ -587,12 +595,12 @@ const styles = StyleSheet.create({
   navTitleText: {
     fontSize: 18,
     fontWeight: '700',
-    color: '#f8fafc',
+    color: '#092653',
     letterSpacing: -0.2,
   },
   navSubtitleText: {
     fontSize: 12,
-    color: '#94a3b8',
+    color: '#667085',
     marginTop: 1,
   },
   saveNavButton: {
@@ -628,7 +636,7 @@ const styles = StyleSheet.create({
     height: 90,
     borderRadius: 45,
     borderWidth: 2,
-    borderColor: '#38bdf8',
+    borderColor: '#F7941D',
   },
   avatarFallback: {
     width: 90,
@@ -637,7 +645,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
-    borderColor: '#38bdf8',
+    borderColor: '#F7941D',
   },
   avatarFallbackText: {
     fontSize: 32,
@@ -648,14 +656,14 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 0,
     right: 0,
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
     width: 32,
     height: 32,
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
-    borderColor: '#070d1e',
+    borderColor: '#F7941D',
   },
   photoActionsRow: {
     flexDirection: 'row',

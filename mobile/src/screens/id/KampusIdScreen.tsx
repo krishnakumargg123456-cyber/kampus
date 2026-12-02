@@ -202,7 +202,7 @@ export const KampusIdScreen = () => {
       >
         <View style={{ flex: 1 }}>
           <View style={styles.headerBadgeRow}>
-            <CreditCard size={14} color="#38bdf8" />
+            <CreditCard size={14} color="#F7941D" />
             <Text style={styles.headerBadgeText}>KAMPUS DIGITAL ID</Text>
           </View>
           <Text style={[styles.headerTitle, { color: colors.text }]}>Digital Student Identity</Text>
@@ -213,18 +213,18 @@ export const KampusIdScreen = () => {
 
         <View style={styles.headerActions}>
           <TouchableOpacity
-            style={[styles.actionIconBtn, { backgroundColor: 'rgba(56, 189, 248, 0.12)' }]}
+            style={[styles.actionIconBtn, { backgroundColor: 'rgba(247, 148, 29, 0.14)', borderWidth: 1, borderColor: 'rgba(247, 148, 29, 0.3)' }]}
             onPress={handleShareCard}
             activeOpacity={0.7}
           >
-            <Share2 size={18} color="#38bdf8" />
+            <Share2 size={18} color="#F7941D" />
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.actionIconBtn, { backgroundColor: 'rgba(168, 85, 247, 0.12)' }]}
+            style={[styles.actionIconBtn, { backgroundColor: 'rgba(9, 38, 83, 0.08)', borderWidth: 1, borderColor: 'rgba(9, 38, 83, 0.16)' }]}
             onPress={() => setQrModalVisible(true)}
             activeOpacity={0.7}
           >
-            <QrCode size={18} color="#c084fc" />
+            <QrCode size={18} color="#092653" />
           </TouchableOpacity>
         </View>
       </View>
@@ -232,11 +232,11 @@ export const KampusIdScreen = () => {
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#38bdf8" />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#F7941D" />}
       >
         {loading ? (
           <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color="#38bdf8" />
+            <ActivityIndicator size="large" color="#F7941D" />
             <Text style={[styles.loadingText, { color: colors.textMuted }]}>
               Retrieving cryptographic student identity...
             </Text>
@@ -250,8 +250,8 @@ export const KampusIdScreen = () => {
               style={[
                 styles.idCardContainer,
                 {
-                  backgroundColor: '#0c1630',
-                  borderColor: isVerified ? 'rgba(56, 189, 248, 0.35)' : 'rgba(255, 255, 255, 0.12)',
+                  backgroundColor: '#092653',
+                  borderColor: isVerified ? '#F7941D' : 'rgba(247, 148, 29, 0.45)',
                 },
                 Shadows.modal,
               ]}
@@ -259,7 +259,7 @@ export const KampusIdScreen = () => {
               {/* Card Holographic Top Bar */}
               <View style={styles.cardTopBar}>
                 <View style={styles.brandRow}>
-                  <Sparkles size={16} color="#38bdf8" />
+                  <Sparkles size={16} color="#F7941D" />
                   <Text style={styles.cardBrandTitle}>KAMPUS PLATFORM ID</Text>
                 </View>
                 <View
@@ -401,7 +401,7 @@ export const KampusIdScreen = () => {
             {/* Quick Actions Row */}
             <View style={styles.actionButtonsRow}>
               <TouchableOpacity
-                style={[styles.primaryActionBtn, { backgroundColor: '#2563eb' }]}
+                style={[styles.primaryActionBtn, { backgroundColor: '#092653' }]}
                 onPress={() => setQrModalVisible(true)}
                 activeOpacity={0.8}
               >
@@ -412,12 +412,12 @@ export const KampusIdScreen = () => {
               <TouchableOpacity
                 style={[
                   styles.secondaryActionBtn,
-                  { backgroundColor: colors.surface, borderColor: colors.border },
+                  { backgroundColor: colors.surface, borderColor: '#F7941D' },
                 ]}
                 onPress={() => setVerificationModalVisible(true)}
                 activeOpacity={0.8}
               >
-                <FileCheck size={18} color="#38bdf8" />
+                <FileCheck size={18} color="#F7941D" />
                 <Text style={[styles.secondaryActionText, { color: colors.text }]}>
                   Request Verification
                 </Text>
@@ -432,7 +432,7 @@ export const KampusIdScreen = () => {
               ]}
             >
               <View style={styles.infoCardHeader}>
-                <Building2 size={18} color="#38bdf8" />
+                <Building2 size={18} color="#092653" />
                 <Text style={[styles.infoCardTitle, { color: colors.text }]}>
                   Institutional Accreditation
                 </Text>
@@ -446,7 +446,7 @@ export const KampusIdScreen = () => {
 
               {!isVerified && (
                 <TouchableOpacity
-                  style={[styles.verifyLinkBtn, { borderColor: '#38bdf8' }]}
+                  style={[styles.verifyLinkBtn, { borderColor: '#F7941D' }]}
                   onPress={() => setVerificationModalVisible(true)}
                   activeOpacity={0.7}
                 >
@@ -494,11 +494,11 @@ export const KampusIdScreen = () => {
       {/* QR Code Modal with Rotating Countdown Timer */}
       <Modal visible={qrModalVisible} transparent animationType="slide">
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: '#070d1e', borderColor: colors.border }]}>
+          <View style={[styles.modalContent, { backgroundColor: colors.surface, borderColor: '#F7941D' }]}>
             <View style={styles.modalHeader}>
               <View>
-                <Text style={styles.modalTitleText}>Security Verification QR</Text>
-                <Text style={styles.modalSubtitleText}>
+                <Text style={[styles.modalTitleText, { color: colors.text }]}>Security Verification QR</Text>
+                <Text style={[styles.modalSubtitleText, { color: colors.textMuted }]}>
                   Cryptographically signed • 5-minute dynamic TTL
                 </Text>
               </View>
@@ -506,19 +506,19 @@ export const KampusIdScreen = () => {
                 onPress={() => setQrModalVisible(false)}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
-                <X size={22} color="#94a3b8" />
+                <X size={22} color={colors.textMuted} />
               </TouchableOpacity>
             </View>
 
             {/* QR Visual Box */}
             <View style={styles.qrVisualContainer}>
               <View style={styles.qrCodeFrame}>
-                <QrCode size={190} color="#070d1e" />
+                <QrCode size={190} color="#092653" />
               </View>
 
               {/* Countdown Progress */}
               <View style={styles.timerBadge}>
-                <Clock size={14} color="#38bdf8" />
+                <Clock size={14} color="#F7941D" />
                 <Text style={styles.timerText}>
                   Rotating in: {Math.floor(secondsRemaining / 60)}:
                   {String(secondsRemaining % 60).padStart(2, '0')}
@@ -553,7 +553,7 @@ export const KampusIdScreen = () => {
                 onPress={handleShareCard}
                 activeOpacity={0.8}
               >
-                <Share2 size={16} color="#38bdf8" />
+                <Share2 size={16} color="#F7941D" />
                 <Text style={styles.modalShareText}>Share Public Verification Link</Text>
               </TouchableOpacity>
             </View>
@@ -564,11 +564,11 @@ export const KampusIdScreen = () => {
       {/* Institutional Verification Request Modal */}
       <Modal visible={verificationModalVisible} transparent animationType="slide">
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: '#070d1e', borderColor: colors.border }]}>
+          <View style={[styles.modalContent, { backgroundColor: colors.surface, borderColor: '#F7941D' }]}>
             <View style={styles.modalHeader}>
               <View>
-                <Text style={styles.modalTitleText}>Institutional Verification</Text>
-                <Text style={styles.modalSubtitleText}>
+                <Text style={[styles.modalTitleText, { color: colors.text }]}>Institutional Verification</Text>
+                <Text style={[styles.modalSubtitleText, { color: colors.textMuted }]}>
                   Request official Verified Scholar status
                 </Text>
               </View>
@@ -576,7 +576,7 @@ export const KampusIdScreen = () => {
                 onPress={() => setVerificationModalVisible(false)}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
-                <X size={22} color="#94a3b8" />
+                <X size={22} color={colors.textMuted} />
               </TouchableOpacity>
             </View>
 
@@ -657,7 +657,7 @@ const styles = StyleSheet.create({
   headerBadgeText: {
     fontSize: 10,
     fontWeight: '800',
-    color: '#38bdf8',
+    color: '#F7941D',
     letterSpacing: 0.8,
   },
   headerTitle: {
@@ -753,20 +753,20 @@ const styles = StyleSheet.create({
     height: 70,
     borderRadius: 18,
     borderWidth: 2,
-    borderColor: '#38bdf8',
+    borderColor: '#F7941D',
   },
   avatarFallback: {
     width: 70,
     height: 70,
     borderRadius: 18,
-    backgroundColor: '#1e293b',
+    backgroundColor: '#061B3B',
     borderWidth: 2,
-    borderColor: '#38bdf8',
+    borderColor: '#F7941D',
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarFallbackText: {
-    color: '#38bdf8',
+    color: '#F7941D',
     fontSize: 26,
     fontWeight: '800',
   },
@@ -778,7 +778,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     padding: 3,
     borderWidth: 1.5,
-    borderColor: '#0c1630',
+    borderColor: '#092653',
   },
   studentMetaColumn: {
     flex: 1,
@@ -790,7 +790,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
   },
   idNumberCode: {
-    color: '#38bdf8',
+    color: '#FDB856',
     fontSize: 13,
     fontWeight: '800',
     fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
@@ -798,7 +798,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   collegeNameText: {
-    color: '#fbbf24',
+    color: '#F7941D',
     fontSize: 13,
     fontWeight: '700',
     marginTop: 3,
@@ -816,7 +816,7 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.md,
     padding: 10,
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.25)',
+    borderColor: 'rgba(247, 148, 29, 0.35)',
   },
   cardMetaBlock: {
     flex: 1,
@@ -850,7 +850,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   backSectionTitle: {
-    color: '#38bdf8',
+    color: '#F7941D',
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.8,
@@ -944,7 +944,7 @@ const styles = StyleSheet.create({
     paddingTop: 8,
   },
   verifyLinkText: {
-    color: '#38bdf8',
+    color: '#F7941D',
     fontSize: 12,
     fontWeight: '700',
   },
@@ -1005,22 +1005,24 @@ const styles = StyleSheet.create({
     backgroundColor: '#ffffff',
     padding: 16,
     borderRadius: 20,
-    shadowColor: '#38bdf8',
-    shadowOpacity: 0.25,
-    shadowRadius: 15,
+    borderWidth: 2,
+    borderColor: '#F7941D',
+    shadowColor: '#F7941D',
+    shadowOpacity: 0.18,
+    shadowRadius: 14,
   },
   timerBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    backgroundColor: 'rgba(247, 148, 29, 0.12)',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: BorderRadius.full,
     marginTop: 14,
   },
   timerText: {
-    color: '#38bdf8',
+    color: '#F7941D',
     fontSize: 12,
     fontWeight: '700',
   },
@@ -1035,7 +1037,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   rotateBtn: {
-    backgroundColor: '#2563eb',
+    backgroundColor: '#092653',
     height: 44,
     borderRadius: BorderRadius.md,
     flexDirection: 'row',
@@ -1049,7 +1051,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   modalShareBtn: {
-    backgroundColor: 'rgba(56, 189, 248, 0.1)',
+    backgroundColor: 'rgba(247, 148, 29, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(247, 148, 29, 0.35)',
     height: 44,
     borderRadius: BorderRadius.md,
     flexDirection: 'row',
@@ -1058,12 +1062,12 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   modalShareText: {
-    color: '#38bdf8',
+    color: '#F7941D',
     fontSize: 13,
     fontWeight: '700',
   },
   formLabel: {
-    color: '#94a3b8',
+    color: '#667085',
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.6,
@@ -1078,35 +1082,35 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: BorderRadius.md,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    borderColor: 'rgba(148, 163, 184, 0.3)',
+    backgroundColor: 'rgba(148, 163, 184, 0.08)',
     alignItems: 'center',
   },
   docTypePillActive: {
-    backgroundColor: 'rgba(56, 189, 248, 0.15)',
-    borderColor: '#38bdf8',
+    backgroundColor: 'rgba(247, 148, 29, 0.14)',
+    borderColor: '#F7941D',
   },
   docTypePillText: {
-    color: '#94a3b8',
+    color: '#64748b',
     fontSize: 11,
     fontWeight: '600',
   },
   docTypePillTextActive: {
-    color: '#38bdf8',
+    color: '#F7941D',
     fontWeight: '800',
   },
   textInputBox: {
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    backgroundColor: 'rgba(148, 163, 184, 0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
+    borderColor: 'rgba(148, 163, 184, 0.3)',
     borderRadius: BorderRadius.md,
     paddingHorizontal: 14,
     height: 46,
-    color: '#ffffff',
+    color: '#092653',
     fontSize: 13,
   },
   submitVerificationBtn: {
-    backgroundColor: '#2563eb',
+    backgroundColor: '#092653',
     height: 46,
     borderRadius: BorderRadius.md,
     flexDirection: 'row',

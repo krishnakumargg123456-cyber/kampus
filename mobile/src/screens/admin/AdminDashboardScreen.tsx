@@ -48,7 +48,7 @@ export const AdminDashboardScreen = () => {
   ]);
 
   // Dynamic branding state
-  const [primaryBrandHex, setPrimaryBrandHex] = useState('#2563eb');
+  const [primaryBrandHex, setPrimaryBrandHex] = useState('#092653');
   const [appNameText, setAppNameText] = useState('KAMPUS');
 
   const toggleFeature = (id: string) => {
@@ -63,7 +63,7 @@ export const AdminDashboardScreen = () => {
       updateAdminColors({ primary: primaryBrandHex });
       Alert.alert('Branding Published', `Global primary theme color set to ${primaryBrandHex}.`);
     } else {
-      Alert.alert('Invalid HEX', 'Please specify a valid 7-character HEX color code (e.g. #2563eb).');
+      Alert.alert('Invalid HEX', 'Please specify a valid 7-character HEX color code (e.g. #092653).');
     }
   };
 

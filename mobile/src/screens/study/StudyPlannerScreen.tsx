@@ -174,10 +174,10 @@ export const StudyPlannerScreen = () => {
     );
   };
 
-  const bg = isDark ? '#080d1a' : '#f8fafc';
-  const cardBg = isDark ? '#11192d' : '#ffffff';
+  const bg = isDark ? '#0D131F' : '#FFFFFF';
+  const cardBg = isDark ? '#141C2B' : '#FFFFFF';
   const cardBorder = isDark ? 'rgba(255, 255, 255, 0.08)' : '#e2e8f0';
-  const textPrimary = isDark ? '#f8fafc' : '#0f172a';
+  const textPrimary = isDark ? '#f8fafc' : '#092653';
   const textSecondary = isDark ? '#94a3b8' : '#64748b';
 
   const renderSessionCard = ({ item }: { item: StudyPlannerSession }) => {
@@ -202,12 +202,12 @@ export const StudyPlannerScreen = () => {
           <View style={styles.contentWrap}>
             {/* Subject and Time Bar */}
             <View style={styles.topInfoRow}>
-              <View style={[styles.subjectTag, { backgroundColor: isDark ? '#1a2642' : '#f1f5f9' }]}>
+              <View style={[styles.subjectTag, { backgroundColor: isDark ? '#1C2538' : '#f1f5f9' }]}>
                 <Text style={styles.subjectTagText}>{item.subject}</Text>
               </View>
 
               <View style={styles.timeBadge}>
-                <Clock size={12} color="#38bdf8" />
+                <Clock size={12} color="#F7941D" />
                 <Text style={styles.timeBadgeText}>
                   {item.startTime} – {item.endTime}
                 </Text>
@@ -295,8 +295,8 @@ export const StudyPlannerScreen = () => {
                 style={[
                   styles.dateTab,
                   {
-                    backgroundColor: active ? '#0284c7' : cardBg,
-                    borderColor: active ? '#0284c7' : cardBorder,
+                    backgroundColor: active ? '#092653' : cardBg,
+                    borderColor: active ? '#092653' : cardBorder,
                   },
                 ]}
               >
@@ -325,13 +325,13 @@ export const StudyPlannerScreen = () => {
       {/* Sessions List */}
       {loading ? (
         <View style={styles.centered}>
-          <ActivityIndicator size="large" color="#38bdf8" />
+          <ActivityIndicator size="large" color="#F7941D" />
           <Text style={[styles.loadingText, { color: textSecondary }]}>Loading timetable...</Text>
         </View>
       ) : sessions.length === 0 ? (
         <View style={styles.emptyContainer}>
-          <View style={[styles.emptyIconBg, { backgroundColor: isDark ? 'rgba(56, 189, 248, 0.1)' : '#e0f2fe' }]}>
-            <Calendar size={36} color="#38bdf8" />
+          <View style={[styles.emptyIconBg, { backgroundColor: isDark ? 'rgba(247, 148, 29, 0.12)' : '#FFF7ED' }]}>
+            <Calendar size={36} color="#F7941D" />
           </View>
           <Text style={[styles.emptyTitle, { color: textPrimary }]}>No study sessions scheduled</Text>
           <Text style={[styles.emptySubtitle, { color: textSecondary }]}>
@@ -348,7 +348,7 @@ export const StudyPlannerScreen = () => {
           keyExtractor={(item) => item.id}
           renderItem={renderSessionCard}
           contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 40 }]}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#38bdf8" />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#F7941D" />}
           showsVerticalScrollIndicator={false}
         />
       )}
@@ -376,15 +376,15 @@ export const StudyPlannerScreen = () => {
                       style={[
                         styles.modalSubjectChip,
                         {
-                          backgroundColor: isSel ? '#38bdf8' : isDark ? '#141e33' : '#e2e8f0',
-                          borderColor: isSel ? '#38bdf8' : cardBorder,
+                          backgroundColor: isSel ? '#092653' : isDark ? '#1C2538' : '#e2e8f0',
+                          borderColor: isSel ? '#092653' : cardBorder,
                         },
                       ]}
                     >
                       <Text
                         style={[
                           styles.modalSubjectChipText,
-                          { color: isSel ? '#080d1a' : textSecondary, fontWeight: isSel ? '700' : '500' },
+                          { color: isSel ? '#ffffff' : textSecondary, fontWeight: isSel ? '700' : '500' },
                         ]}
                       >
                         {sub}
@@ -502,7 +502,7 @@ const styles = StyleSheet.create({
   addBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 10,
@@ -574,20 +574,20 @@ const styles = StyleSheet.create({
   subjectTagText: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#38bdf8',
+    color: '#F7941D',
   },
   timeBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(56, 189, 248, 0.1)',
+    backgroundColor: 'rgba(247, 148, 29, 0.12)',
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 6,
   },
   timeBadgeText: {
     fontSize: 11,
-    color: '#38bdf8',
+    color: '#F7941D',
     fontWeight: '600',
   },
   itemTopic: {
@@ -662,7 +662,7 @@ const styles = StyleSheet.create({
   emptyActionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
     paddingHorizontal: 18,
     paddingVertical: 10,
     borderRadius: 12,
@@ -764,7 +764,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   saveBtn: {
-    backgroundColor: '#0284c7',
+    backgroundColor: '#092653',
   },
   saveBtnText: {
     color: '#ffffff',
