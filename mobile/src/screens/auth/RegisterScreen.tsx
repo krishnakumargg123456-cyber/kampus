@@ -3,280 +3,408 @@ import {
   View,
   Text,
   StyleSheet,
-  TextInput,
   TouchableOpacity,
   ScrollView,
   KeyboardAvoidingView,
   Platform,
-  ActivityIndicator,
+  Modal,
+  TextInput,
+  FlatList,
+  StatusBar as RNStatusBar,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   User,
   Mail,
-  Phone,
-  BookOpen,
-  GraduationCap,
   Lock,
-  Eye,
-  EyeOff,
+  GraduationCap,
+  BookOpen,
+  Layers,
   ShieldCheck,
   CheckCircle2,
   AlertCircle,
   ArrowRight,
   ArrowLeft,
-  Chrome,
+  ChevronDown,
+  Search,
+  Clock,
+  X,
 } from 'lucide-react-native';
-import { useSignUp, useSignIn, useOAuth, useSSO } from '@clerk/clerk-expo';
+import { useSignUp, useOAuth, useSSO } from '@clerk/clerk-expo';
 import * as WebBrowser from 'expo-web-browser';
 import * as AuthSession from 'expo-auth-session';
-import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
-import { Spacing, BorderRadius, Typography } from '../../theme/tokens';
 import {
   PasswordRequirementsView,
   validatePassword,
   parseClerkAuthError,
 } from '../../components/common/PasswordRequirementsView';
+import {
+  KAMPUS_BRAND,
+  KampusLogoBadge,
+  GoogleOfficialLogo,
+  AuthField,
+  AuthPrimaryButton,
+  AuthSecondaryButton,
+  KampusBottomAccent,
+  useAuthPalette,
+} from '../../components/auth/KampusBrandSystem';
+
+const COLLEGES_LIST = [
+  'IIT Bombay',
+  'IIT Delhi',
+  'IIT Madras',
+  'IIT Kanpur',
+  'IIT Kharagpur',
+  'IIT Roorkee',
+  'NIT Trichy',
+  'NIT Surathkal',
+  'NIT Warangal',
+  'IIIT Hyderabad',
+  'IIIT Allahabad',
+  'BITS Pilani',
+  'Delhi University (DU)',
+  'Delhi Technological University (DTU)',
+  'NSUT Delhi',
+  'Jadavpur University',
+  'Anna University',
+  'VIT Vellore',
+  'SRM Institute of Science & Technology',
+  'Manipal Institute of Technology',
+  'GLA University, Mathura',
+  'Amity University, Noida',
+  'Lovely Professional University (LPU)',
+  'Chandigarh University',
+  'Thapar Institute of Engineering & Technology',
+  'AIIMS New Delhi',
+  'IIM Ahmedabad',
+  'SRCC Delhi',
+  'Christ University, Bengaluru',
+  'Symbiosis International University',
+  'Mumbai University',
+  'Pune University (SPPU)',
+  'AKTU Lucknow',
+  'Banaras Hindu University (BHU)',
+  'Aligarh Muslim University (AMU)',
+];
+
+const COURSES_LIST = [
+  'B.Tech',
+  'B.E.',
+  'M.Tech',
+  'BCA',
+  'MCA',
+  'B.Sc',
+  'M.Sc',
+  'B.Com (Hons)',
+  'BBA',
+  'MBA',
+  'B.A.',
+  'M.A.',
+  'MBBS',
+  'B.Pharm',
+  'LLB',
+  'B.Des',
+  'PhD',
+];
+
+const BRANCHES_LIST = [
+  'Computer Science & Engineering (CSE)',
+  'Artificial Intelligence & Data Science',
+  'Information Technology (IT)',
+  'Electronics & Communication (ECE)',
+  'Electrical Engineering (EE)',
+  'Mechanical Engineering (ME)',
+  'Civil Engineering',
+  'Biotechnology',
+  'Finance & Accounting',
+  'Economics & Analytics',
+  'Product & UX Design',
+  'Medicine & Clinical Sciences',
+  'Law & Legal Studies',
+];
+
+const SEMESTERS = ['1', '2', '3', '4', '5', '6', '7', '8'];
+const ACADEMIC_YEARS = ['1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year', 'PG / Research'];
+
+function formatCountdown(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${m}:${s < 10 ? '0' : ''}${s}`;
+}
+
+interface SearchableSelectProps {
+  visible: boolean;
+  title: string;
+  placeholder: string;
+  options: string[];
+  onSelect: (value: string) => void;
+  onClose: () => void;
+}
+
+const SearchableSelectModal: React.FC<SearchableSelectProps> = ({
+  visible,
+  title,
+  placeholder,
+  options,
+  onSelect,
+  onClose,
+}) => {
+  const insets = useSafeAreaInsets();
+  const pal = useAuthPalette();
+  const [query, setQuery] = useState('');
+
+  useEffect(() => {
+    if (visible) setQuery('');
+  }, [visible]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return options;
+    return options.filter((o) => o.toLowerCase().includes(q));
+  }, [options, query]);
+
+  const hasExactMatch = options.some((o) => o.toLowerCase() === query.trim().toLowerCase());
+
+  return (
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: pal.bg,
+          paddingTop: Math.max(insets.top, 24) + 8,
+        }}
+      >
+        <View style={[styles.pickerHeader, { backgroundColor: pal.surface, borderBottomColor: pal.border }]}>
+          <Text style={[styles.pickerTitle, { color: pal.text }]}>{title}</Text>
+          <TouchableOpacity onPress={onClose} style={{ padding: 6 }}>
+            <X size={20} color={pal.text} />
+          </TouchableOpacity>
+        </View>
+
+        <View style={{ padding: 16 }}>
+          <View style={[styles.searchRow, { backgroundColor: pal.surface, borderColor: pal.border }]}>
+            <Search size={17} color={pal.textMuted} />
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              placeholder={placeholder}
+              placeholderTextColor={pal.textMuted}
+              autoFocus
+              style={{ flex: 1, fontSize: 15, color: pal.text, marginLeft: 10 }}
+            />
+            {query.length > 0 ? (
+              <TouchableOpacity onPress={() => setQuery('')}>
+                <X size={16} color={pal.textMuted} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        </View>
+
+        <FlatList
+          data={filtered}
+          keyExtractor={(item) => item}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}
+          ListHeaderComponent={
+            query.trim().length >= 2 && !hasExactMatch ? (
+              <TouchableOpacity
+                onPress={() => {
+                  onSelect(query.trim());
+                  onClose();
+                }}
+                style={[styles.customOptionRow, { backgroundColor: `${KAMPUS_BRAND.orange}14`, borderColor: KAMPUS_BRAND.orange }]}
+              >
+                <Text style={{ color: KAMPUS_BRAND.orange, fontWeight: '800', fontSize: 13.5 }}>
+                  Use "{query.trim()}"
+                </Text>
+              </TouchableOpacity>
+            ) : null
+          }
+          renderItem={({ item }) => (
+            <TouchableOpacity
+              onPress={() => {
+                onSelect(item);
+                onClose();
+              }}
+              style={[styles.optionItem, { backgroundColor: pal.surface, borderColor: pal.border }]}
+            >
+              <Text style={{ color: pal.text, fontSize: 14.5, fontWeight: '600' }}>{item}</Text>
+            </TouchableOpacity>
+          )}
+        />
+      </View>
+    </Modal>
+  );
+};
 
 export const RegisterScreen = ({ navigation }: any) => {
-  const { colors } = useTheme();
-  const { isLoaded: isSignUpLoaded, signUp, setActive } = useSignUp();
+  const insets = useSafeAreaInsets();
+  const pal = useAuthPalette();
   const { syncBackendProfile } = useAuth();
+  const { isLoaded: isSignUpLoaded, signUp, setActive } = useSignUp();
   const { startSSOFlow } = useSSO();
   const { startOAuthFlow } = useOAuth({ strategy: 'oauth_google' });
 
-  const [step, setStep] = useState(1);
+  const topPad =
+    Math.max(insets.top, Platform.OS === 'android' ? RNStatusBar.currentHeight || 24 : 44) + 8;
+  const bottomPad = Math.max(insets.bottom, 20) + 16;
+
+  // 3-step flow: 1 = Personal Details, 2 = Academic Info, 3 = Email Verification
+  const [step, setStep] = useState<1 | 2 | 3>(1);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [verifiedDone, setVerifiedDone] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
 
   // Step 1: Personal Details
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
-  const [mobile, setMobile] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
 
-  // Step 2: Academic Details
+  // Step 2: Academic Information
   const [college, setCollege] = useState('');
   const [course, setCourse] = useState('');
   const [branch, setBranch] = useState('');
   const [semester, setSemester] = useState('1');
-  const [enrollmentNo, setEnrollmentNo] = useState('');
+  const [academicYear, setAcademicYear] = useState('1st Year');
 
-  // Step 3: Password & Security
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  // Searchable dropdown picker target
+  const [pickerTarget, setPickerTarget] = useState<'college' | 'course' | 'branch' | null>(null);
 
-  // Step 4: OTP Verification
+  // Step 3: OTP Verification
   const [otpCode, setOtpCode] = useState('');
-  const [timer, setTimer] = useState(0);
+  const [resendTimer, setResendTimer] = useState(0);
+  const [expiryTimer, setExpiryTimer] = useState(0);
 
   const actionLock = useRef(false);
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Single authoritative password validation evaluation
   const passwordValidation = useMemo(() => validatePassword(password), [password]);
-  const isPasswordValid = passwordValidation.isValid;
   const isConfirmMatch = confirmPassword.length > 0 && password === confirmPassword;
   const isConfirmMismatch = confirmPassword.length > 0 && password !== confirmPassword;
-  const canSubmitStep3 = isPasswordValid && isConfirmMatch;
-
-  // Real-time reactive error clearing: dismiss stale password validation errors immediately as requirements are met
-  useEffect(() => {
-    if (
-      errorMessage &&
-      isPasswordValid &&
-      /character|letter|number|password requirement|must contain/i.test(errorMessage)
-    ) {
-      setErrorMessage('');
-    }
-  }, [isPasswordValid, errorMessage]);
-
-  // Real-time reactive error clearing: dismiss password mismatch error immediately when passwords match
-  useEffect(() => {
-    if (errorMessage && isConfirmMatch && /match/i.test(errorMessage)) {
-      setErrorMessage('');
-    }
-  }, [isConfirmMatch, errorMessage]);
 
   useEffect(() => {
-    // Warm up the browser on Android for Google OAuth
     void WebBrowser.warmUpAsync();
     return () => {
       void WebBrowser.coolDownAsync();
-      if (timerRef.current) clearInterval(timerRef.current);
     };
   }, []);
 
-  const startResendTimer = () => {
-    setTimer(60);
-    if (timerRef.current) clearInterval(timerRef.current);
-    timerRef.current = setInterval(() => {
-      setTimer((prev) => {
-        if (prev <= 1) {
-          if (timerRef.current) clearInterval(timerRef.current);
-          return 0;
-        }
-        return prev - 1;
-      });
+  useEffect(() => {
+    if (resendTimer <= 0 && expiryTimer <= 0) return;
+    const id = setInterval(() => {
+      setResendTimer((p) => (p > 0 ? p - 1 : 0));
+      setExpiryTimer((p) => (p > 0 ? p - 1 : 0));
     }, 1000);
+    return () => clearInterval(id);
+  }, [resendTimer, expiryTimer]);
+
+  const startOtpTimers = () => {
+    setResendTimer(60);
+    setExpiryTimer(600);
   };
 
-  /**
-   * Google Sign-Up via Clerk with Native Redirect & Multi-device Fallback
-   */
   const handleGoogleSignUp = async () => {
     if (googleLoading || loading) return;
     setErrorMessage('');
     setGoogleLoading(true);
-
     try {
       const redirectUrl = AuthSession.makeRedirectUri({
         scheme: 'kampus',
         path: 'oauth-native-callback',
       });
-
       let targetSessionId: string | null = null;
       let targetSetActive = setActive;
       let flowSucceeded = false;
 
-      // 1. Try SSO Flow
       if (startSSOFlow) {
         try {
           const result = await startSSOFlow({
             strategy: 'oauth_google',
             redirectUrl,
-            authSessionOptions: {
-              showInRecents: false,
-            },
+            authSessionOptions: { showInRecents: false },
           });
-
-          if (result.authSessionResult?.type === 'cancel' || result.authSessionResult?.type === 'dismiss') {
-            return;
-          }
-
+          if (result.authSessionResult?.type === 'cancel' || result.authSessionResult?.type === 'dismiss') return;
           targetSessionId =
-            result.createdSessionId ||
-            result.signIn?.createdSessionId ||
-            result.signUp?.createdSessionId ||
-            null;
-
+            result.createdSessionId || result.signIn?.createdSessionId || result.signUp?.createdSessionId || null;
           if (result.setActive) targetSetActive = result.setActive;
           if (targetSessionId) flowSucceeded = true;
-        } catch (ssoErr: any) {
-          if (ssoErr?.message && (ssoErr.message.includes('dismissed') || ssoErr.message.includes('cancel'))) {
-            return;
-          }
-          if (__DEV__) {
-            console.log('[Auth] SSO flow error on sign-up, falling back to OAuth flow:', ssoErr?.message || ssoErr);
-          }
+        } catch (err: any) {
+          if (err?.message && /dismissed|cancel/i.test(err.message)) return;
         }
       }
 
-      // 2. Fallback to startOAuthFlow
       if (!flowSucceeded && startOAuthFlow) {
-        const result = await startOAuthFlow({
-          redirectUrl,
-        });
-
-        if (result.authSessionResult?.type === 'cancel' || result.authSessionResult?.type === 'dismiss') {
-          return;
-        }
-
+        const result = await startOAuthFlow({ redirectUrl });
+        if (result.authSessionResult?.type === 'cancel' || result.authSessionResult?.type === 'dismiss') return;
         targetSessionId =
-          result.createdSessionId ||
-          result.signIn?.createdSessionId ||
-          result.signUp?.createdSessionId ||
-          null;
-
+          result.createdSessionId || result.signIn?.createdSessionId || result.signUp?.createdSessionId || null;
         if (result.setActive) targetSetActive = result.setActive;
-        if (targetSessionId) flowSucceeded = true;
       }
 
       if (targetSessionId && targetSetActive) {
         await targetSetActive({ session: targetSessionId });
-      } else if (!targetSessionId) {
-        setErrorMessage(
-          'Google authentication completed, but additional profile information is needed. Please register using the form.'
-        );
+      } else {
+        setErrorMessage('Google sign-up could not be activated. Please register with your student email.');
       }
     } catch (err: any) {
-      if (err?.message && (err.message.includes('dismissed') || err.message.includes('cancel'))) {
-        return;
-      }
-      const clerkErr = err?.errors?.[0];
-      setErrorMessage(
-        clerkErr?.longMessage ||
-          clerkErr?.message ||
-          err?.message ||
-          'Google authentication requires Google OAuth provider configured in Clerk Dashboard.'
-      );
+      if (err?.message && /dismissed|cancel/i.test(err.message)) return;
+      setErrorMessage(parseClerkAuthError(err));
     } finally {
       setGoogleLoading(false);
     }
   };
 
-  const handleNextStep = async () => {
+  const handleStepSubmit = async () => {
     if (actionLock.current || loading) return;
     setErrorMessage('');
     setSuccessMessage('');
 
-    // STEP 1 VALIDATION
     if (step === 1) {
       if (!fullName.trim() || fullName.trim().length < 2) {
-        setErrorMessage('Please enter your full legal name.');
+        setErrorMessage('Please enter your full name.');
         return;
       }
-      const emailTrimmed = email.trim().toLowerCase();
-      if (!emailTrimmed || !emailTrimmed.includes('@') || !emailTrimmed.includes('.')) {
+      const cleanEmail = email.trim().toLowerCase();
+      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
         setErrorMessage('Please enter a valid student or personal email address.');
+        return;
+      }
+      if (!passwordValidation.isValid) {
+        setErrorMessage(passwordValidation.firstMissingError || 'Please meet all password requirements.');
+        return;
+      }
+      if (!isConfirmMatch) {
+        setErrorMessage('Passwords do not match.');
         return;
       }
       setStep(2);
       return;
     }
 
-    // STEP 2 VALIDATION
     if (step === 2) {
       if (!college.trim()) {
-        setErrorMessage('Please enter your college or university name.');
+        setErrorMessage('Please select or enter your College / University.');
         return;
       }
       if (!course.trim()) {
-        setErrorMessage('Please enter your degree or course of study.');
+        setErrorMessage('Please select or enter your Course / Degree.');
         return;
       }
-      setStep(3);
-      return;
-    }
-
-    // STEP 3: CREATE CLERK ACCOUNT & SEND OTP
-    if (step === 3) {
-      if (!passwordValidation.isValid) {
-        setErrorMessage(passwordValidation.firstMissingError || 'Please meet all password requirements.');
-        return;
-      }
-      if (password !== confirmPassword) {
-        setErrorMessage('Passwords do not match. Please retype carefully.');
-        return;
-      }
-
       if (!isSignUpLoaded || !signUp) {
-        setErrorMessage('Authentication engine is initializing. Please retry in a moment.');
+        setErrorMessage('Registration service initializing. Please retry in a moment.');
         return;
       }
 
       actionLock.current = true;
       setLoading(true);
-
       try {
-        const parts = fullName.trim().split(' ');
+        const parts = fullName.trim().split(/\s+/);
         const firstName = parts[0] || 'KAMPUS';
         const lastName = parts.slice(1).join(' ') || 'Student';
 
-        // 1. Create Account in Clerk
         await signUp.create({
           emailAddress: email.trim().toLowerCase(),
           password,
@@ -284,24 +412,20 @@ export const RegisterScreen = ({ navigation }: any) => {
           lastName,
           unsafeMetadata: {
             fullName: fullName.trim(),
-            mobile: mobile.trim(),
             college: college.trim(),
             course: course.trim(),
             branch: branch.trim(),
-            semester: semester.trim(),
-            enrollmentNo: enrollmentNo.trim(),
+            semester: semester.trim() || '1',
+            academicYear: academicYear.trim(),
+            hasCompletedOnboarding: false,
           },
         });
 
-        // 2. Dispatch Clerk's official Email Code
-        await signUp.prepareEmailAddressVerification({
-          strategy: 'email_code',
-        });
-
-        setSuccessMessage(`A 6-digit verification code has been dispatched to ${email.trim()}`);
+        await signUp.prepareEmailAddressVerification({ strategy: 'email_code' });
         setOtpCode('');
-        setStep(4);
-        startResendTimer();
+        startOtpTimers();
+        setSuccessMessage(`A 6-digit verification code has been sent to ${email.trim().toLowerCase()}.`);
+        setStep(3);
       } catch (err: any) {
         setErrorMessage(parseClerkAuthError(err));
       } finally {
@@ -311,67 +435,57 @@ export const RegisterScreen = ({ navigation }: any) => {
       return;
     }
 
-    // STEP 4: VERIFY OTP AND COMPLETE AUTHENTICATION
-    if (step === 4) {
+    // STEP 3: EMAIL VERIFICATION
+    if (step === 3) {
+      if (expiryTimer === 0) {
+        setErrorMessage('Verification code has expired. Tap Resend Code to request a new code.');
+        return;
+      }
       const cleanCode = otpCode.trim();
       if (!/^\d{6}$/.test(cleanCode)) {
         setErrorMessage('Please enter the complete 6-digit verification code.');
         return;
       }
-
       if (!isSignUpLoaded || !signUp) {
-        setErrorMessage('Authentication service is initializing.');
+        setErrorMessage('Registration service initializing.');
         return;
       }
 
       actionLock.current = true;
       setLoading(true);
-
       try {
-        // Clerk verifies email code
-        const completeSignUp = await signUp.attemptEmailAddressVerification({
-          code: cleanCode,
-        });
+        const completeSignUp = await signUp.attemptEmailAddressVerification({ code: cleanCode });
 
         if (completeSignUp.status === 'complete') {
-          // Activate Clerk session immediately
-          if (setActive) {
-            await setActive({ session: completeSignUp.createdSessionId });
-          }
+          setVerifiedDone(true);
+          setSuccessMessage('Email verified! Setting up your KAMPUS onboarding...');
 
-          // Synchronize profile with KAMPUS backend asynchronously
-          void syncBackendProfile({
-            clerkId: completeSignUp.createdUserId || signUp.createdUserId || '',
-            email: email.trim().toLowerCase(),
-            fullName: fullName.trim(),
-            mobile: mobile.trim(),
-            college: college.trim(),
-            course: course.trim(),
-            branch: branch.trim(),
-            semester: semester.trim(),
-            enrollmentNo: enrollmentNo.trim(),
-          });
+          setTimeout(async () => {
+            if (setActive) {
+              await setActive({ session: completeSignUp.createdSessionId });
+            }
+            void syncBackendProfile({
+              clerkId: completeSignUp.createdUserId || signUp.createdUserId || '',
+              email: email.trim().toLowerCase(),
+              fullName: fullName.trim(),
+              college: college.trim(),
+              course: course.trim(),
+              branch: branch.trim(),
+              semester: semester.trim() || '1',
+              academicYear: academicYear.trim(),
+              hasCompletedOnboarding: false,
+            });
+          }, 550);
         } else {
-          const missing = (completeSignUp as any)?.missingFields || (signUp as any)?.missingFields;
-          if (missing && missing.includes('phone_number')) {
-            setErrorMessage('Email verified! However, Clerk Dashboard requires Phone Number. In Clerk Dashboard under User & Authentication > Email, phone, username, set Phone number to Optional.');
-          } else {
-            setErrorMessage(`Verification status: ${completeSignUp.status}. ${missing?.length ? `Missing: ${missing.join(', ')}` : 'Please check your details.'}`);
-          }
+          const missing = (completeSignUp as any)?.missingFields || [];
+          setErrorMessage(
+            missing.length
+              ? `Additional verification needed: ${missing.join(', ')}`
+              : `Verification incomplete (${completeSignUp.status}).`
+          );
         }
       } catch (err: any) {
-        const clerkErr = err.errors?.[0];
-        if (clerkErr) {
-          if (clerkErr.code === 'form_code_incorrect') {
-            setErrorMessage('Incorrect verification code. Please check your email.');
-          } else if (clerkErr.code === 'verification_expired') {
-            setErrorMessage('Verification code has expired. Please tap Resend Code.');
-          } else {
-            setErrorMessage(clerkErr.longMessage || clerkErr.message || 'Verification failed.');
-          }
-        } else {
-          setErrorMessage(err.message || 'Verification failed. Please retry.');
-        }
+        setErrorMessage(parseClerkAuthError(err));
       } finally {
         setLoading(false);
         actionLock.current = false;
@@ -380,462 +494,543 @@ export const RegisterScreen = ({ navigation }: any) => {
   };
 
   const handleResendOtp = async () => {
-    if (timer > 0 || loading || !isSignUpLoaded || !signUp) return;
+    if (resendTimer > 0 || loading || actionLock.current || !isSignUpLoaded || !signUp) return;
     setErrorMessage('');
     setSuccessMessage('');
+    actionLock.current = true;
     setLoading(true);
-
     try {
       await signUp.prepareEmailAddressVerification({ strategy: 'email_code' });
-      setSuccessMessage(`A fresh 6-digit code has been sent to ${email.trim()}`);
-      startResendTimer();
+      startOtpTimers();
+      setSuccessMessage(`A fresh 6-digit verification code was sent to ${email.trim().toLowerCase()}.`);
     } catch (err: any) {
-      const clerkErr = err.errors?.[0];
-      setErrorMessage(clerkErr?.longMessage || clerkErr?.message || 'Could not resend verification code. Please step back to re-enter details.');
+      setErrorMessage(parseClerkAuthError(err));
     } finally {
       setLoading(false);
+      actionLock.current = false;
     }
   };
 
   return (
     <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: colors.background }}
+      style={{ flex: 1, backgroundColor: pal.bg }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-        {/* Header */}
-        <View style={styles.header}>
-          <View style={[styles.brandBadge, { backgroundColor: colors.primaryLight }]}>
-            <ShieldCheck size={28} color={colors.primary} />
-          </View>
-          <Text style={[styles.brandTitle, { color: colors.text }]}>Join KAMPUS</Text>
-          <Text style={[styles.brandSubtitle, { color: colors.textSecondary }]}>
-            Step {step} of 4: {step === 1 ? 'Personal Profile' : step === 2 ? 'Academic Details' : step === 3 ? 'Security' : 'Email Verification'}
+      <ScrollView
+        contentContainerStyle={[styles.scrollBody, { paddingTop: topPad, paddingBottom: bottomPad }]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Top Brand Bar */}
+        <View style={styles.brandHeader}>
+          <KampusLogoBadge size="md" />
+          <Text style={[styles.heading, { color: pal.text }]}>Start Your KAMPUS Journey</Text>
+          <Text style={[styles.subtitle, { color: pal.textSecondary }]}>
+            Create your student account and bring your college life together.
           </Text>
 
-          {/* Step Dots */}
-          <View style={styles.dotsRow}>
-            {[1, 2, 3, 4].map((s) => (
-              <View
-                key={s}
-                style={[
-                  styles.dot,
-                  {
-                    backgroundColor: s <= step ? colors.primary : colors.border,
-                    width: s === step ? 24 : 8,
-                  },
-                ]}
-              />
-            ))}
+          {/* 3-Step Indicator */}
+          <View style={styles.stepperRow}>
+            {[
+              { num: 1, label: 'Personal' },
+              { num: 2, label: 'Academic' },
+              { num: 3, label: 'Verify Email' },
+            ].map((s, idx) => {
+              const active = step === s.num;
+              const completed = step > s.num || (s.num === 3 && verifiedDone);
+              return (
+                <React.Fragment key={s.num}>
+                  <View style={styles.stepPillWrap}>
+                    <View
+                      style={[
+                        styles.stepCircle,
+                        {
+                          backgroundColor: completed
+                            ? pal.success
+                            : active
+                            ? KAMPUS_BRAND.orange
+                            : pal.pillBg,
+                          borderColor: active ? KAMPUS_BRAND.orange : pal.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: '800',
+                          color: completed || active ? '#FFFFFF' : pal.textMuted,
+                        }}
+                      >
+                        {completed ? '✓' : s.num}
+                      </Text>
+                    </View>
+                    <Text
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: active ? '800' : '600',
+                        color: active ? pal.text : pal.textMuted,
+                        marginTop: 4,
+                      }}
+                    >
+                      {s.label}
+                    </Text>
+                  </View>
+                  {idx < 2 && (
+                    <View
+                      style={[
+                        styles.stepLine,
+                        { backgroundColor: step > s.num ? KAMPUS_BRAND.orange : pal.border },
+                      ]}
+                    />
+                  )}
+                </React.Fragment>
+              );
+            })}
           </View>
         </View>
 
-        {/* Alerts: Automatically cleared when criteria are satisfied */}
-        {errorMessage ? (
-          <View style={[styles.alertBox, { backgroundColor: colors.error + '15', borderColor: colors.error }]}>
-            <Text style={[styles.alertText, { color: colors.error }]}>{errorMessage}</Text>
-          </View>
-        ) : null}
-
-        {successMessage ? (
-          <View style={[styles.alertBox, { backgroundColor: colors.success + '15', borderColor: colors.success }]}>
-            <Text style={[styles.alertText, { color: colors.success }]}>{successMessage}</Text>
-          </View>
-        ) : null}
-
-        {/* STEP 1: PERSONAL DETAILS */}
-        {step === 1 && (
-          <View style={styles.formContainer}>
-            {/* Quick Google Sign-Up Option */}
-            <TouchableOpacity
-              style={[styles.googleButton, { backgroundColor: colors.surface, borderColor: colors.border }]}
-              onPress={handleGoogleSignUp}
-              disabled={googleLoading || loading}
-            >
-              {googleLoading ? (
-                <ActivityIndicator color={colors.primary} />
-              ) : (
-                <>
-                  <Chrome size={20} color="#ea4335" style={{ marginRight: 10 }} />
-                  <Text style={[styles.googleButtonText, { color: colors.text }]}>Sign up with Google</Text>
-                </>
-              )}
-            </TouchableOpacity>
-
-            <View style={styles.dividerRow}>
-              <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
-              <Text style={[styles.dividerText, { color: colors.textMuted }]}>OR ENTER DETAILS</Text>
-              <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
+        {/* Open Airy Form Body */}
+        <View style={{ paddingHorizontal: 4 }}>
+          {errorMessage ? (
+            <View style={[styles.alertBox, { backgroundColor: `${pal.error}14`, borderColor: pal.error }]}>
+              <Text style={[styles.alertText, { color: pal.error }]}>{errorMessage}</Text>
             </View>
+          ) : null}
 
-            <Text style={[styles.label, { color: colors.textSecondary }]}>Full Name *</Text>
-            <View style={[styles.inputWrapper, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <User size={18} color={colors.textMuted} style={styles.inputIcon} />
-              <TextInput
-                style={[styles.input, { color: colors.text }]}
-                placeholder="e.g. Rahul Sharma"
-                placeholderTextColor={colors.textMuted}
+          {successMessage ? (
+            <View style={[styles.alertBox, { backgroundColor: `${pal.success}14`, borderColor: pal.success }]}>
+              <Text style={[styles.alertText, { color: pal.success }]}>{successMessage}</Text>
+            </View>
+          ) : null}
+
+          {/* STEP 1 – PERSONAL DETAILS */}
+          {step === 1 && (
+            <>
+              <AuthSecondaryButton
+                title={googleLoading ? 'Connecting Google...' : 'Sign up with Google'}
+                onPress={handleGoogleSignUp}
+                disabled={googleLoading || loading}
+                iconLeft={<GoogleOfficialLogo size={19} />}
+              />
+
+              <View style={styles.dividerRow}>
+                <View style={[styles.dividerLine, { backgroundColor: pal.border }]} />
+                <Text style={[styles.dividerText, { color: pal.textMuted }]}>OR REGISTER WITH EMAIL</Text>
+                <View style={[styles.dividerLine, { backgroundColor: pal.border }]} />
+              </View>
+
+              <AuthField
+                label="Full Name"
+                leftIcon={<User size={18} color={pal.textMuted} />}
+                placeholder="e.g. Aarav Sharma"
                 value={fullName}
-                onChangeText={(val) => {
-                  setFullName(val);
-                  setErrorMessage('');
+                onChangeText={(v) => {
+                  setFullName(v);
+                  if (errorMessage) setErrorMessage('');
                 }}
               />
-            </View>
 
-            <Text style={[styles.label, { color: colors.textSecondary, marginTop: Spacing.md }]}>College / Student Email *</Text>
-            <View style={[styles.inputWrapper, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Mail size={18} color={colors.textMuted} style={styles.inputIcon} />
-              <TextInput
-                style={[styles.input, { color: colors.text }]}
-                placeholder="e.g. rahul.sharma@iitb.ac.in"
-                placeholderTextColor={colors.textMuted}
+              <AuthField
+                label="Student Email"
+                leftIcon={<Mail size={18} color={pal.textMuted} />}
+                placeholder="e.g. aarav.sharma@college.ac.in"
                 value={email}
-                onChangeText={(val) => {
-                  setEmail(val);
-                  setErrorMessage('');
+                onChangeText={(v) => {
+                  setEmail(v);
+                  if (errorMessage) setErrorMessage('');
                 }}
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoCorrect={false}
               />
-            </View>
 
-            <Text style={[styles.label, { color: colors.textSecondary, marginTop: Spacing.md }]}>Mobile Number (Optional)</Text>
-            <View style={[styles.inputWrapper, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Phone size={18} color={colors.textMuted} style={styles.inputIcon} />
-              <TextInput
-                style={[styles.input, { color: colors.text }]}
-                placeholder="e.g. +91 98765 43210"
-                placeholderTextColor={colors.textMuted}
-                value={mobile}
-                onChangeText={(val) => {
-                  setMobile(val);
-                  setErrorMessage('');
-                }}
-                keyboardType="phone-pad"
-              />
-            </View>
-          </View>
-        )}
-
-        {/* STEP 2: ACADEMIC DETAILS */}
-        {step === 2 && (
-          <View style={styles.formContainer}>
-            <Text style={[styles.label, { color: colors.textSecondary }]}>College / University *</Text>
-            <View style={[styles.inputWrapper, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <GraduationCap size={18} color={colors.textMuted} style={styles.inputIcon} />
-              <TextInput
-                style={[styles.input, { color: colors.text }]}
-                placeholder="e.g. IIT Bombay / Delhi University"
-                placeholderTextColor={colors.textMuted}
-                value={college}
-                onChangeText={(val) => {
-                  setCollege(val);
-                  setErrorMessage('');
-                }}
-              />
-            </View>
-
-            <Text style={[styles.label, { color: colors.textSecondary, marginTop: Spacing.md }]}>Degree / Course *</Text>
-            <View style={[styles.inputWrapper, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <BookOpen size={18} color={colors.textMuted} style={styles.inputIcon} />
-              <TextInput
-                style={[styles.input, { color: colors.text }]}
-                placeholder="e.g. B.Tech / B.Sc / MBA"
-                placeholderTextColor={colors.textMuted}
-                value={course}
-                onChangeText={(val) => {
-                  setCourse(val);
-                  setErrorMessage('');
-                }}
-              />
-            </View>
-
-            <View style={styles.splitRow}>
-              <View style={{ flex: 1, marginRight: Spacing.sm }}>
-                <Text style={[styles.label, { color: colors.textSecondary, marginTop: Spacing.md }]}>Branch / Stream</Text>
-                <View style={[styles.inputWrapper, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                  <TextInput
-                    style={[styles.input, { color: colors.text }]}
-                    placeholder="e.g. CSE / ECE"
-                    placeholderTextColor={colors.textMuted}
-                    value={branch}
-                    onChangeText={(val) => {
-                      setBranch(val);
-                      setErrorMessage('');
-                    }}
-                  />
-                </View>
-              </View>
-
-              <View style={{ width: 100 }}>
-                <Text style={[styles.label, { color: colors.textSecondary, marginTop: Spacing.md }]}>Semester</Text>
-                <View style={[styles.inputWrapper, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                  <TextInput
-                    style={[styles.input, { color: colors.text, textAlign: 'center' }]}
-                    placeholder="1"
-                    placeholderTextColor={colors.textMuted}
-                    value={semester}
-                    onChangeText={(val) => {
-                      setSemester(val);
-                      setErrorMessage('');
-                    }}
-                    keyboardType="number-pad"
-                  />
-                </View>
-              </View>
-            </View>
-
-            <Text style={[styles.label, { color: colors.textSecondary, marginTop: Spacing.md }]}>Enrollment / Roll No (Optional)</Text>
-            <View style={[styles.inputWrapper, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <TextInput
-                style={[styles.input, { color: colors.text }]}
-                placeholder="e.g. 22B030149"
-                placeholderTextColor={colors.textMuted}
-                value={enrollmentNo}
-                onChangeText={(val) => {
-                  setEnrollmentNo(val);
-                  setErrorMessage('');
-                }}
-                autoCapitalize="characters"
-              />
-            </View>
-          </View>
-        )}
-
-        {/* STEP 3: PASSWORD & SECURITY */}
-        {step === 3 && (
-          <View style={styles.formContainer}>
-            <Text style={[styles.label, { color: colors.textSecondary }]}>Create Password *</Text>
-            <View style={[styles.inputWrapper, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Lock size={18} color={colors.textMuted} style={styles.inputIcon} />
-              <TextInput
-                style={[styles.input, { color: colors.text }]}
-                placeholder="Choose a password (e.g. campus2026)"
-                placeholderTextColor={colors.textMuted}
+              <AuthField
+                label="Password"
+                isPassword
+                leftIcon={<Lock size={18} color={pal.textMuted} />}
+                placeholder="Minimum 8 chars (letters + numbers)"
                 value={password}
-                onChangeText={(val) => {
-                  setPassword(val);
-                  setErrorMessage('');
+                onChangeText={(v) => {
+                  setPassword(v);
+                  if (errorMessage) setErrorMessage('');
                 }}
-                secureTextEntry={!showPassword}
                 autoCapitalize="none"
-                autoCorrect={false}
-                textContentType="newPassword"
               />
-              <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeIcon} accessibilityLabel="Toggle password visibility">
-                {showPassword ? <EyeOff size={18} color={colors.textMuted} /> : <Eye size={18} color={colors.textMuted} />}
-              </TouchableOpacity>
-            </View>
 
-            {/* Live Requirements Checklist & Strength Meter */}
-            <PasswordRequirementsView password={password} showStrength={true} />
+              <PasswordRequirementsView password={password} showStrength />
 
-            <Text style={[styles.label, { color: colors.textSecondary, marginTop: Spacing.md }]}>Confirm Password *</Text>
-            <View
-              style={[
-                styles.inputWrapper,
-                {
-                  backgroundColor: colors.surface,
-                  borderColor: isConfirmMatch ? '#22c55e' : isConfirmMismatch ? '#f59e0b' : colors.border,
-                },
-              ]}
-            >
-              <Lock size={18} color={colors.textMuted} style={styles.inputIcon} />
-              <TextInput
-                style={[styles.input, { color: colors.text }]}
+              <View style={{ height: 10 }} />
+
+              <AuthField
+                label="Confirm Password"
+                isPassword
+                leftIcon={<Lock size={18} color={pal.textMuted} />}
                 placeholder="Re-enter your password"
-                placeholderTextColor={colors.textMuted}
                 value={confirmPassword}
-                onChangeText={(val) => {
-                  setConfirmPassword(val);
-                  setErrorMessage('');
+                onChangeText={(v) => {
+                  setConfirmPassword(v);
+                  if (errorMessage) setErrorMessage('');
                 }}
-                secureTextEntry={!showConfirmPassword}
                 autoCapitalize="none"
-                autoCorrect={false}
-                textContentType="newPassword"
+                error={isConfirmMismatch ? 'Passwords do not match' : undefined}
               />
-              <TouchableOpacity onPress={() => setShowConfirmPassword(!showConfirmPassword)} style={styles.eyeIcon} accessibilityLabel="Toggle confirm password visibility">
-                {showConfirmPassword ? <EyeOff size={18} color={colors.textMuted} /> : <Eye size={18} color={colors.textMuted} />}
-              </TouchableOpacity>
-            </View>
 
-            {/* Live Confirm Status Feedback */}
-            {confirmPassword.length > 0 && (
-              <View style={styles.confirmStatusRow}>
-                {isConfirmMatch ? (
-                  <>
-                    <CheckCircle2 size={14} color="#22c55e" style={{ marginRight: 5 }} />
-                    <Text style={[styles.confirmStatusText, { color: '#22c55e' }]}>Passwords match</Text>
-                  </>
-                ) : (
-                  <>
-                    <AlertCircle size={14} color="#f59e0b" style={{ marginRight: 5 }} />
-                    <Text style={[styles.confirmStatusText, { color: '#f59e0b' }]}>Passwords do not match</Text>
-                  </>
-                )}
-              </View>
-            )}
-          </View>
-        )}
-
-        {/* STEP 4: OTP VERIFICATION */}
-        {step === 4 && (
-          <View style={styles.formContainer}>
-            <Text style={[styles.label, { color: colors.textSecondary }]}>
-              Enter 6-Digit Code sent to {email}
-            </Text>
-            <View style={[styles.inputWrapper, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <ShieldCheck size={18} color={colors.primary} style={styles.inputIcon} />
-              <TextInput
-                style={[styles.input, { color: colors.text, letterSpacing: 6, fontSize: 18, fontWeight: '700' }]}
-                placeholder="• • • • • •"
-                placeholderTextColor={colors.textMuted}
-                value={otpCode}
-                onChangeText={(val) => {
-                  setOtpCode(val);
-                  setErrorMessage('');
-                }}
-                keyboardType="number-pad"
-                maxLength={6}
-              />
-            </View>
-
-            <View style={styles.resendRow}>
-              <Text style={[styles.resendText, { color: colors.textMuted }]}>Didn't receive code?</Text>
-              <TouchableOpacity onPress={handleResendOtp} disabled={timer > 0 || loading}>
-                <Text style={[styles.resendLink, { color: timer > 0 ? colors.textMuted : colors.primary }]}>
-                  {timer > 0 ? `Resend in ${timer}s` : 'Resend Code'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        )}
-
-        {/* Action Buttons */}
-        <View style={styles.actionRow}>
-          {step > 1 && (
-            <TouchableOpacity
-              style={[styles.backButton, { borderColor: colors.border }]}
-              onPress={() => {
-                setErrorMessage('');
-                setSuccessMessage('');
-                setStep((prev) => prev - 1);
-              }}
-              disabled={loading}
-            >
-              <ArrowLeft size={18} color={colors.text} />
-              <Text style={[styles.backButtonText, { color: colors.text }]}>Back</Text>
-            </TouchableOpacity>
+              {isConfirmMatch && (
+                <View style={styles.matchRow}>
+                  <CheckCircle2 size={14} color={pal.success} />
+                  <Text style={{ color: pal.success, fontSize: 12, fontWeight: '700' }}>Passwords match</Text>
+                </View>
+              )}
+            </>
           )}
 
-          <TouchableOpacity
-            style={[
-              styles.nextButton,
-              {
-                backgroundColor: colors.primary,
-                flex: step === 1 ? 1 : 2,
-                opacity: (step === 3 && !canSubmitStep3) ? 0.65 : 1,
-              },
-            ]}
-            onPress={handleNextStep}
-            disabled={loading}
-          >
-            {loading ? (
-              <ActivityIndicator color="#ffffff" />
-            ) : (
-              <>
-                <Text style={styles.nextButtonText}>
-                  {step === 3 ? 'Send Verification Code' : step === 4 ? 'Verify & Enter KAMPUS' : 'Next Step'}
+          {/* STEP 2 – ACADEMIC INFORMATION */}
+          {step === 2 && (
+            <>
+              <Text style={[styles.dropdownLabel, { color: pal.text }]}>College / University</Text>
+              <TouchableOpacity
+                onPress={() => setPickerTarget('college')}
+                style={[styles.dropdownTrigger, { backgroundColor: pal.bg, borderColor: pal.border }]}
+              >
+                <GraduationCap size={18} color={college ? KAMPUS_BRAND.blue : pal.textMuted} />
+                <Text
+                  style={{
+                    flex: 1,
+                    fontSize: 14.5,
+                    fontWeight: '600',
+                    color: college ? pal.text : pal.textMuted,
+                    marginLeft: 10,
+                  }}
+                  numberOfLines={1}
+                >
+                  {college || 'Search or type your College / University'}
                 </Text>
-                <ArrowRight size={18} color="#ffffff" style={{ marginLeft: 6 }} />
-              </>
-            )}
-          </TouchableOpacity>
+                <ChevronDown size={18} color={pal.textMuted} />
+              </TouchableOpacity>
+
+              <Text style={[styles.dropdownLabel, { color: pal.text, marginTop: 14 }]}>Course / Degree</Text>
+              <TouchableOpacity
+                onPress={() => setPickerTarget('course')}
+                style={[styles.dropdownTrigger, { backgroundColor: pal.bg, borderColor: pal.border }]}
+              >
+                <BookOpen size={18} color={course ? KAMPUS_BRAND.blue : pal.textMuted} />
+                <Text
+                  style={{
+                    flex: 1,
+                    fontSize: 14.5,
+                    fontWeight: '600',
+                    color: course ? pal.text : pal.textMuted,
+                    marginLeft: 10,
+                  }}
+                  numberOfLines={1}
+                >
+                  {course || 'Select your Course / Degree'}
+                </Text>
+                <ChevronDown size={18} color={pal.textMuted} />
+              </TouchableOpacity>
+
+              <View style={styles.optRow}>
+                <Text style={[styles.dropdownLabel, { color: pal.text }]}>Department / Branch</Text>
+                <Text style={{ fontSize: 11.5, color: pal.textMuted, fontWeight: '600' }}>Optional</Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setPickerTarget('branch')}
+                style={[styles.dropdownTrigger, { backgroundColor: pal.bg, borderColor: pal.border }]}
+              >
+                <Layers size={18} color={branch ? KAMPUS_BRAND.blue : pal.textMuted} />
+                <Text
+                  style={{
+                    flex: 1,
+                    fontSize: 14.5,
+                    fontWeight: '600',
+                    color: branch ? pal.text : pal.textMuted,
+                    marginLeft: 10,
+                  }}
+                  numberOfLines={1}
+                >
+                  {branch || 'Select or search Branch (optional)'}
+                </Text>
+                <ChevronDown size={18} color={pal.textMuted} />
+              </TouchableOpacity>
+
+              <View style={styles.optRow}>
+                <Text style={[styles.dropdownLabel, { color: pal.text }]}>Current Semester</Text>
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsScroll}>
+                {SEMESTERS.map((sem) => {
+                  const active = semester === sem;
+                  return (
+                    <TouchableOpacity
+                      key={sem}
+                      onPress={() => setSemester(sem)}
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor: active ? KAMPUS_BRAND.navy : pal.bg,
+                          borderColor: active ? KAMPUS_BRAND.orange : pal.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12.5,
+                          fontWeight: '700',
+                          color: active ? '#FFFFFF' : pal.textSecondary,
+                        }}
+                      >
+                        Sem {sem}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              <View style={styles.optRow}>
+                <Text style={[styles.dropdownLabel, { color: pal.text }]}>Academic Year</Text>
+                <Text style={{ fontSize: 11.5, color: pal.textMuted, fontWeight: '600' }}>Optional</Text>
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsScroll}>
+                {ACADEMIC_YEARS.map((yr) => {
+                  const active = academicYear === yr;
+                  return (
+                    <TouchableOpacity
+                      key={yr}
+                      onPress={() => setAcademicYear(yr)}
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor: active ? KAMPUS_BRAND.blue : pal.bg,
+                          borderColor: active ? KAMPUS_BRAND.blue : pal.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12.5,
+                          fontWeight: '700',
+                          color: active ? '#FFFFFF' : pal.textSecondary,
+                        }}
+                      >
+                        {yr}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </>
+          )}
+
+          {/* STEP 3 – EMAIL VERIFICATION */}
+          {step === 3 && (
+            <>
+              {verifiedDone ? (
+                <View style={styles.verifiedStateBox}>
+                  <CheckCircle2 size={44} color={pal.success} />
+                  <Text style={[styles.verifiedTitle, { color: pal.text }]}>Email Verified!</Text>
+                  <Text style={[styles.verifiedSub, { color: pal.textSecondary }]}>
+                    Preparing your KAMPUS onboarding...
+                  </Text>
+                </View>
+              ) : (
+                <>
+                  <Text style={{ color: pal.textSecondary, fontSize: 13, marginBottom: 14, lineHeight: 19 }}>
+                    We sent a 6-digit verification code to{' '}
+                    <Text style={{ color: pal.text, fontWeight: '800' }}>{email.trim().toLowerCase()}</Text>.
+                  </Text>
+
+                  <AuthField
+                    label="6-Digit Verification Code"
+                    leftIcon={<ShieldCheck size={18} color={KAMPUS_BRAND.blue} />}
+                    placeholder="• • • • • •"
+                    value={otpCode}
+                    onChangeText={(v) => {
+                      setOtpCode(v.replace(/[^0-9]/g, ''));
+                      if (errorMessage) setErrorMessage('');
+                    }}
+                    keyboardType="number-pad"
+                    maxLength={6}
+                    style={{ letterSpacing: 6, fontSize: 18, fontWeight: '800' }}
+                  />
+
+                  <View style={styles.otpMetaRow}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                      <Clock size={13} color={expiryTimer > 60 ? pal.textSecondary : pal.error} />
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: '600',
+                          color: expiryTimer > 60 ? pal.textSecondary : pal.error,
+                        }}
+                      >
+                        {expiryTimer > 0 ? `Expires in ${formatCountdown(expiryTimer)}` : 'Code expired'}
+                      </Text>
+                    </View>
+
+                    <TouchableOpacity onPress={handleResendOtp} disabled={resendTimer > 0 || loading}>
+                      <Text
+                        style={{
+                          fontSize: 12.5,
+                          fontWeight: '700',
+                          color: resendTimer > 0 ? pal.textMuted : pal.linkBlue,
+                        }}
+                      >
+                        {resendTimer > 0 ? `Resend in ${resendTimer}s` : 'Resend OTP'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </>
+              )}
+            </>
+          )}
+
+          {/* Action Buttons */}
+          {!verifiedDone && (
+            <View style={styles.actionRow}>
+              {step > 1 && (
+                <TouchableOpacity
+                  onPress={() => {
+                    setErrorMessage('');
+                    setSuccessMessage('');
+                    setStep((s) => (s === 3 ? 2 : 1));
+                  }}
+                  disabled={loading}
+                  style={[styles.backBtn, { borderColor: pal.border, backgroundColor: pal.bg }]}
+                >
+                  <ArrowLeft size={17} color={pal.text} />
+                  <Text style={[styles.backBtnText, { color: pal.text }]}>Back</Text>
+                </TouchableOpacity>
+              )}
+
+              <View style={{ flex: 1 }}>
+                <AuthPrimaryButton
+                  title={
+                    step === 1
+                      ? 'Continue to Academic Info'
+                      : step === 2
+                      ? 'Send Verification Code'
+                      : 'Verify & Continue'
+                  }
+                  onPress={handleStepSubmit}
+                  loading={loading}
+                  iconRight={<ArrowRight size={17} color="#FFFFFF" />}
+                />
+              </View>
+            </View>
+          )}
         </View>
 
-        {/* Footer Link */}
+        {/* Sign In Link */}
         <View style={styles.footerRow}>
-          <Text style={[styles.footerText, { color: colors.textSecondary }]}>Already have a student account?</Text>
+          <Text style={{ color: pal.textSecondary, fontSize: 13.5, fontWeight: '500' }}>
+            Already have a KAMPUS account?
+          </Text>
           <TouchableOpacity onPress={() => navigation.navigate('Login')}>
-            <Text style={[styles.loginLink, { color: colors.primary }]}>Sign In</Text>
+            <Text style={{ color: pal.linkBlue, fontSize: 14, fontWeight: '800', marginLeft: 6 }}>
+              Sign In
+            </Text>
           </TouchableOpacity>
         </View>
+        <KampusBottomAccent />
       </ScrollView>
+
+      {/* Searchable Academic Modals */}
+      <SearchableSelectModal
+        visible={pickerTarget === 'college'}
+        title="Select College / University"
+        placeholder="Search college or type your institution..."
+        options={COLLEGES_LIST}
+        onSelect={setCollege}
+        onClose={() => setPickerTarget(null)}
+      />
+      <SearchableSelectModal
+        visible={pickerTarget === 'course'}
+        title="Select Course / Degree"
+        placeholder="Search degree (e.g. B.Tech, BBA, MBBS)..."
+        options={COURSES_LIST}
+        onSelect={setCourse}
+        onClose={() => setPickerTarget(null)}
+      />
+      <SearchableSelectModal
+        visible={pickerTarget === 'branch'}
+        title="Select Department / Branch"
+        placeholder="Search branch or stream..."
+        options={BRANCHES_LIST}
+        onSelect={setBranch}
+        onClose={() => setPickerTarget(null)}
+      />
     </KeyboardAvoidingView>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  scrollBody: {
     flexGrow: 1,
-    padding: Spacing.xl,
-    justifyContent: 'center',
+    paddingHorizontal: 16,
   },
-  header: {
+  brandHeader: {
     alignItems: 'center',
-    marginBottom: Spacing.lg,
+    marginBottom: 16,
   },
-  brandBadge: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: Spacing.sm,
-  },
-  brandTitle: {
-    fontSize: 26,
+  heading: {
+    fontSize: 22,
     fontWeight: '900',
-    letterSpacing: 2,
+    marginTop: 14,
+    textAlign: 'center',
+    letterSpacing: -0.3,
   },
-  brandSubtitle: {
+  subtitle: {
     fontSize: 13,
-    fontWeight: '600',
+    textAlign: 'center',
     marginTop: 4,
+    lineHeight: 19,
+    maxWidth: 320,
   },
-  dotsRow: {
+  stepperRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: Spacing.md,
-    gap: 6,
+    alignItems: 'flex-start',
+    justifyContent: 'center',
+    marginTop: 18,
+    width: '100%',
+    maxWidth: 320,
   },
-  dot: {
-    height: 8,
-    borderRadius: 4,
+  stepPillWrap: {
+    alignItems: 'center',
+    width: 72,
+  },
+  stepCircle: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepLine: {
+    flex: 1,
+    height: 2,
+    marginTop: 13,
+    borderRadius: 1,
+  },
+  card: {
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 18,
   },
   alertBox: {
-    padding: Spacing.md,
-    borderRadius: BorderRadius.md,
+    padding: 12,
+    borderRadius: 11,
     borderWidth: 1,
-    marginBottom: Spacing.md,
+    marginBottom: 14,
   },
   alertText: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '600',
-  },
-  formContainer: {
-    width: '100%',
-  },
-  googleButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: 48,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    marginBottom: Spacing.lg,
-  },
-  googleButtonText: {
-    fontSize: 14,
-    fontWeight: '600',
+    lineHeight: 18,
   },
   dividerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: Spacing.lg,
+    marginVertical: 16,
   },
   dividerLine: {
     flex: 1,
@@ -844,103 +1039,123 @@ const styles = StyleSheet.create({
   dividerText: {
     fontSize: 11,
     fontWeight: '700',
-    paddingHorizontal: Spacing.md,
-    letterSpacing: 1,
+    paddingHorizontal: 12,
+    letterSpacing: 0.7,
   },
-  label: {
-    fontSize: 13,
-    fontWeight: '600',
-    marginBottom: 6,
-  },
-  inputWrapper: {
+  matchRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1,
-    borderRadius: BorderRadius.md,
-    paddingHorizontal: Spacing.md,
-    height: 50,
+    gap: 6,
+    marginTop: -6,
+    marginBottom: 8,
   },
-  inputIcon: {
-    marginRight: Spacing.sm,
-  },
-  input: {
-    flex: 1,
-    fontSize: 15,
-  },
-  eyeIcon: {
-    padding: 6,
-  },
-  confirmStatusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 6,
-    paddingHorizontal: 4,
-  },
-  confirmStatusText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  splitRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  resendRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: Spacing.sm,
-  },
-  resendText: {
-    fontSize: 13,
-  },
-  resendLink: {
+  dropdownLabel: {
     fontSize: 13,
     fontWeight: '700',
+    marginBottom: 6,
+  },
+  dropdownTrigger: {
+    height: 52,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  optRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 14,
+  },
+  chipsScroll: {
+    gap: 8,
+    paddingBottom: 4,
+  },
+  chip: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  otpMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: -4,
+    marginBottom: 16,
+  },
+  verifiedStateBox: {
+    alignItems: 'center',
+    paddingVertical: 22,
+  },
+  verifiedTitle: {
+    fontSize: 20,
+    fontWeight: '900',
+    marginTop: 12,
+  },
+  verifiedSub: {
+    fontSize: 13.5,
+    marginTop: 4,
   },
   actionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: Spacing.xl,
-    gap: Spacing.md,
+    gap: 10,
+    marginTop: 16,
   },
-  backButton: {
-    flex: 1,
+  backBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    height: 50,
-    borderRadius: BorderRadius.md,
+    height: 52,
+    paddingHorizontal: 16,
+    borderRadius: 13,
     borderWidth: 1,
+    gap: 6,
   },
-  backButtonText: {
-    fontSize: 14,
-    fontWeight: '700',
-    marginLeft: 6,
-  },
-  nextButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: 50,
-    borderRadius: BorderRadius.md,
-  },
-  nextButtonText: {
-    color: '#ffffff',
+  backBtnText: {
     fontSize: 14,
     fontWeight: '700',
   },
   footerRow: {
     flexDirection: 'row',
-    justifyContent: 'center',
     alignItems: 'center',
-    marginTop: Spacing.xl,
+    justifyContent: 'center',
+    marginTop: 18,
   },
-  footerText: {
-    fontSize: 14,
+  pickerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
   },
-  loginLink: {
-    fontSize: 14,
+  pickerTitle: {
+    fontSize: 17,
     fontWeight: '800',
-    marginLeft: 6,
+  },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 48,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+  },
+  customOptionRow: {
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 10,
+  },
+  optionItem: {
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 8,
   },
 });
+
+export default RegisterScreen;

@@ -11,7 +11,10 @@ import {
   Modal,
   Switch,
   ScrollView,
+  Platform,
+  StatusBar as RNStatusBar,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Bell,
   ArrowLeft,
@@ -42,8 +45,10 @@ import { safeFormatRelative } from '../../utils/dateUtils';
 import { Spacing, BorderRadius, Typography, Shadows } from '../../theme/tokens';
 
 export const NotificationsScreen = ({ navigation }: any) => {
+  const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
   const { user, token } = useAuth();
+  const topPadding = Math.max(insets.top, Platform.OS === 'android' ? (RNStatusBar.currentHeight || 28) : 44) + 8;
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -323,7 +328,7 @@ export const NotificationsScreen = ({ navigation }: any) => {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       {/* Header */}
-      <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.borderLight }]}>
+      <View style={[styles.header, { paddingTop: topPadding, backgroundColor: colors.surface, borderBottomColor: colors.borderLight }]}>
         <View style={styles.headerLeft}>
           <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
             <ArrowLeft size={22} color={colors.text} />

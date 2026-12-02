@@ -503,6 +503,66 @@ export function registerCampusLifeBackend(app: Express) {
     return res.json({ events: result, count: result.length });
   });
 
+  // 2b. Admin & Coordinator Event Publishing Workflow
+  app.post('/api/campus-life/events', (req: Request, res: Response) => {
+    const uid = getAuthenticatedUserId(req);
+    const {
+      title,
+      description,
+      category = 'Workshop',
+      organizer = 'Campus Society',
+      venue = 'Main Auditorium',
+      date = 'Upcoming Weekend',
+      time = '10:00 AM - 1:00 PM',
+      capacity = 120,
+      prizePool,
+      image,
+      tags = ['Campus', 'Student Event'],
+    } = req.body || {};
+
+    if (!title || !description) {
+      return res.status(400).json({ success: false, message: 'Event title and description are required.' });
+    }
+
+    const newEvent: CampusLifeEvent = {
+      id: `ev_${crypto.randomUUID().slice(0, 10)}`,
+      title: String(title).trim(),
+      description: String(description).trim(),
+      category: category as any,
+      organizer: String(organizer).trim(),
+      venue: String(venue).trim(),
+      date: String(date).trim(),
+      time: String(time).trim(),
+      startDateISO: new Date().toISOString(),
+      endDateISO: new Date(Date.now() + 86400000 * 2).toISOString(),
+      capacity: Number(capacity) || 100,
+      registeredCount: 0,
+      prizePool: prizePool ? String(prizePool) : undefined,
+      image: image || 'https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=800&auto=format&fit=crop&q=80',
+      featured: false,
+      registrationOpen: true,
+      tags: Array.isArray(tags) ? tags : ['Campus Event'],
+      createdAt: new Date().toISOString(),
+    };
+
+    db.events.unshift(newEvent);
+    saveDb(db);
+
+    // Notify campus subscribers
+    dispatchNotification({
+      userId: uid,
+      title: `Event Published: ${newEvent.title}`,
+      description: `Your event is now live on the Campus Life Discovery Hub. Students can view details and register immediately.`,
+      category: 'Campus',
+      priority: 'Important',
+      linkRoute: 'CampusLife',
+      sourceModule: 'campus_life',
+      important: true,
+    });
+
+    return res.status(201).json({ success: true, message: 'Event successfully published!', event: newEvent });
+  });
+
   // 3. Register for Event (Validates Capacity & Prevents Duplicate)
   app.post('/api/campus-life/events/:id/register', (req: Request, res: Response) => {
     const { id } = req.params;

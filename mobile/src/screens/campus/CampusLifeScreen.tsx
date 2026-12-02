@@ -12,7 +12,10 @@ import {
   Modal,
   TextInput,
   FlatList,
+  Platform,
+  StatusBar as RNStatusBar,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Compass,
   ArrowLeft,
@@ -51,8 +54,10 @@ import { notificationsApi } from '../../services/notificationsApi';
 import { Spacing, BorderRadius, Typography, Shadows } from '../../theme/tokens';
 
 export const CampusLifeScreen = ({ navigation }: any) => {
+  const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
   const { user, token } = useAuth();
+  const topPadding = Math.max(insets.top, Platform.OS === 'android' ? (RNStatusBar.currentHeight || 28) : 44) + 8;
   const inputBg = isDark ? 'rgba(255,255,255,0.06)' : '#f1f5f9';
 
   const [loading, setLoading] = useState(true);
@@ -351,7 +356,7 @@ export const CampusLifeScreen = ({ navigation }: any) => {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       {/* Top App Bar */}
-      <View style={[styles.topBar, { backgroundColor: colors.surface, borderBottomColor: colors.borderLight }]}>
+      <View style={[styles.topBar, { paddingTop: topPadding, backgroundColor: colors.surface, borderBottomColor: colors.borderLight }]}>
         <View style={styles.topBarLeft}>
           <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
             <ArrowLeft size={22} color={colors.text} />
@@ -404,46 +409,52 @@ export const CampusLifeScreen = ({ navigation }: any) => {
       </View>
 
       {/* Main Tab Navigation Switcher */}
-      <View style={[styles.mainTabBar, { backgroundColor: colors.surface, borderBottomColor: colors.borderLight }]}>
-        <TouchableOpacity
-          style={[styles.mainTabBtn, activeTab === 'events' && [styles.mainTabActive, { borderBottomColor: colors.primary }]]}
-          onPress={() => setActiveTab('events')}
+      <View style={{ backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.borderLight }}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 4, gap: 8 }}
         >
-          <Calendar size={16} color={activeTab === 'events' ? colors.primary : colors.textMuted} />
-          <Text style={[styles.mainTabText, { color: activeTab === 'events' ? colors.primary : colors.textMuted, fontWeight: activeTab === 'events' ? '700' : '500' }]}>
-            Events
-          </Text>
-        </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.mainTabBtn, activeTab === 'events' && [styles.mainTabActive, { borderBottomColor: colors.primary }]]}
+            onPress={() => setActiveTab('events')}
+          >
+            <Calendar size={16} color={activeTab === 'events' ? colors.primary : colors.textMuted} />
+            <Text style={[styles.mainTabText, { color: activeTab === 'events' ? colors.primary : colors.textMuted, fontWeight: activeTab === 'events' ? '700' : '500' }]}>
+              Events ({overview?.events?.length || 0})
+            </Text>
+          </TouchableOpacity>
 
-        <TouchableOpacity
-          style={[styles.mainTabBtn, activeTab === 'clubs' && [styles.mainTabActive, { borderBottomColor: colors.primary }]]}
-          onPress={() => setActiveTab('clubs')}
-        >
-          <Users size={16} color={activeTab === 'clubs' ? colors.primary : colors.textMuted} />
-          <Text style={[styles.mainTabText, { color: activeTab === 'clubs' ? colors.primary : colors.textMuted, fontWeight: activeTab === 'clubs' ? '700' : '500' }]}>
-            Clubs
-          </Text>
-        </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.mainTabBtn, activeTab === 'clubs' && [styles.mainTabActive, { borderBottomColor: colors.primary }]]}
+            onPress={() => setActiveTab('clubs')}
+          >
+            <Users size={16} color={activeTab === 'clubs' ? colors.primary : colors.textMuted} />
+            <Text style={[styles.mainTabText, { color: activeTab === 'clubs' ? colors.primary : colors.textMuted, fontWeight: activeTab === 'clubs' ? '700' : '500' }]}>
+              Clubs ({overview?.clubs?.length || 0})
+            </Text>
+          </TouchableOpacity>
 
-        <TouchableOpacity
-          style={[styles.mainTabBtn, activeTab === 'notices' && [styles.mainTabActive, { borderBottomColor: colors.primary }]]}
-          onPress={() => setActiveTab('notices')}
-        >
-          <Megaphone size={16} color={activeTab === 'notices' ? colors.primary : colors.textMuted} />
-          <Text style={[styles.mainTabText, { color: activeTab === 'notices' ? colors.primary : colors.textMuted, fontWeight: activeTab === 'notices' ? '700' : '500' }]}>
-            Notices
-          </Text>
-        </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.mainTabBtn, activeTab === 'notices' && [styles.mainTabActive, { borderBottomColor: colors.primary }]]}
+            onPress={() => setActiveTab('notices')}
+          >
+            <Megaphone size={16} color={activeTab === 'notices' ? colors.primary : colors.textMuted} />
+            <Text style={[styles.mainTabText, { color: activeTab === 'notices' ? colors.primary : colors.textMuted, fontWeight: activeTab === 'notices' ? '700' : '500' }]}>
+              Notices ({overview?.announcements?.length || 0})
+            </Text>
+          </TouchableOpacity>
 
-        <TouchableOpacity
-          style={[styles.mainTabBtn, activeTab === 'lostfound' && [styles.mainTabActive, { borderBottomColor: colors.primary }]]}
-          onPress={() => setActiveTab('lostfound')}
-        >
-          <Tag size={16} color={activeTab === 'lostfound' ? colors.primary : colors.textMuted} />
-          <Text style={[styles.mainTabText, { color: activeTab === 'lostfound' ? colors.primary : colors.textMuted, fontWeight: activeTab === 'lostfound' ? '700' : '500' }]}>
-            Lost & Found
-          </Text>
-        </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.mainTabBtn, activeTab === 'lostfound' && [styles.mainTabActive, { borderBottomColor: colors.primary }]]}
+            onPress={() => setActiveTab('lostfound')}
+          >
+            <Tag size={16} color={activeTab === 'lostfound' ? colors.primary : colors.textMuted} />
+            <Text style={[styles.mainTabText, { color: activeTab === 'lostfound' ? colors.primary : colors.textMuted, fontWeight: activeTab === 'lostfound' ? '700' : '500' }]}>
+              Lost & Found ({overview?.lostAndFound?.length || 0})
+            </Text>
+          </TouchableOpacity>
+        </ScrollView>
       </View>
 
       {/* Main Content Body */}
@@ -1305,11 +1316,11 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   mainTabBtn: {
-    flex: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 12,
     gap: 6,
     borderBottomWidth: 2,
     borderBottomColor: 'transparent',

@@ -111,7 +111,7 @@ export const StudyHubScreen = () => {
   ];
 
   return (
-    <View style={[styles.container, { backgroundColor: bg, paddingTop: Math.max(insets.top, Platform.OS === 'android' ? 12 : 0) }]}>
+    <View style={[styles.container, { backgroundColor: bg, paddingTop: Math.max(insets.top, Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 44) + 8 }]}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={bg} />
 
       {/* 1. Header: Elegant & Compact with Safe-Area Respect */}

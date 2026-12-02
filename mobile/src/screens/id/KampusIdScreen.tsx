@@ -13,6 +13,7 @@ import {
   Share,
   Modal,
   TextInput,
+  StatusBar as RNStatusBar,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -51,6 +52,7 @@ export const KampusIdScreen = () => {
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
   const { user, token } = useAuth();
+  const topPadding = Math.max(insets.top, Platform.OS === 'android' ? (RNStatusBar.currentHeight || 28) : 44) + 8;
 
   // State
   const [loading, setLoading] = useState(true);
@@ -192,7 +194,7 @@ export const KampusIdScreen = () => {
         style={[
           styles.header,
           {
-            paddingTop: Platform.OS === 'ios' ? Math.max(insets.top, 44) : insets.top + 12,
+            paddingTop: topPadding,
             backgroundColor: colors.surface,
             borderBottomColor: colors.borderLight,
           },
@@ -783,51 +785,53 @@ const styles = StyleSheet.create({
   },
   studentNameText: {
     color: '#ffffff',
-    fontSize: 18,
-    fontWeight: '800',
+    fontSize: 20,
+    fontWeight: '900',
     letterSpacing: -0.3,
   },
   idNumberCode: {
     color: '#38bdf8',
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: '800',
     fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    marginTop: 1,
+    marginTop: 2,
+    letterSpacing: 0.5,
   },
   collegeNameText: {
-    color: '#94a3b8',
-    fontSize: 12,
-    fontWeight: '600',
+    color: '#fbbf24',
+    fontSize: 13,
+    fontWeight: '700',
     marginTop: 3,
   },
   courseNameText: {
-    color: '#cbd5e1',
-    fontSize: 11,
+    color: '#e2e8f0',
+    fontSize: 12,
+    fontWeight: '600',
     marginTop: 1,
   },
   cardBottomGrid: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     borderRadius: BorderRadius.md,
     padding: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
+    borderColor: 'rgba(56, 189, 248, 0.25)',
   },
   cardMetaBlock: {
     flex: 1,
   },
   metaLabel: {
-    color: '#64748b',
-    fontSize: 8,
+    color: '#94a3b8',
+    fontSize: 8.5,
     fontWeight: '800',
     letterSpacing: 0.5,
     marginBottom: 2,
   },
   metaValue: {
-    color: '#e2e8f0',
-    fontSize: 11,
-    fontWeight: '700',
+    color: '#ffffff',
+    fontSize: 12,
+    fontWeight: '800',
   },
   flipNoticeRow: {
     flexDirection: 'row',

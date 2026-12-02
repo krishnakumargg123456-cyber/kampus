@@ -418,6 +418,9 @@ export const CommunityProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       'Exam Preparation': COMMUNITY_COVERS.exam,
       'College Life': COMMUNITY_COVERS.campus,
       'Career & Skills': COMMUNITY_COVERS.coding,
+      Technology: COMMUNITY_COVERS.coding,
+      'Study Group': COMMUNITY_COVERS.books,
+      'Clubs & Activities': COMMUNITY_COVERS.campus,
       General: COMMUNITY_COVERS.books,
     };
     const newGroup: CommunityGroup = {

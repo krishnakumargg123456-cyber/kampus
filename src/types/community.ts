@@ -5,12 +5,20 @@ export type CommunityCategory =
   | 'Exam Preparation'
   | 'College Life'
   | 'Career & Skills'
+  | 'Technology'
+  | 'Study Group'
+  | 'Clubs & Activities'
   | 'General';
 
 export type PostType =
   | 'General Discussion'
   | 'Ask a Question'
   | 'Share Study Tips'
+  | 'Study Notes'
+  | 'Project Showcase'
+  | 'Poll'
+  | 'Event Announcement'
+  | 'Internship Experience'
   | 'Share an Achievement'
   | 'Share a Resource'
   | 'Academic Announcement';
@@ -93,7 +101,7 @@ export interface CommunityAttachment {
   id: string;
   fileName: string;
   mimeType: string;
-  kind: 'image' | 'document';
+  kind: 'image' | 'video' | 'document';
   sizeBytes: number;
   dataUrl: string;
   resourceUrl?: string;
@@ -140,8 +148,42 @@ export interface CommunityPoll {
   question: string;
   options: PollOption[];
   allowMultiple: boolean;
+  allowVoteChange?: boolean;
+  isClosed?: boolean;
   expiresAt?: string;
   createdAt: string;
+}
+
+export interface ProjectCollabRequest {
+  userId: string;
+  userName: string;
+  message: string;
+  status: 'Pending' | 'Accepted' | 'Rejected';
+  createdAt: string;
+}
+
+export interface PostProjectDetails {
+  category: string;
+  status: 'Idea' | 'Looking for Teammates' | 'In Progress' | 'Completed';
+  requiredSkills: string[];
+  technologies: string[];
+  githubUrl?: string;
+  demoUrl?: string;
+  collaborationRequests: ProjectCollabRequest[];
+}
+
+export interface PostEventDetails {
+  eventName: string;
+  organizer: string;
+  college: string;
+  date: string;
+  time: string;
+  venue: string;
+  mode: 'Online' | 'Offline' | 'Hybrid';
+  deadlineISO?: string;
+  registrationUrl?: string;
+  seatLimit?: number | null;
+  attendeeIds: string[];
 }
 
 export interface CommunityPost {
@@ -151,6 +193,7 @@ export interface CommunityPost {
   authorName: string;
   authorAvatar: string;
   authorCourse: string;
+  authorCollege?: string;
   authorSemester: string;
   type: PostType;
   title: string;
@@ -159,11 +202,17 @@ export interface CommunityPost {
   academicLevel?: string;
   topicTag?: string;
   tags: string[];
+  linkUrl?: string;
+  codeSnippet?: { language: string; code: string };
   attachment?: CommunityAttachment;
+  mediaAttachments?: CommunityAttachment[];
   poll?: CommunityPoll;
+  projectDetails?: PostProjectDetails;
+  eventDetails?: PostEventDetails;
   createdAt: string;
   updatedAt?: string;
   upvoterIds: string[];
+  reactionMap?: Record<string, string[]>;
   helpfulIds: string[];
   bookmarkedByIds: string[];
   answers: CommunityAnswer[];
@@ -214,6 +263,18 @@ export interface CommunityGroup {
   coverImage: string;
   rules: string[];
   requirePostApproval: boolean;
+  visibility?: 'public' | 'private';
+  pendingMemberIds?: string[];
+  inviteCode?: string;
+  inviteExpiresAt?: string;
+  isStudyGroup?: boolean;
+  subject?: string;
+  course?: string;
+  semester?: string;
+  goals?: string[];
+  tasks?: Array<{ id: string; title: string; assignedTo?: string; completed: boolean; createdAt: string }>;
+  resources?: Array<{ id: string; title: string; url?: string; sharedBy: string; createdAt: string }>;
+  announcements?: Array<{ id: string; title: string; content: string; createdAt: string; authorId: string }>;
   members: CommunityMemberRecord[];
   trendingTags: string[];
   createdAt: string;
@@ -228,24 +289,45 @@ export interface CommunityGroup {
 export interface PublicStudentProfile {
   id: string;
   name: string;
+  username?: string;
   avatarUrl: string;
   course: string;
+  department?: string;
   semester: string;
   college: string;
   intro: string;
+  skills?: string[];
   interests: string[];
+  projects?: Array<{ title: string; summary: string; url?: string }>;
+  achievements?: string[];
+  privacy?: 'public' | 'private' | 'restricted';
+  allowInteractions?: 'everyone' | 'followers' | 'same-college';
+  followerIds?: string[];
+  followingIds?: string[];
+  followRequestIds?: string[];
   isDemoProfile: boolean;
 }
 
 export interface SafetyReport {
   id: string;
-  targetType: 'post' | 'answer' | 'comment' | 'student' | 'community';
+  targetType: 'post' | 'answer' | 'comment' | 'student' | 'community' | 'message' | 'project' | 'event';
   targetId: string;
   targetTitle: string;
+  reporterId?: string;
   reason: ReportReason;
   details: string;
   status: ReportStatus;
   createdAt: string;
+}
+
+export interface CommunityAuditLog {
+  id: string;
+  actorId: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  summary: string;
+  timestamp: string;
 }
 
 export interface CommunityNotificationPrefs {
@@ -268,4 +350,15 @@ export interface CommunityState {
   recentSearches: string[];
   reports: SafetyReport[];
   notificationPrefs: CommunityNotificationPrefs;
+  profilesByUser?: Record<string, PublicStudentProfile>;
+  followedByUser?: Record<string, string[]>;
+  followRequestsByUser?: Record<string, string[]>;
+  savedPostIdsByUser?: Record<string, string[]>;
+  blockedByUser?: Record<string, string[]>;
+  hiddenPostsByUser?: Record<string, string[]>;
+  followedTopicsByUser?: Record<string, string[]>;
+  recentSearchesByUser?: Record<string, string[]>;
+  restrictedUsers?: Record<string, { reason: string; untilISO?: string; createdAt: string }>;
+  auditLogs?: CommunityAuditLog[];
+  mediaFiles?: Record<string, { id: string; ownerId: string; fileName: string; mimeType: string; sizeBytes: number; base64Data: string; createdAt: string }>;
 }

@@ -1,82 +1,83 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  TextInput,
   TouchableOpacity,
   ScrollView,
   KeyboardAvoidingView,
   Platform,
-  ActivityIndicator,
+  StatusBar as RNStatusBar,
 } from 'react-native';
-import { Mail, Lock, KeyRound, Eye, EyeOff, ShieldCheck, ArrowRight, ArrowLeft } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Mail, ShieldCheck, ArrowRight, ArrowLeft, Clock, Edit2 } from 'lucide-react-native';
 import { useSignIn } from '@clerk/clerk-expo';
-import { useTheme } from '../../theme/ThemeContext';
-import { Spacing, BorderRadius, Typography } from '../../theme/tokens';
+import { parseClerkAuthError } from '../../components/common/PasswordRequirementsView';
 import {
-  PasswordRequirementsView,
-  validatePassword,
-  parseClerkAuthError,
-} from '../../components/common/PasswordRequirementsView';
+  KAMPUS_BRAND,
+  KampusLogoBadge,
+  AuthField,
+  AuthPrimaryButton,
+  KampusBottomAccent,
+  useAuthPalette,
+} from '../../components/auth/KampusBrandSystem';
+
+function formatCountdown(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${m}:${s < 10 ? '0' : ''}${s}`;
+}
 
 export const ForgotPasswordScreen = ({ navigation }: any) => {
-  const { colors } = useTheme();
-  const { isLoaded: isSignInLoaded, signIn, setActive } = useSignIn();
+  const insets = useSafeAreaInsets();
+  const pal = useAuthPalette();
+  const { isLoaded: isSignInLoaded, signIn } = useSignIn();
 
-  const [step, setStep] = useState<1 | 2>(1); // 1: Enter Email, 2: Code + New Password
+  const topPad =
+    Math.max(insets.top, Platform.OS === 'android' ? RNStatusBar.currentHeight || 24 : 44) + 12;
+  const bottomPad = Math.max(insets.bottom, 20) + 16;
+
+  const [step, setStep] = useState<'email' | 'otp'>('email');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-
   const [loading, setLoading] = useState(false);
-  const [timer, setTimer] = useState(0);
+  const [resendTimer, setResendTimer] = useState(0);
+  const [expiryTimer, setExpiryTimer] = useState(0);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
 
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const actionLock = useRef(false);
 
   useEffect(() => {
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, []);
-
-  const startResendTimer = () => {
-    setTimer(60);
-    if (timerRef.current) clearInterval(timerRef.current);
-    timerRef.current = setInterval(() => {
-      setTimer((prev) => {
-        if (prev <= 1) {
-          if (timerRef.current) clearInterval(timerRef.current);
-          return 0;
-        }
-        return prev - 1;
-      });
+    if (resendTimer <= 0 && expiryTimer <= 0) return;
+    const id = setInterval(() => {
+      setResendTimer((p) => (p > 0 ? p - 1 : 0));
+      setExpiryTimer((p) => (p > 0 ? p - 1 : 0));
     }, 1000);
+    return () => clearInterval(id);
+  }, [resendTimer, expiryTimer]);
+
+  const startCountdowns = () => {
+    setResendTimer(60);
+    setExpiryTimer(600);
   };
 
-  /**
-   * Step 1: Send Password Reset Code via Clerk
-   */
   const handleSendResetCode = async () => {
+    if (actionLock.current || loading) return;
     setErrorMessage('');
     setSuccessMessage('');
 
     const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setErrorMessage('Please enter a valid student email address.');
       return;
     }
-
     if (!isSignInLoaded || !signIn) {
-      setErrorMessage('Authentication service initializing. Please retry in a moment.');
+      setErrorMessage('Authentication engine initializing. Please retry in a moment.');
       return;
     }
 
+    actionLock.current = true;
     setLoading(true);
     try {
       await signIn.create({
@@ -84,369 +85,264 @@ export const ForgotPasswordScreen = ({ navigation }: any) => {
         identifier: cleanEmail,
       });
 
-      setSuccessMessage(`A password reset code has been sent to ${cleanEmail}`);
-      setStep(2);
-      startResendTimer();
-    } catch (err: any) {
-      const clerkErr = err.errors?.[0];
-      if (clerkErr) {
-        if (clerkErr.code === 'form_identifier_not_found') {
-          setErrorMessage('No student account found with this email.');
-        } else {
-          setErrorMessage(clerkErr.longMessage || clerkErr.message || 'Could not send reset code.');
-        }
-      } else {
-        setErrorMessage(err.message || 'Could not send reset code. Please try again.');
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  /**
-   * Resend Reset Code safely
-   */
-  const handleResendResetCode = async () => {
-    if (timer > 0 || loading || !isSignInLoaded || !signIn) return;
-    setErrorMessage('');
-    setSuccessMessage('');
-    setLoading(true);
-
-    try {
-      const cleanEmail = email.trim().toLowerCase();
-      // Re-prepare or recreate reset code
-      await signIn.create({
-        strategy: 'reset_password_email_code',
-        identifier: cleanEmail,
-      });
-
-      setSuccessMessage(`A fresh reset code has been dispatched to ${cleanEmail}`);
-      startResendTimer();
-    } catch (err: any) {
-      const clerkErr = err.errors?.[0];
-      setErrorMessage(clerkErr?.longMessage || clerkErr?.message || 'Could not resend code.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  /**
-   * Step 2: Verify Code and Set New Password via Clerk
-   */
-  const handleResetPassword = async () => {
-    setErrorMessage('');
-    setSuccessMessage('');
-
-    const cleanCode = code.trim();
-    if (!/^\d{6}$/.test(cleanCode)) {
-      setErrorMessage('Please enter the complete 6-digit verification code.');
-      return;
-    }
-
-    const validation = validatePassword(newPassword);
-    if (!validation.isValid) {
-      setErrorMessage(validation.firstMissingError || 'Please meet all password requirements.');
-      return;
-    }
-
-    if (newPassword !== confirmPassword) {
-      setErrorMessage('Passwords do not match. Please retype carefully.');
-      return;
-    }
-
-    if (!isSignInLoaded || !signIn) {
-      setErrorMessage('Authentication service initializing.');
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const result = await signIn.attemptFirstFactor({
-        strategy: 'reset_password_email_code',
-        code: cleanCode,
-        password: newPassword,
-      });
-
-      if (result.status === 'complete') {
-        // Automatically activate session with new password
-        if (setActive) {
-          await setActive({ session: result.createdSessionId });
-        }
-      } else {
-        setSuccessMessage('Password reset successfully! Please sign in with your new password.');
-        setTimeout(() => {
-          navigation.navigate('Login');
-        }, 1500);
-      }
+      setStep('otp');
+      setCode('');
+      startCountdowns();
+      setSuccessMessage(`A 6-digit recovery code was sent to ${cleanEmail}.`);
     } catch (err: any) {
       setErrorMessage(parseClerkAuthError(err));
     } finally {
       setLoading(false);
+      actionLock.current = false;
     }
+  };
+
+  const handleResendCode = async () => {
+    if (resendTimer > 0 || loading || actionLock.current || !isSignInLoaded || !signIn) return;
+    setErrorMessage('');
+    setSuccessMessage('');
+    actionLock.current = true;
+    setLoading(true);
+    try {
+      const cleanEmail = email.trim().toLowerCase();
+      await signIn.create({
+        strategy: 'reset_password_email_code',
+        identifier: cleanEmail,
+      });
+      startCountdowns();
+      setSuccessMessage(`A fresh recovery code was sent to ${cleanEmail}.`);
+    } catch (err: any) {
+      setErrorMessage(parseClerkAuthError(err));
+    } finally {
+      setLoading(false);
+      actionLock.current = false;
+    }
+  };
+
+  const handleContinueToReset = () => {
+    setErrorMessage('');
+    if (expiryTimer === 0) {
+      setErrorMessage('Recovery code has expired. Tap Resend Code to request a fresh code.');
+      return;
+    }
+    const cleanCode = code.trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      setErrorMessage('Please enter the 6-digit verification code from your email.');
+      return;
+    }
+    navigation.navigate('ResetPassword', {
+      email: email.trim().toLowerCase(),
+      code: cleanCode,
+      expiryRemaining: expiryTimer,
+    });
   };
 
   return (
     <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: colors.background }}
+      style={{ flex: 1, backgroundColor: pal.bg }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-        {/* Header */}
-        <View style={styles.header}>
-          <View style={[styles.brandBadge, { backgroundColor: colors.primaryLight }]}>
-            <KeyRound size={28} color={colors.primary} />
-          </View>
-          <Text style={[styles.brandTitle, { color: colors.text }]}>Reset Password</Text>
-          <Text style={[styles.brandSubtitle, { color: colors.textSecondary }]}>
-            {step === 1
-              ? 'Enter your student email to receive a password recovery code.'
-              : `Enter the 6-digit code sent to ${email} and set your new password.`}
+      <ScrollView
+        contentContainerStyle={[styles.scrollBody, { paddingTop: topPad, paddingBottom: bottomPad }]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.headerWrap}>
+          <KampusLogoBadge size="md" />
+          <Text style={[styles.heading, { color: pal.text }]}>Forgot Your Password?</Text>
+          <Text style={[styles.subtitle, { color: pal.textSecondary }]}>
+            Let's help you get back to your KAMPUS account.
           </Text>
         </View>
 
-        {/* Alerts */}
-        {errorMessage ? (
-          <View style={[styles.alertBox, { backgroundColor: colors.error + '15', borderColor: colors.error }]}>
-            <Text style={[styles.alertText, { color: colors.error }]}>{errorMessage}</Text>
-          </View>
-        ) : null}
+        <View style={{ paddingHorizontal: 4 }}>
+          {errorMessage ? (
+            <View style={[styles.alertBox, { backgroundColor: `${pal.error}14`, borderColor: pal.error }]}>
+              <Text style={[styles.alertText, { color: pal.error }]}>{errorMessage}</Text>
+            </View>
+          ) : null}
 
-        {successMessage ? (
-          <View style={[styles.alertBox, { backgroundColor: colors.success + '15', borderColor: colors.success }]}>
-            <Text style={[styles.alertText, { color: colors.success }]}>{successMessage}</Text>
-          </View>
-        ) : null}
+          {successMessage ? (
+            <View style={[styles.alertBox, { backgroundColor: `${pal.success}14`, borderColor: pal.success }]}>
+              <Text style={[styles.alertText, { color: pal.success }]}>{successMessage}</Text>
+            </View>
+          ) : null}
 
-        {step === 1 ? (
-          <View style={styles.formContainer}>
-            <Text style={[styles.label, { color: colors.textSecondary }]}>College / Student Email</Text>
-            <View style={[styles.inputWrapper, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Mail size={18} color={colors.textMuted} style={styles.inputIcon} />
-              <TextInput
-                style={[styles.input, { color: colors.text }]}
-                placeholder="e.g. rahul.sharma@iitb.ac.in"
-                placeholderTextColor={colors.textMuted}
+          {step === 'email' ? (
+            <>
+              <AuthField
+                label="Registered Student Email"
+                leftIcon={<Mail size={18} color={pal.textMuted} />}
+                placeholder="e.g. aarav.sharma@college.ac.in"
                 value={email}
-                onChangeText={setEmail}
+                onChangeText={(v) => {
+                  setEmail(v);
+                  if (errorMessage) setErrorMessage('');
+                }}
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoCorrect={false}
               />
-            </View>
 
-            <TouchableOpacity
-              style={[styles.submitButton, { backgroundColor: colors.primary }]}
-              onPress={handleSendResetCode}
-              disabled={loading}
-            >
-              {loading ? (
-                <ActivityIndicator color="#ffffff" />
-              ) : (
-                <>
-                  <Text style={styles.submitButtonText}>Send Reset Code</Text>
-                  <ArrowRight size={18} color="#ffffff" style={{ marginLeft: 6 }} />
-                </>
-              )}
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <View style={styles.formContainer}>
-            <Text style={[styles.label, { color: colors.textSecondary }]}>6-Digit Verification Code</Text>
-            <View style={[styles.inputWrapper, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <ShieldCheck size={18} color={colors.primary} style={styles.inputIcon} />
-              <TextInput
-                style={[styles.input, { color: colors.text, letterSpacing: 6, fontSize: 18, fontWeight: '700' }]}
+              <AuthPrimaryButton
+                title="Send Verification Code"
+                onPress={handleSendResetCode}
+                loading={loading}
+                iconRight={<ArrowRight size={17} color="#FFFFFF" />}
+              />
+            </>
+          ) : (
+            <>
+              <View style={[styles.emailChip, { backgroundColor: pal.inputBg, borderColor: pal.border }]}>
+                <Mail size={15} color={KAMPUS_BRAND.blue} />
+                <Text style={{ flex: 1, fontSize: 13.5, fontWeight: '700', color: pal.text }} numberOfLines={1}>
+                  {email.trim().toLowerCase()}
+                </Text>
+                <TouchableOpacity
+                  onPress={() => {
+                    setStep('email');
+                    setCode('');
+                    setErrorMessage('');
+                    setSuccessMessage('');
+                  }}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+                >
+                  <Edit2 size={13} color={KAMPUS_BRAND.orange} />
+                  <Text style={{ color: KAMPUS_BRAND.orange, fontSize: 12, fontWeight: '800' }}>Change</Text>
+                </TouchableOpacity>
+              </View>
+
+              <AuthField
+                label="6-Digit Recovery Code"
+                leftIcon={<ShieldCheck size={18} color={KAMPUS_BRAND.blue} />}
                 placeholder="• • • • • •"
-                placeholderTextColor={colors.textMuted}
                 value={code}
-                onChangeText={setCode}
+                onChangeText={(v) => {
+                  setCode(v.replace(/[^0-9]/g, ''));
+                  if (errorMessage) setErrorMessage('');
+                }}
                 keyboardType="number-pad"
                 maxLength={6}
+                style={{ letterSpacing: 6, fontSize: 18, fontWeight: '800' }}
               />
-            </View>
 
-            <View style={styles.resendRow}>
-              <Text style={[styles.resendText, { color: colors.textMuted }]}>Didn't receive code?</Text>
-              <TouchableOpacity onPress={handleResendResetCode} disabled={timer > 0 || loading}>
-                <Text style={[styles.resendLink, { color: timer > 0 ? colors.textMuted : colors.primary }]}>
-                  {timer > 0 ? `Resend in ${timer}s` : 'Resend Code'}
-                </Text>
-              </TouchableOpacity>
-            </View>
+              <View style={styles.metaRow}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  <Clock size={13} color={expiryTimer > 60 ? pal.textSecondary : pal.error} />
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '600',
+                      color: expiryTimer > 60 ? pal.textSecondary : pal.error,
+                    }}
+                  >
+                    {expiryTimer > 0 ? `Expires in ${formatCountdown(expiryTimer)}` : 'Code expired'}
+                  </Text>
+                </View>
 
-            <Text style={[styles.label, { color: colors.textSecondary, marginTop: Spacing.md }]}>New Password *</Text>
-            <View style={[styles.inputWrapper, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Lock size={18} color={colors.textMuted} style={styles.inputIcon} />
-              <TextInput
-                style={[styles.input, { color: colors.text }]}
-                placeholder="Enter new password (e.g. campus2026)"
-                placeholderTextColor={colors.textMuted}
-                value={newPassword}
-                onChangeText={(val) => {
-                  setNewPassword(val);
-                  if (errorMessage) setErrorMessage('');
-                }}
-                secureTextEntry={!showPassword}
-                autoCapitalize="none"
+                <TouchableOpacity onPress={handleResendCode} disabled={resendTimer > 0 || loading}>
+                  <Text
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: '700',
+                      color: resendTimer > 0 ? pal.textMuted : pal.linkBlue,
+                    }}
+                  >
+                    {resendTimer > 0 ? `Resend in ${resendTimer}s` : 'Resend Code'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <AuthPrimaryButton
+                title="Verify OTP & Continue"
+                onPress={handleContinueToReset}
+                iconRight={<ArrowRight size={17} color="#FFFFFF" />}
               />
-              <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeIcon} accessibilityLabel="Toggle password visibility">
-                {showPassword ? <EyeOff size={18} color={colors.textMuted} /> : <Eye size={18} color={colors.textMuted} />}
-              </TouchableOpacity>
-            </View>
+            </>
+          )}
+        </View>
 
-            {/* Live Requirements Checklist & Strength Meter */}
-            <PasswordRequirementsView password={newPassword} showStrength={true} />
-
-            <Text style={[styles.label, { color: colors.textSecondary, marginTop: Spacing.md }]}>Confirm New Password *</Text>
-            <View style={[styles.inputWrapper, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Lock size={18} color={colors.textMuted} style={styles.inputIcon} />
-              <TextInput
-                style={[styles.input, { color: colors.text }]}
-                placeholder="Re-enter your new password"
-                placeholderTextColor={colors.textMuted}
-                value={confirmPassword}
-                onChangeText={(val) => {
-                  setConfirmPassword(val);
-                  if (errorMessage) setErrorMessage('');
-                }}
-                secureTextEntry={!showConfirmPassword}
-                autoCapitalize="none"
-              />
-              <TouchableOpacity onPress={() => setShowConfirmPassword(!showConfirmPassword)} style={styles.eyeIcon} accessibilityLabel="Toggle confirm password visibility">
-                {showConfirmPassword ? <EyeOff size={18} color={colors.textMuted} /> : <Eye size={18} color={colors.textMuted} />}
-              </TouchableOpacity>
-            </View>
-
-            <TouchableOpacity
-              style={[styles.submitButton, { backgroundColor: colors.primary }]}
-              onPress={handleResetPassword}
-              disabled={loading}
-            >
-              {loading ? (
-                <ActivityIndicator color="#ffffff" />
-              ) : (
-                <>
-                  <Text style={styles.submitButtonText}>Reset Password & Log In</Text>
-                  <ArrowRight size={18} color="#ffffff" style={{ marginLeft: 6 }} />
-                </>
-              )}
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {/* Back to Login */}
         <TouchableOpacity
-          style={[styles.backRow, { borderColor: colors.border }]}
           onPress={() => navigation.navigate('Login')}
+          style={[styles.returnBtn, { borderColor: pal.border, backgroundColor: pal.surface }]}
         >
-          <ArrowLeft size={16} color={colors.textSecondary} />
-          <Text style={[styles.backText, { color: colors.textSecondary }]}>Return to Login</Text>
+          <ArrowLeft size={16} color={pal.textSecondary} />
+          <Text style={{ color: pal.text, fontWeight: '700', fontSize: 13.5 }}>Return to Login</Text>
         </TouchableOpacity>
+        <KampusBottomAccent />
       </ScrollView>
     </KeyboardAvoidingView>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  scrollBody: {
     flexGrow: 1,
-    padding: Spacing.xl,
+    paddingHorizontal: 16,
     justifyContent: 'center',
   },
-  header: {
+  headerWrap: {
     alignItems: 'center',
-    marginBottom: Spacing.xl,
+    marginBottom: 20,
   },
-  brandBadge: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: Spacing.sm,
-  },
-  brandTitle: {
-    fontSize: 24,
+  heading: {
+    fontSize: 23,
     fontWeight: '900',
-    letterSpacing: 1.5,
-  },
-  brandSubtitle: {
-    fontSize: Typography.bodyMedium.fontSize,
+    marginTop: 14,
     textAlign: 'center',
-    marginTop: 6,
+  },
+  subtitle: {
+    fontSize: 13.5,
+    textAlign: 'center',
+    marginTop: 5,
     lineHeight: 20,
+    maxWidth: 310,
+  },
+  card: {
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 18,
   },
   alertBox: {
-    padding: Spacing.md,
-    borderRadius: BorderRadius.md,
+    padding: 12,
+    borderRadius: 11,
     borderWidth: 1,
-    marginBottom: Spacing.md,
+    marginBottom: 14,
   },
   alertText: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '600',
+    lineHeight: 18,
   },
-  formContainer: {
-    width: '100%',
-  },
-  label: {
-    fontSize: 13,
-    fontWeight: '600',
-    marginBottom: 6,
-  },
-  inputWrapper: {
+  emailChip: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 8,
+    height: 44,
+    paddingHorizontal: 12,
+    borderRadius: 11,
     borderWidth: 1,
-    borderRadius: BorderRadius.md,
-    paddingHorizontal: Spacing.md,
-    height: 50,
+    marginBottom: 14,
   },
-  inputIcon: {
-    marginRight: Spacing.sm,
-  },
-  input: {
-    flex: 1,
-    fontSize: 15,
-  },
-  eyeIcon: {
-    padding: 6,
-  },
-  resendRow: {
+  metaRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: Spacing.sm,
+    marginTop: -4,
+    marginBottom: 16,
   },
-  resendText: {
-    fontSize: 13,
-  },
-  resendLink: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  submitButton: {
+  returnBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    height: 50,
-    borderRadius: BorderRadius.md,
-    marginTop: Spacing.lg,
-  },
-  submitButtonText: {
-    color: '#ffffff',
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  backRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: Spacing.xl,
-  },
-  backText: {
-    fontSize: 14,
-    fontWeight: '600',
-    marginLeft: 6,
+    gap: 8,
+    marginTop: 18,
+    height: 46,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignSelf: 'center',
+    paddingHorizontal: 20,
   },
 });
+
+export default ForgotPasswordScreen;

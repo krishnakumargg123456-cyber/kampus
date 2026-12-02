@@ -4,6 +4,8 @@ import { TabNavigator } from './TabNavigator';
 import { LoginScreen } from '../screens/auth/LoginScreen';
 import { RegisterScreen } from '../screens/auth/RegisterScreen';
 import { ForgotPasswordScreen } from '../screens/auth/ForgotPasswordScreen';
+import { ResetPasswordScreen } from '../screens/auth/ResetPasswordScreen';
+import { OnboardingScreen } from '../screens/auth/OnboardingScreen';
 import { StudyHubScreen } from '../screens/study/StudyHubScreen';
 import { MyNotesScreen } from '../screens/study/MyNotesScreen';
 import { StudyMaterialsScreen } from '../screens/study/StudyMaterialsScreen';
@@ -29,19 +31,23 @@ import { useAuth } from '../context/AuthContext';
 const Stack = createNativeStackNavigator();
 
 export const RootNavigator = () => {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
+  const needsOnboarding = Boolean(isAuthenticated && user && !user.hasCompletedOnboarding);
 
   return (
     <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
       {!isAuthenticated ? (
-        // Unauthenticated Stack
         <Stack.Group>
           <Stack.Screen name="Login" component={LoginScreen} />
           <Stack.Screen name="Register" component={RegisterScreen} />
           <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+          <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
+        </Stack.Group>
+      ) : needsOnboarding ? (
+        <Stack.Group>
+          <Stack.Screen name="Onboarding" component={OnboardingScreen} />
         </Stack.Group>
       ) : (
-        // Authenticated Student App Stack
         <Stack.Group>
           <Stack.Screen name="MainTabs" component={TabNavigator} />
           <Stack.Screen name="StudyHub" component={StudyHubScreen} />

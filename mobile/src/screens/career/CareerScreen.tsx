@@ -12,6 +12,8 @@ import {
   RefreshControl,
   Modal,
   Linking,
+  Platform,
+  StatusBar as RNStatusBar,
 } from 'react-native';
 import {
   Briefcase,
@@ -43,8 +45,9 @@ export const CareerScreen = ({ navigation }: any) => {
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
   const { user, token } = useAuth();
+  const topPadding = Math.max(insets.top, Platform.OS === 'android' ? (RNStatusBar.currentHeight || 28) : 44) + 8;
 
-  const [activeTab, setActiveTab] = useState<'internships' | 'jobs' | 'applications' | 'resumes'>('internships');
+  const [activeTab, setActiveTab] = useState<'internships' | 'jobs' | 'saved' | 'applications' | 'resumes'>('internships');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -179,8 +182,14 @@ export const CareerScreen = ({ navigation }: any) => {
   };
 
   const filteredOpportunities = opportunities.filter((o) => {
-    const isInternship = o.opportunityType === 'Internship';
-    const matchesTab = activeTab === 'internships' ? isInternship : !isInternship;
+    let matchesTab = false;
+    if (activeTab === 'internships') {
+      matchesTab = o.opportunityType === 'Internship';
+    } else if (activeTab === 'jobs') {
+      matchesTab = o.opportunityType !== 'Internship';
+    } else if (activeTab === 'saved') {
+      matchesTab = savedJobIds.includes(o.id);
+    }
     if (!matchesTab) return false;
 
     if (searchQuery.trim()) {
@@ -195,9 +204,9 @@ export const CareerScreen = ({ navigation }: any) => {
   });
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
       {/* Header */}
-      <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.borderLight }]}>
+      <View style={[styles.header, { paddingTop: topPadding, backgroundColor: colors.surface, borderBottomColor: colors.borderLight }]}>
         <View style={{ flex: 1 }}>
           <Text style={[styles.headerTitle, { color: colors.text }]}>Career & Placement</Text>
           <Text style={[styles.headerSubtitle, { color: colors.textMuted }]}>
@@ -211,46 +220,57 @@ export const CareerScreen = ({ navigation }: any) => {
       </View>
 
       {/* Tabs */}
-      <View style={[styles.tabBar, { backgroundColor: colors.surface, borderBottomColor: colors.borderLight }]}>
-        <TouchableOpacity
-          style={[styles.tabItem, activeTab === 'internships' && styles.activeTabItem]}
-          onPress={() => setActiveTab('internships')}
-        >
-          <Text style={[styles.tabText, { color: activeTab === 'internships' ? '#3b82f6' : colors.textMuted }]}>
-            Internships ({opportunities.filter((o) => o.opportunityType === 'Internship').length})
-          </Text>
-        </TouchableOpacity>
+      <View style={{ backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.borderLight }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 4, gap: 6 }}>
+          <TouchableOpacity
+            style={[styles.tabItem, activeTab === 'internships' && styles.activeTabItem]}
+            onPress={() => setActiveTab('internships')}
+          >
+            <Text style={[styles.tabText, { color: activeTab === 'internships' ? '#3b82f6' : colors.textMuted }]}>
+              Internships ({opportunities.filter((o) => o.opportunityType === 'Internship').length})
+            </Text>
+          </TouchableOpacity>
 
-        <TouchableOpacity
-          style={[styles.tabItem, activeTab === 'jobs' && styles.activeTabItem]}
-          onPress={() => setActiveTab('jobs')}
-        >
-          <Text style={[styles.tabText, { color: activeTab === 'jobs' ? '#3b82f6' : colors.textMuted }]}>
-            Full-Time Jobs ({opportunities.filter((o) => o.opportunityType !== 'Internship').length})
-          </Text>
-        </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.tabItem, activeTab === 'jobs' && styles.activeTabItem]}
+            onPress={() => setActiveTab('jobs')}
+          >
+            <Text style={[styles.tabText, { color: activeTab === 'jobs' ? '#3b82f6' : colors.textMuted }]}>
+              Full-Time Jobs ({opportunities.filter((o) => o.opportunityType !== 'Internship').length})
+            </Text>
+          </TouchableOpacity>
 
-        <TouchableOpacity
-          style={[styles.tabItem, activeTab === 'applications' && styles.activeTabItem]}
-          onPress={() => setActiveTab('applications')}
-        >
-          <Text style={[styles.tabText, { color: activeTab === 'applications' ? '#3b82f6' : colors.textMuted }]}>
-            Tracker ({applications.length})
-          </Text>
-        </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.tabItem, activeTab === 'saved' && styles.activeTabItem]}
+            onPress={() => setActiveTab('saved')}
+          >
+            <Text style={[styles.tabText, { color: activeTab === 'saved' ? '#3b82f6' : colors.textMuted }]}>
+              Saved ({savedJobIds.length})
+            </Text>
+          </TouchableOpacity>
 
-        <TouchableOpacity
-          style={[styles.tabItem, activeTab === 'resumes' && styles.activeTabItem]}
-          onPress={() => setActiveTab('resumes')}
-        >
-          <Text style={[styles.tabText, { color: activeTab === 'resumes' ? '#3b82f6' : colors.textMuted }]}>
-            Resumes ({resumes.length})
-          </Text>
-        </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.tabItem, activeTab === 'applications' && styles.activeTabItem]}
+            onPress={() => setActiveTab('applications')}
+          >
+            <Text style={[styles.tabText, { color: activeTab === 'applications' ? '#3b82f6' : colors.textMuted }]}>
+              Tracker ({applications.length})
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.tabItem, activeTab === 'resumes' && styles.activeTabItem]}
+            onPress={() => setActiveTab('resumes')}
+          >
+            <Text style={[styles.tabText, { color: activeTab === 'resumes' ? '#3b82f6' : colors.textMuted }]}>
+              Resumes ({resumes.length})
+            </Text>
+          </TouchableOpacity>
+        </ScrollView>
       </View>
 
       {/* Search Bar for Listings */}
-      {(activeTab === 'internships' || activeTab === 'jobs') && (
+      {(activeTab === 'internships' || activeTab === 'jobs' || activeTab === 'saved') && (
         <View style={[styles.searchContainer, { backgroundColor: colors.surface }]}>
           <Search size={16} color={colors.textMuted} />
           <TextInput
@@ -274,14 +294,18 @@ export const CareerScreen = ({ navigation }: any) => {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#3b82f6" />}
         >
           {/* Opportunities View */}
-          {(activeTab === 'internships' || activeTab === 'jobs') && (
+          {(activeTab === 'internships' || activeTab === 'jobs' || activeTab === 'saved') && (
             <>
               {filteredOpportunities.length === 0 ? (
                 <View style={styles.emptyContainer}>
                   <Building2 size={44} color={colors.textMuted} />
-                  <Text style={[styles.emptyTitle, { color: colors.text }]}>No opportunities found</Text>
+                  <Text style={[styles.emptyTitle, { color: colors.text }]}>
+                    {activeTab === 'saved' ? 'No saved opportunities yet' : 'No opportunities found'}
+                  </Text>
                   <Text style={[styles.emptySub, { color: colors.textMuted }]}>
-                    Try adjusting your search criteria or check back soon for campus placement updates.
+                    {activeTab === 'saved'
+                      ? 'Tap the bookmark icon on any internship or job opening to pin it here.'
+                      : 'Try adjusting your search criteria or check back soon for campus placement updates.'}
                   </Text>
                 </View>
               ) : (

@@ -44,5 +44,11 @@ mobile/src_backup_clerk/
 mobile/*backup*/
 *_backup_*/
 uploads/
+.kampus_*_db.json*
+mobile/android/.gradle/
+mobile/android/app/build/
+mobile/android/app/.cxx/
+mobile/android/local.properties
+
 
 

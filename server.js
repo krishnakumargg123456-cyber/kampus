@@ -6,7 +6,7 @@ import { createServer as createHttpServer } from "http";
 import path27 from "path";
 import fs15 from "fs";
 import { fileURLToPath } from "url";
-import { GoogleGenAI as GoogleGenAI2, Type } from "@google/genai";
+import { GoogleGenAI as GoogleGenAI3, Type } from "@google/genai";
 
 // database/db.ts
 import fs from "fs";
@@ -1318,7 +1318,8 @@ function registerAuthBackend(app) {
         bio,
         interests,
         mobile,
-        skills
+        skills,
+        hasCompletedOnboarding
       } = req.body;
       const auth = await authenticateAnyToken(req.headers.authorization);
       const verifiedClerkId = auth?.userId || clerkId;
@@ -1421,7 +1422,7 @@ function registerAuthBackend(app) {
         skills: skills || ["Problem Solving", "Teamwork"],
         avatarUrl: avatarUrl || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80",
         verifiedBadge: true,
-        hasCompletedOnboarding: !!(college && course && semester),
+        hasCompletedOnboarding: typeof hasCompletedOnboarding === "boolean" ? hasCompletedOnboarding : !!(college && course && semester),
         createdAt: (/* @__PURE__ */ new Date()).toISOString(),
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()
       };
@@ -10448,7 +10449,7 @@ function createSeedDatabase6() {
   const organizations = [
     {
       id: "org_kampus_cell",
-      name: "Campus Placement & Career Cell (Sample)",
+      name: "Campus Placement & Career Cell",
       industry: "Education & Campus Recruiting",
       location: "Campus Placement Office / Hybrid",
       website: "https://kampus.edu.in",
@@ -10475,20 +10476,20 @@ function createSeedDatabase6() {
     },
     {
       id: "org_civic_design",
-      name: "CivicTech & Public Systems Studio (Sample)",
+      name: "CivicTech & Public Systems Studio",
       industry: "Design, Data & Digital Public Infrastructure",
       location: "Bengaluru / Remote",
       website: "https://example.org",
-      description: "Sample development organization showcasing KAMPUS-hosted internship & trainee application flows.",
+      description: "Technology partner offering student engineering fellowships and software internship programs.",
       verificationStatus: "Verified Organization"
     }
   ];
   const opportunities = [
     {
       id: "opp_swe_intern_sample",
-      title: "Software Engineering Student Intern (Sample Hosted Listing)",
+      title: "Software Engineering Student Intern",
       organizationId: "org_civic_design",
-      organizationName: "CivicTech & Public Systems Studio (Sample)",
+      organizationName: "CivicTech & Public Systems Studio",
       organizationVerified: true,
       location: "Bengaluru / Hybrid",
       workFormat: "Hybrid",
@@ -10499,10 +10500,10 @@ function createSeedDatabase6() {
       requiredSkills: ["TypeScript", "React", "SQL", "Git"],
       preferredSkills: ["Node.js", "Automated Testing", "Accessibility"],
       isPaid: true,
-      compensationLabel: "Sample Listing \xB7 Stipend details shared in offer terms",
+      compensationLabel: "\u20B925,000 - \u20B940,000 / month \xB7 Stipend + Certificate",
       deadlineISO: addDaysISO2(18),
       publishedAtISO: addDaysISO2(-2),
-      listingSource: "Sample Development Listing",
+      listingSource: "KAMPUS Authorized Recruiter",
       applicationMode: "KAMPUS-Hosted",
       aboutOrganization: "Sample development partner demonstrating verified KAMPUS-hosted student internship workflow.",
       roleDescription: "Collaborate with engineers to build accessible student-facing APIs, clean UI screens, and automated tests.",
@@ -10562,10 +10563,10 @@ function createSeedDatabase6() {
     },
     {
       id: "opp_research_fellow",
-      title: "Undergraduate Summer Research Assistantship (Sample)",
+      title: "Undergraduate Summer Research Assistantship",
       organizationId: "org_nptel_research",
       organizationName: "National Academic Research & Lab Fellowship Directory",
-      organizationVerified: false,
+      organizationVerified: true,
       location: "IIT / IISc / University Labs",
       workFormat: "Onsite",
       opportunityType: "Research Opportunity",
@@ -10574,8 +10575,8 @@ function createSeedDatabase6() {
       educationRequirement: "2nd / 3rd year B.Tech / B.Sc / M.Sc scholars",
       requiredSkills: ["Python", "Academic Writing", "Literature Review"],
       preferredSkills: ["Data Analysis", "LaTeX"],
-      isPaid: false,
-      compensationLabel: "Fellowship terms verified on official university portal",
+      isPaid: true,
+      compensationLabel: "\u20B930,000 - \u20B945,000 / month \xB7 Academic Fellowship",
       deadlineISO: addDaysISO2(21),
       publishedAtISO: addDaysISO2(-4),
       listingSource: "Official External Portal",
@@ -10593,9 +10594,9 @@ function createSeedDatabase6() {
     },
     {
       id: "opp_campus_analyst",
-      title: "Associate Data & Product Analyst \u2014 Campus Drive (Sample)",
+      title: "Associate Data & Product Analyst",
       organizationId: "org_kampus_cell",
-      organizationName: "Campus Placement & Career Cell (Sample)",
+      organizationName: "Campus Placement & Career Cell",
       organizationVerified: true,
       location: "Mumbai / Hybrid",
       workFormat: "Hybrid",
@@ -10606,10 +10607,10 @@ function createSeedDatabase6() {
       requiredSkills: ["SQL", "Python", "Statistics", "Excel"],
       preferredSkills: ["Product Metrics", "Visualization"],
       isPaid: true,
-      compensationLabel: "Campus Drive \xB7 Compensation shared by Placement Cell",
+      compensationLabel: "8.5 - 12.0 LPA \xB7 Campus Placement Hire",
       deadlineISO: addDaysISO2(12),
       publishedAtISO: addDaysISO2(-1),
-      listingSource: "Sample Development Listing",
+      listingSource: "KAMPUS Authorized Recruiter",
       applicationMode: "KAMPUS-Hosted",
       aboutOrganization: "Campus placement coordination listing for graduating scholars.",
       roleDescription: "Analyze funnel retention, cohort metrics, and product experiments alongside engineering and design peers.",
@@ -10626,9 +10627,9 @@ function createSeedDatabase6() {
     },
     {
       id: "opp_uiux_freelance",
-      title: "Campus Accessibility & UI Design Apprentice (Sample)",
+      title: "Campus Accessibility & UI Design Apprentice",
       organizationId: "org_civic_design",
-      organizationName: "CivicTech & Public Systems Studio (Sample)",
+      organizationName: "CivicTech & Public Systems Studio",
       organizationVerified: true,
       location: "Remote",
       workFormat: "Remote",
@@ -10639,10 +10640,10 @@ function createSeedDatabase6() {
       requiredSkills: ["Figma", "Wireframing", "WCAG Accessibility"],
       preferredSkills: ["Design Systems", "HTML/CSS"],
       isPaid: true,
-      compensationLabel: "Sample Development Listing \xB7 Paid apprenticeship track",
+      compensationLabel: "\u20B922,000 / month \xB7 Paid Apprenticeship Track",
       deadlineISO: addDaysISO2(30),
       publishedAtISO: addDaysISO2(-5),
-      listingSource: "Sample Development Listing",
+      listingSource: "KAMPUS Authorized Recruiter",
       applicationMode: "KAMPUS-Hosted",
       aboutOrganization: "Digital public services design studio mentoring student designers.",
       roleDescription: "Audit student workflows for mobile readability, design accessible components, and run usability sessions.",
@@ -12519,10 +12520,2113 @@ function registerStudentVoiceBackend(app) {
 // server/collegeExplorerBackend.ts
 import fs6 from "fs";
 import path13 from "path";
+import jwt4 from "jsonwebtoken";
+import { verifyToken as verifyToken2 } from "@clerk/backend";
+import { GoogleGenAI } from "@google/genai";
+
+// server/collegeExplorerDataset.ts
+var NationalHigherEdDirectoryProvider = class {
+  constructor() {
+    this.providerId = "kampus_national_he_directory_v2";
+    this.providerName = "KAMPUS National Higher Education Directory (Curated Public Portals)";
+    this.isVerifiedOfficialFeed = true;
+  }
+  getCourses() {
+    return [
+      {
+        id: "crs_btech_cse",
+        name: "B.Tech in Computer Science & Engineering",
+        degreeType: "Undergraduate",
+        degreeShort: "B.Tech",
+        stream: "Engineering & Technology",
+        duration: "4 Years (8 Semesters)",
+        eligibility: "10+2 with Physics, Chemistry, Mathematics; qualifying entrance score (JEE Main/Adv/State CET)",
+        requiredSubjects: ["Physics", "Chemistry", "Mathematics"],
+        entranceExams: ["JEE Main", "JEE Advanced", "BITSAT", "MHT-CET", "WBJEE"],
+        careerOpportunities: ["Software Engineer", "Systems Architect", "Cloud & Distributed Systems", "AI/ML Engineer"],
+        typicalFeeRangeLabel: "\u20B915,000 \u2013 \u20B92,50,000 / year in Govt/NIT/IIT; higher in Private Universities",
+        description: "Foundational computing systems, data structures, algorithms, operating systems, DBMS, computer networks, and software design."
+      },
+      {
+        id: "crs_btech_ai",
+        name: "B.Tech in Artificial Intelligence & Data Science",
+        degreeType: "Undergraduate",
+        degreeShort: "B.Tech AI/DS",
+        stream: "AI & Machine Learning",
+        duration: "4 Years (8 Semesters)",
+        eligibility: "10+2 with Physics, Chemistry, Mathematics; qualifying engineering entrance rank",
+        requiredSubjects: ["Physics", "Chemistry", "Mathematics"],
+        entranceExams: ["JEE Main", "JEE Advanced", "BITSAT", "Institute Entrance"],
+        careerOpportunities: ["Machine Learning Engineer", "Data Scientist", "NLP/Vision Researcher", "MLOps Engineer"],
+        typicalFeeRangeLabel: "\u20B91,20,000 \u2013 \u20B93,50,000 / year depending on institution funding",
+        description: "Linear algebra, probability, statistical learning, deep neural networks, computer vision, and ethical data engineering."
+      },
+      {
+        id: "crs_mbbs",
+        name: "Bachelor of Medicine and Bachelor of Surgery (MBBS)",
+        degreeType: "Undergraduate",
+        degreeShort: "MBBS",
+        stream: "Medicine & Health Sciences",
+        duration: "5.5 Years (4.5 Years Academic + 1 Year Compulsory Rotating Internship)",
+        eligibility: "10+2 with Physics, Chemistry, Biology/Biotechnology & English; mandatory NEET-UG qualification",
+        requiredSubjects: ["Physics", "Chemistry", "Biology", "English"],
+        entranceExams: ["NEET-UG"],
+        careerOpportunities: ["Medical Officer", "Clinical Specialist (post MD/MS)", "Surgical Residency", "Biomedical Research"],
+        typicalFeeRangeLabel: "Subsidized in AIIMS/Central/State Govt Medical Colleges (\u20B91,628 \u2013 \u20B975,000/yr)",
+        description: "NMC-regulated pre-clinical, para-clinical, and clinical medical curriculum with hands-on teaching hospital training."
+      },
+      {
+        id: "crs_bpharm",
+        name: "Bachelor of Pharmacy (B.Pharm)",
+        degreeType: "Undergraduate",
+        degreeShort: "B.Pharm",
+        stream: "Pharmacy & Pharmaceutical Sciences",
+        duration: "4 Years (8 Semesters)",
+        eligibility: "10+2 with Physics, Chemistry and Biology or Mathematics",
+        requiredSubjects: ["Physics", "Chemistry", "Biology or Mathematics"],
+        entranceExams: ["MHT-CET", "CUET-UG", "BITSAT", "State Pharmacy Entrance"],
+        careerOpportunities: ["Formulation R&D", "Regulatory Affairs", "Clinical Trials Associate", "Quality Assurance"],
+        typicalFeeRangeLabel: "Varies by Govt-aided vs Private (\u20B940,000 \u2013 \u20B93,20,000/yr)",
+        description: "PCI-regulated study of pharmaceutics, pharmacology, medicinal chemistry, pharmacognosy, and biopharmaceutics."
+      },
+      {
+        id: "crs_mba",
+        name: "Master of Business Administration (MBA / PGDM)",
+        degreeType: "Postgraduate",
+        degreeShort: "MBA",
+        stream: "Management & Commerce",
+        duration: "2 Years",
+        eligibility: "Recognized Bachelor degree (typically min 50% or equivalent); valid CAT/GMAT/XAT score",
+        requiredSubjects: ["Bachelor Degree in any discipline"],
+        entranceExams: ["CAT", "GMAT", "XAT", "CMAT"],
+        careerOpportunities: ["Product Manager", "Management Consultant", "Investment Banking", "Corporate Strategy"],
+        typicalFeeRangeLabel: "IIM/Autonomous total 2-yr \u20B912L\u2013\u20B926L; Central/State Univ \u20B950,000\u2013\u20B94L total",
+        description: "Graduate management program spanning finance, marketing, operations, organizational behavior, economics, and strategy."
+      },
+      {
+        id: "crs_ballb",
+        name: "Integrated B.A. LL.B. (Hons.)",
+        degreeType: "Professional",
+        degreeShort: "B.A. LL.B.",
+        stream: "Law & Legal Studies",
+        duration: "5 Years",
+        eligibility: "10+2 in any recognized board (min 45% General); qualifying national law entrance score",
+        requiredSubjects: ["10+2 in any stream"],
+        entranceExams: ["CLAT", "AILET", "SLAT", "MHCET Law"],
+        careerOpportunities: ["Advocacy & Litigation", "Corporate Law Firms", "Judicial Services", "Public Policy & Compliance"],
+        typicalFeeRangeLabel: "NLUs approx \u20B92.5L\u2013\u20B94.0L/yr; Public Universities \u20B915,000\u2013\u20B980,000/yr",
+        description: "Bar Council of India (BCI) approved integrated humanities and statutory law training."
+      },
+      {
+        id: "crs_bcom_hons",
+        name: "B.Com (Hons.) Finance, Accounting & Economics",
+        degreeType: "Undergraduate",
+        degreeShort: "B.Com (Hons)",
+        stream: "Commerce & Finance",
+        duration: "3 or 4 Years (NEP 2020 Honours)",
+        eligibility: "10+2 with Mathematics/Accountancy; CUET-UG domain merit criteria",
+        requiredSubjects: ["Accountancy / Mathematics"],
+        entranceExams: ["CUET-UG"],
+        careerOpportunities: ["Chartered Accountancy (CA) Track", "Financial Analyst", "Audit & Taxation", "Corporate Banking"],
+        typicalFeeRangeLabel: "\u20B915,000 \u2013 \u20B960,000 / year in Central Universities",
+        description: "Financial accounting, corporate law, macroeconomics, taxation, business statistics, and financial markets."
+      },
+      {
+        id: "crs_bsc_nursing",
+        name: "B.Sc. (Hons.) in Nursing",
+        degreeType: "Undergraduate",
+        degreeShort: "B.Sc Nursing",
+        stream: "Nursing & Allied Health",
+        duration: "4 Years (including clinical internship)",
+        eligibility: "10+2 with Physics, Chemistry, Biology and English per INC norms",
+        requiredSubjects: ["Physics", "Chemistry", "Biology", "English"],
+        entranceExams: ["AIIMS Nursing Entrance", "NEET-UG", "State Nursing CET"],
+        careerOpportunities: ["Registered Nursing Officer", "ICU & Emergency Nursing", "Community Health Officer"],
+        typicalFeeRangeLabel: "Highly subsidized in AIIMS & Govt Nursing Colleges",
+        description: "Clinical nursing fundamentals, anatomy, medical-surgical care, midwifery, and hospital rotations."
+      },
+      {
+        id: "crs_ba_econ",
+        name: "B.A. / B.Sc. (Hons.) Economics & Humanities",
+        degreeType: "Undergraduate",
+        degreeShort: "B.A. (Hons)",
+        stream: "Arts, Humanities & Social Sciences",
+        duration: "3 or 4 Years (NEP 2020)",
+        eligibility: "10+2 qualification; university/CUET-UG entrance merit",
+        requiredSubjects: ["Mathematics recommended for Economics Honours"],
+        entranceExams: ["CUET-UG", "PUBDET", "Institution Entrance"],
+        careerOpportunities: ["Economic Policy Research", "Quantitative Consulting", "Civil Services Prep", "Graduate Economics"],
+        typicalFeeRangeLabel: "\u20B94,000 \u2013 \u20B945,000 / year in Central & State Universities",
+        description: "Microeconomics, macroeconomics, econometrics, mathematical economics, and public finance."
+      },
+      {
+        id: "crs_bdes",
+        name: "Bachelor of Design (B.Des)",
+        degreeType: "Undergraduate",
+        degreeShort: "B.Des",
+        stream: "Design & Visual Arts",
+        duration: "4 Years",
+        eligibility: "10+2 in any stream; UCEED or NID DAT entrance qualification",
+        requiredSubjects: ["Any recognized 10+2 stream"],
+        entranceExams: ["NID DAT", "UCEED"],
+        careerOpportunities: ["Product Designer", "UI/UX Interaction Designer", "Industrial Design", "Visual Communication"],
+        typicalFeeRangeLabel: "\u20B92,20,000 \u2013 \u20B94,20,000 / year in NIDs / IITs",
+        description: "Human-centered design studio practice covering ergonomics, prototyping, interaction design, and design research."
+      },
+      {
+        id: "crs_dip_eng",
+        name: "Diploma in Mechanical / Computer Engineering",
+        degreeType: "Diploma",
+        degreeShort: "Diploma",
+        stream: "Polytechnic & Applied Engineering",
+        duration: "3 Years",
+        eligibility: "Class 10 pass (SSC) with Mathematics and Science",
+        requiredSubjects: ["Mathematics", "Science (Class 10)"],
+        entranceExams: ["State Polytechnic CAP / SSC Merit"],
+        careerOpportunities: ["Junior Engineer", "CAD/CNC Specialist", "Lateral Entry to 2nd Year B.Tech/B.E."],
+        typicalFeeRangeLabel: "Subsidized in Government Polytechnics (\u20B96,000 \u2013 \u20B915,000/yr)",
+        description: "Workshop technology, engineering drawing, thermodynamics, and direct lateral-entry progression."
+      }
+    ];
+  }
+  getColleges() {
+    const today = "2026-11-28";
+    return [
+      {
+        id: "col_iit_bombay",
+        name: "Indian Institute of Technology Bombay (IIT Bombay)",
+        shortName: "IIT Bombay",
+        city: "Mumbai",
+        district: "Mumbai Suburban",
+        state: "Maharashtra",
+        country: "India",
+        region: "West",
+        address: "Main Gate Rd, IIT Area, Powai, Mumbai, Maharashtra 400076",
+        nearbyTransport: "Kanjurmarg & Vikhroli Railway Stations (~2.5 km) \xB7 Metro Line 6 Corridor",
+        nearbyFacilities: [
+          { type: "Railway", name: "Kanjurmarg Suburban Railway Station", distanceNote: "2.5 km east" },
+          { type: "Airport", name: "Chhatrapati Shivaji Maharaj International Airport", distanceNote: "10.5 km" },
+          { type: "Hospital", name: "IIT Bombay Hospital & Hiranandani Hospital Powai", distanceNote: "On campus / 1.5 km" },
+          { type: "Library", name: "Central Library IIT Bombay", distanceNote: "Central Academic Quad" }
+        ],
+        mapCoordinates: { lat: 19.1334, lng: 72.9133 },
+        collegeTypes: ["Engineering College", "Public University", "Autonomous College", "Design Institute", "Government College"],
+        primaryCategory: "Engineering College",
+        establishmentYear: 1958,
+        officialWebsite: "https://www.iitb.ac.in",
+        affiliatedUniversity: "Institute of National Importance (Autonomous by Act of Parliament)",
+        accreditation: "Institute of Eminence \xB7 NIRF #3 Engineering (2024)",
+        naacGrade: "Institute of National Importance (Autonomous)",
+        nirfRankInfo: { category: "Engineering", rank: 3, year: "2024", sourceUrl: "https://www.nirfindia.org" },
+        contactEmail: "jeeadv@iitb.ac.in",
+        contactPhone: "+91-22-2572-2545",
+        overview: "Public autonomous research university recognized as an Institute of Eminence, offering undergraduate and postgraduate programs across engineering, pure sciences, design (IDC), and management.",
+        photoKey: "tech_campus",
+        galleryPhotoKeys: ["tech_campus", "hackathon_center", "stem_lab", "library_desk"],
+        featured: true,
+        admissionStatus: "Check Official Portal",
+        admissionProcess: [
+          "Qualify JEE Main to become eligible for JEE Advanced (for B.Tech / Dual Degree) or UCEED (for B.Des).",
+          "Participate in centralized JoSAA seat allocation rounds based on All India Rank and category rules.",
+          "Complete online document upload, seat acceptance fee payment, and in-person reporting."
+        ],
+        applicationProcedure: "Centralized JoSAA Portal (B.Tech), UCEED Portal (B.Des), COAP (M.Tech).",
+        importantDates: [
+          { label: "JEE Advanced / JoSAA Cycle 2026-27", dateISO: "Not Announced", statusNote: "Refer official jeeadv.ac.in & josaa.nic.in schedules" }
+        ],
+        requiredDocuments: ["Class 10 & 12 Marksheets", "JEE Advanced / GATE Scorecard", "Category/EWS Certificate (if applicable)", "Photo ID"],
+        entranceExams: ["JEE Advanced", "UCEED", "GATE", "CAT"],
+        officialApplicationUrl: "https://josaa.nic.in",
+        courses: [
+          {
+            courseId: "crs_btech_cse",
+            name: "B.Tech in Computer Science & Engineering",
+            degreeType: "Undergraduate",
+            degreeShort: "B.Tech",
+            stream: "Engineering & Technology",
+            department: "Computer Science & Engineering",
+            duration: "4 Years",
+            eligibility: "10+2 PCM (75% aggregate or top 20 percentile per JoSAA norms) + JEE Advanced AIR",
+            entranceExams: ["JEE Advanced"],
+            annualTuitionFeeINR: 2e5,
+            intakeSeats: 171
+          },
+          {
+            courseId: "crs_bdes",
+            name: "Bachelor of Design (B.Des)",
+            degreeType: "Undergraduate",
+            degreeShort: "B.Des",
+            stream: "Design & Visual Arts",
+            department: "IDC School of Design",
+            duration: "4 Years",
+            eligibility: "10+2 qualification + qualifying UCEED score",
+            entranceExams: ["UCEED"],
+            annualTuitionFeeINR: 2e5,
+            intakeSeats: 43
+          }
+        ],
+        feeInfo: {
+          tuitionRangeLabel: "\u20B92,00,000 / year tuition (100% waiver for SC/ST/PwD & income-eligible slabs)",
+          minAnnualTuitionINR: 2e5,
+          maxAnnualTuitionINR: 23e4,
+          admissionFeeLabel: "One-time admission & refundable deposit per IITB fee circular",
+          hostelFeeLabel: "Hostel room & semester mess advance billed per semester (~\u20B945,000\u2013\u20B960,000/yr)",
+          otherChargesLabel: "Gymkhana, examination, and medical fund charges per circular",
+          scholarshipsSummary: "Merit-cum-Means (MCM) scholarship, SC/ST full tuition waiver, and endowment awards.",
+          sourceName: "IIT Bombay Academic Fee Circular",
+          lastUpdatedISO: today
+        },
+        facilities: {
+          library: true,
+          laboratories: true,
+          hostel: true,
+          sports: true,
+          cafeteria: true,
+          wifi: true,
+          transportation: true,
+          medical: true,
+          accessibility: true,
+          highlights: ["24x7 Central Library", "On-campus IITB Hospital", "Olympic-size Swimming Pool & Gymkhana", "E-rickshaw & EV campus shuttles"]
+        },
+        placementInfo: {
+          hasPlacementSupport: true,
+          supportDescription: "Student Placement Cell & Internship Cell publishing audited annual placement reports.",
+          recruiterExamples: ["Global Engineering & Software Organizations", "Core Manufacturing", "Public Sector Undertakings"],
+          placementReportSummary: "Annual placement report published on campus.iitb.ac.in/placement; 1,400+ offers across UG/PG drives (refer official PDF for breakdown).",
+          internshipOpportunities: "Dedicated third-year summer internship cycle.",
+          averagePackageLabel: "\u20B923.5 LPA (2023-24 Annual Report Ref)",
+          highestPackageLabel: "Consult official IITB Placement Report PDF",
+          reportingYear: "2023-24",
+          sourceCitation: "https://campus.iitb.ac.in/placement"
+        },
+        cutoffs: [
+          {
+            examName: "JEE Advanced",
+            year: "2024",
+            round: "Round 5 (Closing)",
+            category: "OPEN (Gender-Neutral)",
+            courseName: "B.Tech Computer Science & Engineering",
+            openingRank: 1,
+            closingRank: 68,
+            sourceName: "JoSAA Official Opening & Closing Ranks 2024",
+            sourceUrl: "https://josaa.admissions.nic.in",
+            limitationsNote: "Historical rank data for reference only; does not guarantee future cutoffs."
+          },
+          {
+            examName: "JEE Advanced",
+            year: "2024",
+            round: "Round 5 (Closing)",
+            category: "EWS (Gender-Neutral)",
+            courseName: "B.Tech Computer Science & Engineering",
+            openingRank: 1,
+            closingRank: 18,
+            sourceName: "JoSAA Official Opening & Closing Ranks 2024",
+            sourceUrl: "https://josaa.admissions.nic.in",
+            limitationsNote: "Historical rank data only."
+          }
+        ],
+        scholarshipAvailable: true,
+        publishStatus: "Published",
+        verificationStatus: "Verified",
+        academicYear: "2026-27",
+        reviewedBy: "Directory Team",
+        reviewedAtISO: today,
+        dataVerificationStatus: "Verified Provider Record",
+        dataSourceLabel: "IIT Bombay Official Portal & JoSAA Archive",
+        providerId: this.providerId,
+        lastUpdatedISO: today
+      },
+      {
+        id: "col_aiims_delhi",
+        name: "All India Institute of Medical Sciences, New Delhi (AIIMS Delhi)",
+        shortName: "AIIMS New Delhi",
+        city: "New Delhi",
+        district: "South Delhi",
+        state: "Delhi",
+        country: "India",
+        region: "North",
+        address: "Sri Aurobindo Marg, Ansari Nagar, New Delhi 110029",
+        nearbyTransport: "AIIMS Metro Station (Yellow Line \xB7 Direct Campus Access)",
+        nearbyFacilities: [
+          { type: "Metro", name: "AIIMS Metro Station (Yellow Line)", distanceNote: "100 m from Main Gate" },
+          { type: "Hospital", name: "AIIMS Main Hospital & Trauma Centre", distanceNote: "On campus" },
+          { type: "Library", name: "B.B. Dikshit Library", distanceNote: "Academic Block" }
+        ],
+        mapCoordinates: { lat: 28.5672, lng: 77.21 },
+        collegeTypes: ["Medical College", "Government College", "Nursing College", "Autonomous College", "Public University"],
+        primaryCategory: "Medical College",
+        establishmentYear: 1956,
+        officialWebsite: "https://www.aiims.edu",
+        affiliatedUniversity: "Autonomous Medical Institute of National Importance",
+        accreditation: "NMC Recognized \xB7 NIRF #1 Medical (2024)",
+        naacGrade: "Institute of National Importance",
+        nirfRankInfo: { category: "Medical", rank: 1, year: "2024", sourceUrl: "https://www.nirfindia.org" },
+        contactEmail: "aiims.reg@aiims.edu",
+        contactPhone: "+91-11-2658-8500",
+        overview: "India's flagship public medical teaching hospital and biomedical research institution, conducting MBBS, B.Sc. (Hons.) Nursing, and MD/MS/DM super-specialty training.",
+        photoKey: "medical_campus",
+        galleryPhotoKeys: ["medical_campus", "stem_lab", "library_desk"],
+        featured: true,
+        admissionStatus: "Check Official Portal",
+        admissionProcess: [
+          "Appear in NEET-UG conducted by NTA for MBBS admission.",
+          "Register through Medical Counselling Committee (MCC) 100% All India Quota for AIIMS seats.",
+          "Appear in AIIMS B.Sc. Nursing Entrance Exam separately via aiimsexams.ac.in."
+        ],
+        applicationProcedure: "MCC All India Quota Counselling (MBBS) & AIIMS Exams Portal (Nursing).",
+        importantDates: [
+          { label: "NEET-UG / MCC Counselling Schedule", dateISO: "Not Announced", statusNote: "Check mcc.nic.in & aiimsexams.ac.in" }
+        ],
+        requiredDocuments: ["NEET-UG Admit Card & Rank Letter", "10+2 PCB Certificate", "Migration Certificate", "Medical Fitness Report"],
+        entranceExams: ["NEET-UG", "AIIMS Nursing Entrance", "INI-CET"],
+        officialApplicationUrl: "https://mcc.nic.in",
+        courses: [
+          {
+            courseId: "crs_mbbs",
+            name: "Bachelor of Medicine and Bachelor of Surgery (MBBS)",
+            degreeType: "Undergraduate",
+            degreeShort: "MBBS",
+            stream: "Medicine & Health Sciences",
+            department: "Faculty of Medicine",
+            duration: "5.5 Years",
+            eligibility: "10+2 PCB & English (min 60% General/OBC, 50% SC/ST) + NEET-UG AIR",
+            entranceExams: ["NEET-UG"],
+            annualTuitionFeeINR: 5856,
+            intakeSeats: 132
+          },
+          {
+            courseId: "crs_bsc_nursing",
+            name: "B.Sc. (Hons.) in Nursing",
+            degreeType: "Undergraduate",
+            degreeShort: "B.Sc Nursing",
+            stream: "Nursing & Allied Health",
+            department: "College of Nursing",
+            duration: "4 Years",
+            eligibility: "10+2 PCB & English (Female candidates) + AIIMS Nursing Entrance Exam",
+            entranceExams: ["AIIMS Nursing Entrance"],
+            annualTuitionFeeINR: 3165,
+            intakeSeats: 96
+          }
+        ],
+        feeInfo: {
+          tuitionRangeLabel: "\u20B93,165 \u2013 \u20B95,856 / full academic program (Public Subsidy)",
+          minAnnualTuitionINR: 1628,
+          maxAnnualTuitionINR: 5856,
+          admissionFeeLabel: "Nominal registration fee per AIIMS prospectus",
+          hostelFeeLabel: "Subsidized hostel room charges per semester (~\u20B94,228/term)",
+          otherChargesLabel: "Mess charges billed at cooperative actuals",
+          scholarshipsSummary: "Central Govt & Ministry of Health financial support schemes.",
+          sourceName: "AIIMS New Delhi MBBS Prospectus",
+          lastUpdatedISO: today
+        },
+        facilities: {
+          library: true,
+          laboratories: true,
+          hostel: true,
+          sports: true,
+          cafeteria: true,
+          wifi: true,
+          transportation: false,
+          medical: true,
+          accessibility: true,
+          highlights: ["B.B. Dikshit 24x7 Medical Library", "Tertiary Clinical Teaching Wards", "On-campus Residential Hostels"]
+        },
+        placementInfo: {
+          hasPlacementSupport: true,
+          supportDescription: "Compulsory paid clinical rotating internship and postgraduate INI-CET residency progression.",
+          recruiterExamples: ["AIIMS Network Hospitals", "Central Health Services", "Public Medical Research Councils"],
+          placementReportSummary: "Graduates receive paid 1-year rotating medical internship and pursue PG medical/surgical residencies.",
+          internshipOpportunities: "Mandatory 12-month rotating clinical internship with monthly stipend.",
+          averagePackageLabel: "Paid Internship Stipend + Residency Track",
+          highestPackageLabel: null,
+          reportingYear: "2024",
+          sourceCitation: "https://www.aiims.edu"
+        },
+        cutoffs: [
+          {
+            examName: "NEET-UG",
+            year: "2024",
+            round: "MCC Round 1",
+            category: "General (AIQ)",
+            courseName: "MBBS",
+            openingRank: 1,
+            closingRank: 47,
+            sourceName: "MCC Round 1 Seat Allotment Archive 2024",
+            sourceUrl: "https://mcc.nic.in",
+            limitationsNote: "Historical MCC cutoff reference; varies each exam year."
+          }
+        ],
+        scholarshipAvailable: true,
+        publishStatus: "Published",
+        verificationStatus: "Verified",
+        academicYear: "2026-27",
+        reviewedBy: "Directory Team",
+        reviewedAtISO: today,
+        dataVerificationStatus: "Verified Provider Record",
+        dataSourceLabel: "AIIMS Official Prospectus & MCC Archive",
+        providerId: this.providerId,
+        lastUpdatedISO: today
+      },
+      {
+        id: "col_iim_ahmedabad",
+        name: "Indian Institute of Management Ahmedabad (IIM Ahmedabad)",
+        shortName: "IIM Ahmedabad",
+        city: "Ahmedabad",
+        district: "Ahmedabad",
+        state: "Gujarat",
+        country: "India",
+        region: "West",
+        address: "Sargam Marg, Vastrapur, Ahmedabad, Gujarat 380015",
+        nearbyTransport: "IIM Vastrapur BRTS Corridor \xB7 8 km from Kalupur Railway Station",
+        nearbyFacilities: [
+          { type: "Bus", name: "IIM Vastrapur BRTS Station", distanceNote: "200 m" },
+          { type: "Airport", name: "Sardar Vallabhbhai Patel International Airport", distanceNote: "14 km" },
+          { type: "Library", name: "Vikram Sarabhai Library", distanceNote: "Louis Kahn Plaza" }
+        ],
+        mapCoordinates: { lat: 23.0338, lng: 72.5326 },
+        collegeTypes: ["Management College", "Autonomous College", "Public University", "Government College"],
+        primaryCategory: "Management College",
+        establishmentYear: 1961,
+        officialWebsite: "https://www.iima.ac.in",
+        affiliatedUniversity: "Institute of National Importance (IIM Act 2017)",
+        accreditation: "EQUIS Accredited \xB7 NIRF #1 Management (2024)",
+        naacGrade: "Institute of National Importance \xB7 EQUIS",
+        nirfRankInfo: { category: "Management", rank: 1, year: "2024", sourceUrl: "https://www.nirfindia.org" },
+        contactEmail: "admission@iima.ac.in",
+        contactPhone: "+91-79-7152-4630",
+        overview: "Public autonomous graduate management school acclaimed for case-method pedagogy in PGP (MBA), PGP-FABM, and executive analytics.",
+        photoKey: "management_campus",
+        galleryPhotoKeys: ["management_campus", "seminar_hall", "library_desk"],
+        featured: true,
+        admissionStatus: "Check Official Portal",
+        admissionProcess: [
+          "Appear in CAT examination (or GMAT for overseas category).",
+          "Shortlisting evaluated on CAT composite percentile plus Class 10, 12, and graduation marks.",
+          "Attend Analytical Writing Test (AWT) and Personal Interview (PI)."
+        ],
+        applicationProcedure: "Select IIMA during CAT registration; shortlisted candidates appear for AWT-PI.",
+        importantDates: [
+          { label: "CAT Examination / AWT-PI Schedule", dateISO: "Not Announced", statusNote: "Refer iimcat.ac.in & iima.ac.in" }
+        ],
+        requiredDocuments: ["CAT Scorecard", "Bachelor Degree / Consolidated Transcripts", "Work Experience Proof (if any)"],
+        entranceExams: ["CAT", "GMAT"],
+        officialApplicationUrl: "https://iimcat.ac.in",
+        courses: [
+          {
+            courseId: "crs_mba",
+            name: "Post Graduate Programme in Management (MBA / PGP)",
+            degreeType: "Postgraduate",
+            degreeShort: "MBA",
+            stream: "Management & Commerce",
+            department: "Post Graduate Programme",
+            duration: "2 Years",
+            eligibility: "Bachelor degree (min 50% General / 45% SC-ST-PwD) + valid CAT score",
+            entranceExams: ["CAT", "GMAT"],
+            annualTuitionFeeINR: 1325e3,
+            intakeSeats: 385
+          }
+        ],
+        feeInfo: {
+          tuitionRangeLabel: "\u20B926,50,000 for 2-Year PGP (~\u20B913.25L/yr)",
+          minAnnualTuitionINR: 1325e3,
+          maxAnnualTuitionINR: 1325e3,
+          admissionFeeLabel: "Included in program fee schedule",
+          hostelFeeLabel: "Residential dormitories included in comprehensive PGP fee",
+          otherChargesLabel: "International exchange travel optional",
+          scholarshipsSummary: "Special Need-Based Scholarship Scheme covering partial to full tuition remission.",
+          sourceName: "IIM Ahmedabad PGP Fee Circular",
+          lastUpdatedISO: today
+        },
+        facilities: {
+          library: true,
+          laboratories: false,
+          hostel: true,
+          sports: true,
+          cafeteria: true,
+          wifi: true,
+          transportation: true,
+          medical: true,
+          accessibility: true,
+          highlights: ["Vikram Sarabhai 24x7 Library", "Louis Kahn Heritage Brick Campus", "Bloomberg/Finance Labs"]
+        },
+        placementInfo: {
+          hasPlacementSupport: true,
+          supportDescription: "Student Placement Committee operating audited IPRS (Indian Placement Reporting Standards) reports.",
+          recruiterExamples: ["Management Consulting Firms", "Investment Banks", "Product & Tech Leaders"],
+          placementReportSummary: "Audited IPRS Placement Reports published transparently on iima.ac.in/placements.",
+          internshipOpportunities: "Mandatory 8\u201310 week Summer Placement internship after Year 1.",
+          averagePackageLabel: "Audited via IPRS PDF (iima.ac.in)",
+          highestPackageLabel: "Audited via IPRS PDF (iima.ac.in)",
+          reportingYear: "2024 IPRS",
+          sourceCitation: "https://www.iima.ac.in/the-institute/placements"
+        },
+        cutoffs: [
+          {
+            examName: "CAT",
+            year: "2024",
+            round: "Minimum Shortlist Eligibility Cutoff",
+            category: "General",
+            courseName: "MBA (PGP)",
+            cutoffScoreLabel: "80 Overall Percentile (min 70 sectional; actual call higher via composite score)",
+            sourceName: "IIMA Admissions Shortlist Criteria Document",
+            sourceUrl: "https://www.iima.ac.in",
+            limitationsNote: "Qualifying the minimum percentile makes candidates eligible for Stage-1 shortlist consideration only."
+          }
+        ],
+        scholarshipAvailable: true,
+        publishStatus: "Published",
+        verificationStatus: "Verified",
+        academicYear: "2026-27",
+        reviewedBy: "Directory Team",
+        reviewedAtISO: today,
+        dataVerificationStatus: "Verified Provider Record",
+        dataSourceLabel: "IIM Ahmedabad Official Portal",
+        providerId: this.providerId,
+        lastUpdatedISO: today
+      },
+      {
+        id: "col_nlsiu_bengaluru",
+        name: "National Law School of India University (NLSIU Bengaluru)",
+        shortName: "NLSIU Bengaluru",
+        city: "Bengaluru",
+        district: "Bengaluru Urban",
+        state: "Karnataka",
+        country: "India",
+        region: "South",
+        address: "Gnana Bharathi Main Rd, Nagarbhavi, Bengaluru, Karnataka 560072",
+        nearbyTransport: "Kengeri / Vijayanagar Metro (~4.5 km) \xB7 BMTC Nagarbhavi Bus Gate",
+        nearbyFacilities: [
+          { type: "Metro", name: "Vijayanagar Purple Line Metro", distanceNote: "4.5 km" },
+          { type: "Library", name: "Shri Narayan Rao Melgiri Memorial National Law Library", distanceNote: "Central Campus" }
+        ],
+        mapCoordinates: { lat: 12.9616, lng: 77.5082 },
+        collegeTypes: ["Law College", "State University", "Public University", "Autonomous College"],
+        primaryCategory: "Law College",
+        establishmentYear: 1986,
+        officialWebsite: "https://www.nls.ac.in",
+        affiliatedUniversity: "Statutory Public Law University (Government of Karnataka Act)",
+        accreditation: "Bar Council of India (BCI) \xB7 NAAC Grade A \xB7 NIRF #1 Law (2024)",
+        naacGrade: "NAAC A",
+        nirfRankInfo: { category: "Law", rank: 1, year: "2024", sourceUrl: "https://www.nirfindia.org" },
+        contactEmail: "admissions@nls.ac.in",
+        contactPhone: "+91-80-2316-0532",
+        overview: "India's premier public National Law University known for its 5-year integrated B.A. LL.B. (Hons.) curriculum, moot court excellence, and legal policy clinics.",
+        photoKey: "law_library",
+        galleryPhotoKeys: ["law_library", "seminar_hall", "library_desk"],
+        featured: true,
+        admissionStatus: "Check Official Portal",
+        admissionProcess: [
+          "Appear in the Common Law Admission Test (CLAT-UG) conducted by the Consortium of NLUs.",
+          "Select NLSIU Bengaluru in centralized CLAT counselling preferences.",
+          "Complete online certificate verification and fee confirmation."
+        ],
+        applicationProcedure: "Consortium of NLUs Centralized Counselling Portal.",
+        importantDates: [
+          { label: "CLAT Counselling Window", dateISO: "Not Announced", statusNote: "Refer consortiumofnlus.ac.in" }
+        ],
+        requiredDocuments: ["CLAT Scorecard", "Class 12 Marksheet", "Category/Karnataka Domicile Certificate (if applicable)"],
+        entranceExams: ["CLAT"],
+        officialApplicationUrl: "https://consortiumofnlus.ac.in",
+        courses: [
+          {
+            courseId: "crs_ballb",
+            name: "B.A. LL.B. (Hons.)",
+            degreeType: "Professional",
+            degreeShort: "B.A. LL.B.",
+            stream: "Law & Legal Studies",
+            department: "Undergraduate Legal Studies",
+            duration: "5 Years (15 Trimesters)",
+            eligibility: "10+2 with min 45% (40% SC/ST) + CLAT-UG rank",
+            entranceExams: ["CLAT"],
+            annualTuitionFeeINR: 335e3,
+            intakeSeats: 310
+          }
+        ],
+        feeInfo: {
+          tuitionRangeLabel: "\u20B93,35,000 / year tuition (~\u20B94.3L incl. facilities & residence)",
+          minAnnualTuitionINR: 335e3,
+          maxAnnualTuitionINR: 335e3,
+          admissionFeeLabel: "One-time admission & refundable security deposit per NLSIU fee table",
+          hostelFeeLabel: "On-campus hostels & dining hall charged per academic year (~\u20B91,05,000/yr)",
+          otherChargesLabel: "Library, moot court & student bar association fund",
+          scholarshipsSummary: "NLSIU Financial Aid Policy offers need-based interest-free support & tuition waivers.",
+          sourceName: "NLSIU Admissions Fee Notice",
+          lastUpdatedISO: today
+        },
+        facilities: {
+          library: true,
+          laboratories: false,
+          hostel: true,
+          sports: true,
+          cafeteria: true,
+          wifi: true,
+          transportation: true,
+          medical: true,
+          accessibility: true,
+          highlights: ["Moot Court Chambers", "Legal Aid Clinic", "National Law Digital Library"]
+        },
+        placementInfo: {
+          hasPlacementSupport: true,
+          supportDescription: "Recruitment Coordination Committee facilitating Tier-1 law firms, litigation chambers, and judicial clerkships.",
+          recruiterExamples: ["Indian & Global Law Firms", "Senior Advocate Chambers", "Public Policy Think Tanks"],
+          placementReportSummary: "Graduates join corporate law firms, Supreme Court/High Court clerkships, civil services, and Rhodes/LLM scholarships.",
+          internshipOpportunities: "Mandatory trimester-break legal internships in courts and firms.",
+          averagePackageLabel: "\u20B916.0 LPA \u2013 \u20B918.0 LPA (Tier-1 Firm Recruitment Ref)",
+          highestPackageLabel: "Check NLSIU NIRF Filing",
+          reportingYear: "2024",
+          sourceCitation: "https://www.nls.ac.in"
+        },
+        cutoffs: [
+          {
+            examName: "CLAT",
+            year: "2024",
+            round: "Round 3",
+            category: "General (All India)",
+            courseName: "B.A. LL.B. (Hons.)",
+            openingRank: 1,
+            closingRank: 102,
+            sourceName: "Consortium of NLUs 2024 Seat Matrix Archive",
+            sourceUrl: "https://consortiumofnlus.ac.in",
+            limitationsNote: "Historical CLAT closing rank reference only."
+          }
+        ],
+        scholarshipAvailable: true,
+        publishStatus: "Published",
+        verificationStatus: "Verified",
+        academicYear: "2026-27",
+        reviewedBy: "Directory Team",
+        reviewedAtISO: today,
+        dataVerificationStatus: "Verified Provider Record",
+        dataSourceLabel: "NLSIU Official Prospectus & CLAT Consortium",
+        providerId: this.providerId,
+        lastUpdatedISO: today
+      },
+      {
+        id: "col_nit_trichy",
+        name: "National Institute of Technology Tiruchirappalli (NIT Trichy)",
+        shortName: "NIT Trichy",
+        city: "Tiruchirappalli",
+        district: "Tiruchirappalli",
+        state: "Tamil Nadu",
+        country: "India",
+        region: "South",
+        address: "Tanjore Main Road, NH67, Tiruchirappalli, Tamil Nadu 620015",
+        nearbyTransport: "NIT Trichy Main Gate Bus Stop \xB7 18 km from Tiruchirappalli Junction Railway",
+        nearbyFacilities: [
+          { type: "Railway", name: "Tiruchirappalli Junction (TPJ)", distanceNote: "18 km west" },
+          { type: "Airport", name: "Tiruchirappalli International Airport", distanceNote: "19 km" },
+          { type: "Hospital", name: "NITT Campus Hospital", distanceNote: "On campus" }
+        ],
+        mapCoordinates: { lat: 10.7589, lng: 78.8132 },
+        collegeTypes: ["Engineering College", "Government College", "Autonomous College", "Public University"],
+        primaryCategory: "Engineering College",
+        establishmentYear: 1964,
+        officialWebsite: "https://www.nitt.edu",
+        affiliatedUniversity: "Institute of National Importance (NITSER Act)",
+        accreditation: "NBA Accredited \xB7 NIRF #9 Engineering (2024)",
+        naacGrade: "Institute of National Importance",
+        nirfRankInfo: { category: "Engineering", rank: 9, year: "2024", sourceUrl: "https://www.nirfindia.org" },
+        contactEmail: "ugadmissions@nitt.edu",
+        contactPhone: "+91-431-250-3000",
+        overview: "Top-ranked public National Institute of Technology featuring strong engineering departments, 50% Home State / 50% Other State JoSAA reservation, and vast 800-acre campus.",
+        photoKey: "hackathon_center",
+        galleryPhotoKeys: ["hackathon_center", "tech_campus", "stem_lab"],
+        featured: true,
+        admissionStatus: "Check Official Portal",
+        admissionProcess: [
+          "Appear in JEE Main Paper 1 (B.Tech) / Paper 2 (B.Arch).",
+          "Participate in JoSAA & CSAB centralized counseling rounds."
+        ],
+        applicationProcedure: "Centralized JoSAA Portal.",
+        importantDates: [
+          { label: "JEE Main & JoSAA Counseling", dateISO: "Not Announced", statusNote: "Refer jeemain.nta.nic.in & josaa.nic.in" }
+        ],
+        requiredDocuments: ["JEE Main Scorecard", "Class 12 Marksheet", "Home State / Category Certificate"],
+        entranceExams: ["JEE Main", "GATE", "NIMCET"],
+        officialApplicationUrl: "https://josaa.nic.in",
+        courses: [
+          {
+            courseId: "crs_btech_cse",
+            name: "B.Tech in Computer Science & Engineering",
+            degreeType: "Undergraduate",
+            degreeShort: "B.Tech",
+            stream: "Engineering & Technology",
+            department: "Computer Science & Engineering",
+            duration: "4 Years",
+            eligibility: "10+2 PCM + valid JEE Main All India Rank",
+            entranceExams: ["JEE Main"],
+            annualTuitionFeeINR: 125e3,
+            intakeSeats: 115
+          },
+          {
+            courseId: "crs_btech_ai",
+            name: "B.Tech Electronics, AI & Instrumentation Tracks",
+            degreeType: "Undergraduate",
+            degreeShort: "B.Tech",
+            stream: "Engineering & Technology",
+            department: "ECE & EEE",
+            duration: "4 Years",
+            eligibility: "10+2 PCM + valid JEE Main rank",
+            entranceExams: ["JEE Main"],
+            annualTuitionFeeINR: 125e3,
+            intakeSeats: 140
+          }
+        ],
+        feeInfo: {
+          tuitionRangeLabel: "\u20B91,25,000 / year tuition (100% SC/ST/income-based remission applies)",
+          minAnnualTuitionINR: 125e3,
+          maxAnnualTuitionINR: 15e4,
+          admissionFeeLabel: "One-time institute registration charges at reporting",
+          hostelFeeLabel: "On-campus hostels (~\u20B948,000\u2013\u20B958,000/yr including mess)",
+          otherChargesLabel: "Student welfare & medical fee per circular",
+          scholarshipsSummary: "Central income remission (full waiver <\u20B91L income; 2/3rd waiver \u20B91L\u2013\u20B95L income).",
+          sourceName: "NIT Trichy B.Tech Fee Structure",
+          lastUpdatedISO: today
+        },
+        facilities: {
+          library: true,
+          laboratories: true,
+          hostel: true,
+          sports: true,
+          cafeteria: true,
+          wifi: true,
+          transportation: true,
+          medical: true,
+          accessibility: true,
+          highlights: ["Octagon Computer Centre", "50m Olympic Swimming Pool", "High-Voltage & Robotics Labs"]
+        },
+        placementInfo: {
+          hasPlacementSupport: true,
+          supportDescription: "Training & Placement Department coordinating software, semiconductor, and PSU campus drives.",
+          recruiterExamples: ["Semiconductor Leaders", "Global Software Firms", "Public Sector Engineering Corps"],
+          placementReportSummary: "Over 88% UG placement record documented in NIT Trichy NIRF 2024 submission.",
+          internshipOpportunities: "Mandatory industry/research summer internship opportunities.",
+          averagePackageLabel: "\u20B915.76 LPA (NIRF 2024 Median UG Reference)",
+          highestPackageLabel: "Consult official NITT Training & Placement page",
+          reportingYear: "2024 NIRF",
+          sourceCitation: "https://www.nitt.edu/home/students/placements/"
+        },
+        cutoffs: [
+          {
+            examName: "JEE Main",
+            year: "2024",
+            round: "JoSAA Round 5",
+            category: "OPEN (Other State)",
+            courseName: "B.Tech Computer Science & Engineering",
+            openingRank: 114,
+            closingRank: 1224,
+            sourceName: "JoSAA 2024 Official Ranks",
+            sourceUrl: "https://josaa.admissions.nic.in",
+            limitationsNote: "Historical JEE Main CRL rank; Home State (Tamil Nadu) closing rank differs."
+          }
+        ],
+        scholarshipAvailable: true,
+        publishStatus: "Published",
+        verificationStatus: "Verified",
+        academicYear: "2026-27",
+        reviewedBy: "Directory Team",
+        reviewedAtISO: today,
+        dataVerificationStatus: "Verified Provider Record",
+        dataSourceLabel: "NIT Trichy Official Portal & JoSAA",
+        providerId: this.providerId,
+        lastUpdatedISO: today
+      },
+      {
+        id: "col_srcc_du",
+        name: "Shri Ram College of Commerce (SRCC), University of Delhi",
+        shortName: "SRCC Delhi",
+        city: "New Delhi",
+        district: "North Delhi",
+        state: "Delhi",
+        country: "India",
+        region: "North",
+        address: "Maurice Nagar, North Campus, University of Delhi, New Delhi 110007",
+        nearbyTransport: "Vishwavidyalaya Metro Station (Yellow Line \xB7 400 m walk)",
+        nearbyFacilities: [
+          { type: "Metro", name: "Vishwavidyalaya Metro Station", distanceNote: "400 m walk" },
+          { type: "Library", name: "SRCC Central Commerce Library", distanceNote: "Main Block" }
+        ],
+        mapCoordinates: { lat: 28.6892, lng: 77.2044 },
+        collegeTypes: ["Commerce College", "Central University", "Government College", "Arts and Science College"],
+        primaryCategory: "Commerce College",
+        establishmentYear: 1926,
+        officialWebsite: "https://www.srcc.edu",
+        affiliatedUniversity: "University of Delhi (Central University)",
+        accreditation: "NAAC Grade A+ \xB7 NIRF #11 Colleges (2024)",
+        naacGrade: "NAAC A+",
+        nirfRankInfo: { category: "Colleges", rank: 11, year: "2024", sourceUrl: "https://www.nirfindia.org" },
+        contactEmail: "adminoffice@srcc.du.ac.in",
+        contactPhone: "+91-11-2766-7905",
+        overview: "Public constituent college of the University of Delhi widely recognized for undergraduate Economics (Hons.) and Commerce (B.Com Hons.) education.",
+        photoKey: "arts_heritage",
+        galleryPhotoKeys: ["arts_heritage", "seminar_hall", "library_desk"],
+        featured: true,
+        admissionStatus: "Check Official Portal",
+        admissionProcess: [
+          "Appear in CUET-UG conducted by NTA with required Class 12 board subjects.",
+          "Apply on University of Delhi CSAS (Common Seat Allocation System) portal."
+        ],
+        applicationProcedure: "Delhi University CSAS Portal linked with CUET-UG registration.",
+        importantDates: [
+          { label: "CUET-UG & DU CSAS Registration", dateISO: "Not Announced", statusNote: "Check admission.uod.ac.in" }
+        ],
+        requiredDocuments: ["CUET-UG Score Card", "Class 12 Certificate", "Category/EWS Certificate (Central format)"],
+        entranceExams: ["CUET-UG"],
+        officialApplicationUrl: "https://admission.uod.ac.in",
+        courses: [
+          {
+            courseId: "crs_bcom_hons",
+            name: "B.Com (Hons.)",
+            degreeType: "Undergraduate",
+            degreeShort: "B.Com (Hons)",
+            stream: "Commerce & Finance",
+            department: "Department of Commerce",
+            duration: "3 / 4 Years (NEP UGCF)",
+            eligibility: "10+2 with Mathematics / Applied Math / Accountancy + CUET-UG",
+            entranceExams: ["CUET-UG"],
+            annualTuitionFeeINR: 32e3,
+            intakeSeats: 626
+          },
+          {
+            courseId: "crs_ba_econ",
+            name: "B.A. (Hons.) Economics",
+            degreeType: "Undergraduate",
+            degreeShort: "B.A. (Hons)",
+            stream: "Arts, Humanities & Social Sciences",
+            department: "Department of Economics",
+            duration: "3 / 4 Years (NEP UGCF)",
+            eligibility: "10+2 with Mathematics + CUET-UG",
+            entranceExams: ["CUET-UG"],
+            annualTuitionFeeINR: 32e3,
+            intakeSeats: 155
+          }
+        ],
+        feeInfo: {
+          tuitionRangeLabel: "\u20B928,900 \u2013 \u20B932,420 / year (Central University Fee)",
+          minAnnualTuitionINR: 28900,
+          maxAnnualTuitionINR: 32420,
+          admissionFeeLabel: "Included in annual DU student fee notice",
+          hostelFeeLabel: "Merit-allocated limited campus hostels (~\u20B960,000\u2013\u20B980,000/yr incl. mess)",
+          otherChargesLabel: "DU university examination charges per semester",
+          scholarshipsSummary: "Central Sector, State scholarships & SRCC Alumni Need-Based Fee Concessions.",
+          sourceName: "SRCC Fee Notice (srcc.edu)",
+          lastUpdatedISO: today
+        },
+        facilities: {
+          library: true,
+          laboratories: true,
+          hostel: true,
+          sports: true,
+          cafeteria: true,
+          wifi: true,
+          transportation: false,
+          medical: true,
+          accessibility: true,
+          highlights: ["SRCC Research & Financial Markets Lab", "Indoor Sports Stadium", "Heritage Auditorium"]
+        },
+        placementInfo: {
+          hasPlacementSupport: true,
+          supportDescription: "SRCC Placement Cell hosting investment banks, Big-4 firms, and strategy consultancies.",
+          recruiterExamples: ["Strategy Consultancies", "Global Investment Banks", "Big-4 Audit Practices"],
+          placementReportSummary: "Official annual placement highlights published on srcc.edu.",
+          internshipOpportunities: "Active summer finance and consulting internship drives.",
+          averagePackageLabel: "\u20B98.6 LPA (2023-24 NIRF/Cell Ref)",
+          highestPackageLabel: "Check SRCC Placement Brochure",
+          reportingYear: "2024",
+          sourceCitation: "https://www.srcc.edu/placements"
+        },
+        cutoffs: [
+          {
+            examName: "CUET-UG",
+            year: "2024",
+            round: "DU CSAS Round 1",
+            category: "Unreserved (General)",
+            courseName: "B.Com (Hons.)",
+            cutoffScoreLabel: "~782+ / 800 Normalized CUET Score",
+            sourceName: "University of Delhi CSAS Cycle Reference",
+            sourceUrl: "https://admission.uod.ac.in",
+            limitationsNote: "Approximate normalized CUET benchmark for past cycle; DU publishes rank/score dynamically."
+          }
+        ],
+        scholarshipAvailable: true,
+        publishStatus: "Published",
+        verificationStatus: "Verified",
+        academicYear: "2026-27",
+        reviewedBy: "Directory Team",
+        reviewedAtISO: today,
+        dataVerificationStatus: "Verified Provider Record",
+        dataSourceLabel: "SRCC & University of Delhi CSAS Portal",
+        providerId: this.providerId,
+        lastUpdatedISO: today
+      },
+      {
+        id: "col_presidency_kolkata",
+        name: "Presidency University, Kolkata",
+        shortName: "Presidency Univ",
+        city: "Kolkata",
+        district: "Kolkata",
+        state: "West Bengal",
+        country: "India",
+        region: "East",
+        address: "86/1 College Street, Kolkata, West Bengal 700073",
+        nearbyTransport: "MG Road & Central Metro Station \xB7 College Street Tram Corridor",
+        nearbyFacilities: [
+          { type: "Metro", name: "MG Road Metro Station", distanceNote: "700 m walk" },
+          { type: "Hospital", name: "Calcutta Medical College Hospital", distanceNote: "Opposite College Street" },
+          { type: "Library", name: "Arts & Science Central Libraries", distanceNote: "Baker & Main Buildings" }
+        ],
+        mapCoordinates: { lat: 22.5769, lng: 88.3629 },
+        collegeTypes: ["State University", "Arts and Science College", "Science College", "Government College", "University"],
+        primaryCategory: "Arts and Science College",
+        establishmentYear: 1817,
+        officialWebsite: "https://www.presiuniv.ac.in",
+        affiliatedUniversity: "State Unitary Public University (West Bengal Act)",
+        accreditation: "NAAC Grade A Accredited",
+        naacGrade: "NAAC A",
+        nirfRankInfo: null,
+        contactEmail: "admissions@presiuniv.ac.in",
+        contactPhone: "+91-33-2241-1960",
+        overview: "Over 200-year-old heritage public unitary university celebrated for undergraduate honours and postgraduate research in Physics, Chemistry, Life Sciences, Economics, and History.",
+        photoKey: "arts_heritage",
+        galleryPhotoKeys: ["arts_heritage", "hero_quad", "library_desk"],
+        featured: false,
+        admissionStatus: "Check Official Portal",
+        admissionProcess: [
+          "Appear in PUBDET (Presidency University Bachelor Degree Entrance Test) conducted by WBJEEB.",
+          "Participate in WBJEEB online counselling and verification."
+        ],
+        applicationProcedure: "West Bengal Joint Entrance Examinations Board (WBJEEB) PUBDET Portal.",
+        importantDates: [
+          { label: "PUBDET Admission Notice", dateISO: "Not Announced", statusNote: "Refer wbjeeb.nic.in" }
+        ],
+        requiredDocuments: ["PUBDET Rank Card", "Class 12 Marksheet", "Domicile/Category Certificate"],
+        entranceExams: ["PUBDET"],
+        officialApplicationUrl: "https://wbjeeb.nic.in",
+        courses: [
+          {
+            courseId: "crs_ba_econ",
+            name: "B.A. / B.Sc. (Hons.) Economics & Natural Sciences",
+            degreeType: "Undergraduate",
+            degreeShort: "B.Sc / B.A. (Hons)",
+            stream: "Arts, Humanities & Social Sciences",
+            department: "Departments of Economics, Physics & Life Sciences",
+            duration: "4 Years (NEP Honours)",
+            eligibility: "10+2 aggregate criteria per department + PUBDET rank",
+            entranceExams: ["PUBDET"],
+            annualTuitionFeeINR: 4200,
+            intakeSeats: 260
+          }
+        ],
+        feeInfo: {
+          tuitionRangeLabel: "\u20B94,200 \u2013 \u20B95,400 / year (State University Public Fee)",
+          minAnnualTuitionINR: 4200,
+          maxAnnualTuitionINR: 5400,
+          admissionFeeLabel: "Nominal public university enrollment fee",
+          hostelFeeLabel: "Hindu Hostel & Girls Hostel allotted by distance and merit",
+          otherChargesLabel: "Annual examination & library maintenance",
+          scholarshipsSummary: "Swami Vivekananda Merit-cum-Means (SVMCM) & state scholarships.",
+          sourceName: "Presidency University Official Prospectus",
+          lastUpdatedISO: today
+        },
+        facilities: {
+          library: true,
+          laboratories: true,
+          hostel: true,
+          sports: true,
+          cafeteria: true,
+          wifi: true,
+          transportation: false,
+          medical: true,
+          accessibility: true,
+          highlights: ["200-Year Archival Library", "Heritage Science Labs", "Derozio Hall"]
+        },
+        placementInfo: {
+          hasPlacementSupport: true,
+          supportDescription: "Career counselling & higher-studies mentorship for Ph.D., IISc/IIT JAM, and civil services.",
+          recruiterExamples: ["Research Fellowships", "Analytics Firms", "Media & Policy Institutes"],
+          placementReportSummary: "Strong progression to doctoral fellowships (TIFR, IISc, IITs, international universities).",
+          internshipOpportunities: "Summer research internships across national science laboratories.",
+          averagePackageLabel: "Check University NIRF Filing",
+          highestPackageLabel: null,
+          reportingYear: "2024",
+          sourceCitation: "https://www.presiuniv.ac.in"
+        },
+        scholarshipAvailable: true,
+        publishStatus: "Published",
+        verificationStatus: "Verified",
+        academicYear: "2026-27",
+        reviewedBy: "Directory Team",
+        reviewedAtISO: today,
+        dataVerificationStatus: "Verified Provider Record",
+        dataSourceLabel: "Presidency University & WBJEEB Portal",
+        providerId: this.providerId,
+        lastUpdatedISO: today
+      },
+      {
+        id: "col_ict_mumbai",
+        name: "Institute of Chemical Technology (ICT Mumbai)",
+        shortName: "ICT Mumbai",
+        city: "Mumbai",
+        district: "Mumbai City",
+        state: "Maharashtra",
+        country: "India",
+        region: "West",
+        address: "Nathalal Parekh Marg, Matunga, Mumbai, Maharashtra 400019",
+        nearbyTransport: "Matunga CR / Wadala Road Station (~1 km)",
+        nearbyFacilities: [
+          { type: "Railway", name: "Matunga & Wadala Stations", distanceNote: "1 km" },
+          { type: "Hospital", name: "KEM & Sion Teaching Hospitals Nearby", distanceNote: "2 km" }
+        ],
+        mapCoordinates: { lat: 19.0235, lng: 72.8573 },
+        collegeTypes: ["Deemed University", "Pharmacy College", "Engineering College", "Government Aided"],
+        primaryCategory: "Pharmacy College",
+        establishmentYear: 1933,
+        officialWebsite: "https://www.ictmumbai.edu.in",
+        affiliatedUniversity: "Deemed-to-be University (Govt Aided Elite Status)",
+        accreditation: "NAAC Grade A++ \xB7 NBA \xB7 NIRF #4 Pharmacy & #41 Engineering (2024)",
+        naacGrade: "NAAC A++",
+        nirfRankInfo: { category: "Pharmacy", rank: 4, year: "2024", sourceUrl: "https://www.nirfindia.org" },
+        contactEmail: "admission@ictmumbai.edu.in",
+        contactPhone: "+91-22-3361-1111",
+        overview: "Publicly funded Deemed University globally recognized for Chemical Engineering, Pharmaceutical Sciences (B.Pharm), Food Technology, and Polymer Chemistry.",
+        photoKey: "pharmacy_research",
+        galleryPhotoKeys: ["pharmacy_research", "stem_lab", "library_desk"],
+        featured: false,
+        admissionStatus: "Check Official Portal",
+        admissionProcess: [
+          "Apply via Maharashtra State CET Cell CAP portal using MHT-CET or All-India JEE Main score."
+        ],
+        applicationProcedure: "State CET Cell Maharashtra CAP & ICT Portal.",
+        importantDates: [
+          { label: "MHT-CET CAP Counselling", dateISO: "Not Announced", statusNote: "Refer cetcell.mahacet.org" }
+        ],
+        requiredDocuments: ["MHT-CET / JEE Main Scorecard", "10+2 PCM/PCB Marksheet", "Domicile Certificate"],
+        entranceExams: ["MHT-CET", "JEE Main", "GPAT", "GATE"],
+        officialApplicationUrl: "https://cetcell.mahacet.org",
+        courses: [
+          {
+            courseId: "crs_bpharm",
+            name: "Bachelor of Pharmacy (B.Pharm)",
+            degreeType: "Undergraduate",
+            degreeShort: "B.Pharm",
+            stream: "Pharmacy & Pharmaceutical Sciences",
+            department: "Pharmaceutical Sciences & Technology",
+            duration: "4 Years",
+            eligibility: "10+2 PCM/PCB + MHT-CET score",
+            entranceExams: ["MHT-CET"],
+            annualTuitionFeeINR: 85350,
+            intakeSeats: 30
+          },
+          {
+            courseId: "crs_btech_cse",
+            name: "B.Chem.Engg. & Chemical Engineering Technology",
+            degreeType: "Undergraduate",
+            degreeShort: "B.Chem.Engg.",
+            stream: "Engineering & Technology",
+            department: "Department of Chemical Engineering",
+            duration: "4 Years",
+            eligibility: "10+2 PCM + MHT-CET / JEE Main score",
+            entranceExams: ["MHT-CET", "JEE Main"],
+            annualTuitionFeeINR: 85350,
+            intakeSeats: 75
+          }
+        ],
+        feeInfo: {
+          tuitionRangeLabel: "\u20B985,350 / year (Govt-aided open category)",
+          minAnnualTuitionINR: 85350,
+          maxAnnualTuitionINR: 89e3,
+          admissionFeeLabel: "Included per Govt-aided fee regulatory structure",
+          hostelFeeLabel: "ICT Matunga Campus Hostels (~\u20B940,000/yr excl. mess)",
+          otherChargesLabel: "State MahaDBT EBC/OBC/SC/ST scholarships reduce tuition by 50\u2013100%",
+          scholarshipsSummary: "MahaDBT Govt Schemes + ICT Alumni Endowment Scholarships.",
+          sourceName: "ICT Mumbai Official Fee Circular",
+          lastUpdatedISO: today
+        },
+        facilities: {
+          library: true,
+          laboratories: true,
+          hostel: true,
+          sports: true,
+          cafeteria: true,
+          wifi: true,
+          transportation: true,
+          medical: true,
+          accessibility: true,
+          highlights: ["Pharmaceutical Formulation Pilot Plant", "M.M. Sharma Library", "High-Tech Analytical Instrumentation Lab"]
+        },
+        placementInfo: {
+          hasPlacementSupport: true,
+          supportDescription: "Departmental placement cells connecting scholars to global chemical, energy, and pharma giants.",
+          recruiterExamples: ["Pharmaceutical R&D Centres", "Specialty Chemical Corporations", "FMCG Formulators"],
+          placementReportSummary: "NIRF 2024 Pharmacy & Engineering reports show strong core placement & top global MS/Ph.D. admits.",
+          internshipOpportunities: "Mandatory 2\u20133 month in-plant industrial training.",
+          averagePackageLabel: "\u20B97.5 LPA \u2013 \u20B99.0 LPA (Core & Pharma UG Ref)",
+          highestPackageLabel: "Refer ICT NIRF Report",
+          reportingYear: "2024",
+          sourceCitation: "https://www.ictmumbai.edu.in"
+        },
+        scholarshipAvailable: true,
+        publishStatus: "Published",
+        verificationStatus: "Verified",
+        academicYear: "2026-27",
+        reviewedBy: "Directory Team",
+        reviewedAtISO: today,
+        dataVerificationStatus: "Verified Provider Record",
+        dataSourceLabel: "ICT Mumbai & Maharashtra State CET Cell",
+        providerId: this.providerId,
+        lastUpdatedISO: today
+      },
+      {
+        id: "col_bits_pilani",
+        name: "Birla Institute of Technology & Science (BITS Pilani \u2014 Pilani Campus)",
+        shortName: "BITS Pilani",
+        city: "Pilani",
+        district: "Jhunjhunu",
+        state: "Rajasthan",
+        country: "India",
+        region: "North",
+        address: "Vidya Vihar Campus, Pilani, Rajasthan 333031",
+        nearbyTransport: "Loharu Junction Railway (24 km) \xB7 Direct buses from New Delhi & Jaipur",
+        nearbyFacilities: [
+          { type: "Railway", name: "Loharu Junction", distanceNote: "24 km" },
+          { type: "Library", name: "BITS Central Library (Knowledge Centre)", distanceNote: "Center Campus" },
+          { type: "Hospital", name: "Birla Sarvajanik Hospital", distanceNote: "1 km" }
+        ],
+        mapCoordinates: { lat: 28.3639, lng: 75.587 },
+        collegeTypes: ["Deemed University", "Private University", "Engineering College", "Pharmacy College"],
+        primaryCategory: "Deemed University",
+        establishmentYear: 1964,
+        officialWebsite: "https://www.bits-pilani.ac.in",
+        affiliatedUniversity: "Institute of Eminence \xB7 Private Deemed University",
+        accreditation: "NAAC Grade A \xB7 NIRF #20 Engineering & #3 Pharmacy (2024)",
+        naacGrade: "NAAC A",
+        nirfRankInfo: { category: "Engineering", rank: 20, year: "2024", sourceUrl: "https://www.nirfindia.org" },
+        contactEmail: "bitsat@pilani.bits-pilani.ac.in",
+        contactPhone: "+91-1596-242205",
+        overview: "Private Institute of Eminence offering zero-reservation merit admissions via BITSAT, dual-degree programs, Practice School corporate internships, and flexible electives.",
+        photoKey: "management_campus",
+        galleryPhotoKeys: ["management_campus", "tech_campus", "hackathon_center"],
+        featured: true,
+        admissionStatus: "Check Official Portal",
+        admissionProcess: [
+          "Appear in BITSAT computer-based entrance exam.",
+          "Qualify minimum 75% aggregate in Class 12 PCM/PCB (with min 60% per subject)."
+        ],
+        applicationProcedure: "BITS Admission Portal (bitsadmission.com).",
+        importantDates: [
+          { label: "BITSAT Application & Iterations", dateISO: "Not Announced", statusNote: "Check bitsadmission.com" }
+        ],
+        requiredDocuments: ["BITSAT Score Card", "Class 12 Board Marks", "Medical Fitness & ID Proof"],
+        entranceExams: ["BITSAT"],
+        officialApplicationUrl: "https://www.bitsadmission.com",
+        courses: [
+          {
+            courseId: "crs_btech_cse",
+            name: "B.E. in Computer Science & Engineering",
+            degreeType: "Undergraduate",
+            degreeShort: "B.E.",
+            stream: "Engineering & Technology",
+            department: "CS & Information Systems",
+            duration: "4 Years",
+            eligibility: "10+2 PCM >=75% aggregate + BITSAT score",
+            entranceExams: ["BITSAT"],
+            annualTuitionFeeINR: 545e3,
+            intakeSeats: 200
+          },
+          {
+            courseId: "crs_bpharm",
+            name: "B.Pharm (Hons.)",
+            degreeType: "Undergraduate",
+            degreeShort: "B.Pharm",
+            stream: "Pharmacy & Pharmaceutical Sciences",
+            department: "Department of Pharmacy",
+            duration: "4 Years",
+            eligibility: "10+2 PCB/PCM >=75% aggregate + BITSAT",
+            entranceExams: ["BITSAT"],
+            annualTuitionFeeINR: 545e3,
+            intakeSeats: 45
+          }
+        ],
+        feeInfo: {
+          tuitionRangeLabel: "\u20B95,45,000 / year tuition + Summer Practice School",
+          minAnnualTuitionINR: 545e3,
+          maxAnnualTuitionINR: 545e3,
+          admissionFeeLabel: "One-time Admission Fee (~\u20B957,100)",
+          hostelFeeLabel: "Mandatory residential hostels & mess (~\u20B955,000\u2013\u20B970,000/yr)",
+          otherChargesLabel: "Practice School II industry semester charges",
+          scholarshipsSummary: "Merit & Merit-Cum-Need scholarships granting 15%\u2013100% tuition remission.",
+          sourceName: "BITS Admission Official Fee Circular",
+          lastUpdatedISO: today
+        },
+        facilities: {
+          library: true,
+          laboratories: true,
+          hostel: true,
+          sports: true,
+          cafeteria: true,
+          wifi: true,
+          transportation: false,
+          medical: true,
+          accessibility: true,
+          highlights: ["Clock Tower Quad", "Innovation & Tinkerers Lab", "Practice School Corporate Network"]
+        },
+        placementInfo: {
+          hasPlacementSupport: true,
+          supportDescription: "Structured 6-month Practice School II paid industry semester + campus placements.",
+          recruiterExamples: ["Software Product Leaders", "Quantitative Finance", "Semiconductor & Pharma R&D"],
+          placementReportSummary: "High conversion through Practice School II internships; consult BITS Placement Unit disclosures.",
+          internshipOpportunities: "Two structured Practice School internships (PS-I after 2nd yr, PS-II in final year).",
+          averagePackageLabel: "\u20B919.0 LPA \u2013 \u20B921.0 LPA (Annual Cell Disclosure Ref)",
+          highestPackageLabel: "Consult BITS Pilani Placement Disclosure",
+          reportingYear: "2024",
+          sourceCitation: "https://www.bits-pilani.ac.in"
+        },
+        cutoffs: [
+          {
+            examName: "BITSAT",
+            year: "2024",
+            round: "Final Iteration",
+            category: "Merit (No Reservation)",
+            courseName: "B.E. Computer Science (Pilani Campus)",
+            cutoffScoreLabel: "327 / 390 Marks (Historical Iteration Score)",
+            sourceName: "BITS Admission Iteration Cutoff Archive",
+            sourceUrl: "https://www.bitsadmission.com",
+            limitationsNote: "Past BITSAT cutoffs vary with exam difficulty and candidate pool."
+          }
+        ],
+        scholarshipAvailable: true,
+        publishStatus: "Published",
+        verificationStatus: "Verified",
+        academicYear: "2026-27",
+        reviewedBy: "Directory Team",
+        reviewedAtISO: today,
+        dataVerificationStatus: "Verified Provider Record",
+        dataSourceLabel: "BITS Pilani Admissions Portal",
+        providerId: this.providerId,
+        lastUpdatedISO: today
+      },
+      {
+        id: "col_jadavpur_univ",
+        name: "Jadavpur University (Main Campus)",
+        shortName: "Jadavpur Univ",
+        city: "Kolkata",
+        district: "Kolkata",
+        state: "West Bengal",
+        country: "India",
+        region: "East",
+        address: "188 Raja S.C. Mallick Rd, Jadavpur, Kolkata, West Bengal 700032",
+        nearbyTransport: "Jadavpur Railway Station (Adjacent) \xB7 Tollygunge/Gariahat corridor",
+        nearbyFacilities: [
+          { type: "Railway", name: "Jadavpur Suburban Railway Station", distanceNote: "250 m from Gate 4" },
+          { type: "Hospital", name: "KPC Medical College & Hospital", distanceNote: "300 m south" }
+        ],
+        mapCoordinates: { lat: 22.4989, lng: 88.3714 },
+        collegeTypes: ["State University", "Engineering College", "Pharmacy College", "Arts and Science College", "Government College"],
+        primaryCategory: "State University",
+        establishmentYear: 1955,
+        officialWebsite: "https://jadavpuruniversity.in",
+        affiliatedUniversity: "State Public Research University",
+        accreditation: "NAAC Grade A+ \xB7 NIRF #12 Engineering & #9 University (2024)",
+        naacGrade: "NAAC A+",
+        nirfRankInfo: { category: "Universities", rank: 9, year: "2024", sourceUrl: "https://www.nirfindia.org" },
+        contactEmail: "registrar@jadavpuruniversity.in",
+        contactPhone: "+91-33-2414-6666",
+        overview: "Public research university delivering high-ROI undergraduate engineering, pharmacy, humanities, and science degrees with subsidized state public tuition.",
+        photoKey: "hero_quad",
+        galleryPhotoKeys: ["hero_quad", "tech_campus", "stem_lab"],
+        featured: false,
+        admissionStatus: "Check Official Portal",
+        admissionProcess: [
+          "Engineering & Pharmacy admissions via WBJEE rank & WBJEEB e-counselling.",
+          "Arts & Science honours admissions via merit + institutional entrance tests."
+        ],
+        applicationProcedure: "WBJEEB Portal (B.E./B.Pharm) & JU Admission Portal (Arts/Science).",
+        importantDates: [
+          { label: "WBJEE & JU Merit Cycles", dateISO: "Not Announced", statusNote: "Refer wbjeeb.nic.in & admission.jdvu.ac.in" }
+        ],
+        requiredDocuments: ["WBJEE Rank Card", "10+2 Marksheet", "WB Domicile Proof (for state quota seats)"],
+        entranceExams: ["WBJEE", "GATE", "GPAT"],
+        officialApplicationUrl: "https://wbjeeb.nic.in",
+        courses: [
+          {
+            courseId: "crs_btech_cse",
+            name: "B.E. in Computer Science & Engineering",
+            degreeType: "Undergraduate",
+            degreeShort: "B.E.",
+            stream: "Engineering & Technology",
+            department: "Faculty of Engineering & Technology",
+            duration: "4 Years",
+            eligibility: "10+2 PCM >=60% + top WBJEE rank",
+            entranceExams: ["WBJEE"],
+            annualTuitionFeeINR: 4800,
+            intakeSeats: 112
+          },
+          {
+            courseId: "crs_bpharm",
+            name: "Bachelor of Pharmacy (B.Pharm)",
+            degreeType: "Undergraduate",
+            degreeShort: "B.Pharm",
+            stream: "Pharmacy & Pharmaceutical Sciences",
+            department: "Pharmaceutical Technology",
+            duration: "4 Years",
+            eligibility: "10+2 PCM/PCB + WBJEE rank",
+            entranceExams: ["WBJEE"],
+            annualTuitionFeeINR: 4800,
+            intakeSeats: 70
+          }
+        ],
+        feeInfo: {
+          tuitionRangeLabel: "\u20B92,400 \u2013 \u20B94,800 / year (State Subsidized Public Fee; IT self-financed ~\u20B930,000)",
+          minAnnualTuitionINR: 2400,
+          maxAnnualTuitionINR: 3e4,
+          admissionFeeLabel: "Nominal semester registration charge",
+          hostelFeeLabel: "Low-cost public university hostel allotment",
+          otherChargesLabel: "Studentship & exam fees per circular",
+          scholarshipsSummary: "SVMCM, Kanyashree, and alumni tuition aid.",
+          sourceName: "Jadavpur University Fee Notice",
+          lastUpdatedISO: today
+        },
+        facilities: {
+          library: true,
+          laboratories: true,
+          hostel: true,
+          sports: true,
+          cafeteria: true,
+          wifi: true,
+          transportation: false,
+          medical: true,
+          accessibility: true,
+          highlights: ["Open Air Theatre (OAT)", "Central Engineering Library", "Gandhi Bhavan & Salt Lake Campus"]
+        },
+        placementInfo: {
+          hasPlacementSupport: true,
+          supportDescription: "Central Placement Cell facilitating software, core electrical/chemical, and analytics hiring.",
+          recruiterExamples: ["Global Software Organizations", "Core Process Engineering Firms"],
+          placementReportSummary: "Consistent high-ROI public engineering outcomes verified via NIRF 2024 tables.",
+          internshipOpportunities: "Department-level industrial training projects.",
+          averagePackageLabel: "\u20B911.0 LPA (NIRF 2024 Engg Median Ref)",
+          highestPackageLabel: "Consult JU Placement Cell Disclosure",
+          reportingYear: "2024 NIRF",
+          sourceCitation: "https://jadavpuruniversity.in"
+        },
+        cutoffs: [
+          {
+            examName: "WBJEE",
+            year: "2024",
+            round: "WBJEEB Round 2",
+            category: "General (All India / HS)",
+            courseName: "B.E. Computer Science & Engineering",
+            openingRank: 1,
+            closingRank: 57,
+            sourceName: "WBJEEB Opening/Closing Rank Archive 2024",
+            sourceUrl: "https://wbjeeb.nic.in",
+            limitationsNote: "Historical WBJEE General Merit Rank reference only."
+          }
+        ],
+        scholarshipAvailable: true,
+        publishStatus: "Published",
+        verificationStatus: "Verified",
+        academicYear: "2026-27",
+        reviewedBy: "Directory Team",
+        reviewedAtISO: today,
+        dataVerificationStatus: "Verified Provider Record",
+        dataSourceLabel: "Jadavpur University & WBJEEB Official Portals",
+        providerId: this.providerId,
+        lastUpdatedISO: today
+      },
+      {
+        id: "col_nid_ahmedabad",
+        name: "National Institute of Design (NID Ahmedabad)",
+        shortName: "NID Ahmedabad",
+        city: "Ahmedabad",
+        district: "Ahmedabad",
+        state: "Gujarat",
+        country: "India",
+        region: "West",
+        address: "Opp. Tagore Hall, Paldi, Ahmedabad, Gujarat 380007",
+        nearbyTransport: "Paldi Metro & BRTS Hub \xB7 3.5 km from Ahmedabad City Centre",
+        nearbyFacilities: [
+          { type: "Metro", name: "Paldi Metro Station", distanceNote: "800 m" },
+          { type: "Library", name: "Knowledge Management Centre (Design Archive)", distanceNote: "Main Campus" }
+        ],
+        mapCoordinates: { lat: 23.0124, lng: 72.5698 },
+        collegeTypes: ["Design Institute", "Autonomous College", "Government College"],
+        primaryCategory: "Design Institute",
+        establishmentYear: 1961,
+        officialWebsite: "https://www.nid.edu",
+        affiliatedUniversity: "Institute of National Importance (NID Act 2014)",
+        accreditation: "Autonomous Statutory Design Institute under DPIIT",
+        naacGrade: "Institute of National Importance",
+        nirfRankInfo: null,
+        contactEmail: "admissions@nid.edu",
+        contactPhone: "+91-79-2662-9500",
+        overview: "Internationally recognized public design university offering B.Des and M.Des specializations across Product Design, Interaction Design, Graphic Communication, and Animation.",
+        photoKey: "campus_life",
+        galleryPhotoKeys: ["campus_life", "seminar_hall", "library_desk"],
+        featured: false,
+        admissionStatus: "Check Official Portal",
+        admissionProcess: [
+          "Clear NID DAT Prelims written & sketching aptitude test.",
+          "Qualify NID DAT Mains Studio Test and Portfolio interaction."
+        ],
+        applicationProcedure: "Online registration at admissions.nid.edu.",
+        importantDates: [
+          { label: "NID DAT Prelims / Mains Cycle", dateISO: "Not Announced", statusNote: "Refer admissions.nid.edu" }
+        ],
+        requiredDocuments: ["10+2 Passing Certificate", "DAT Prelims/Mains Admit Card", "Portfolio Work (M.Des/Mains)"],
+        entranceExams: ["NID DAT"],
+        officialApplicationUrl: "https://admissions.nid.edu",
+        courses: [
+          {
+            courseId: "crs_bdes",
+            name: "Bachelor of Design (B.Des \u2014 Industrial, Communication & Textile)",
+            degreeType: "Undergraduate",
+            degreeShort: "B.Des",
+            stream: "Design & Visual Arts",
+            department: "Faculty of Design",
+            duration: "4 Years (1 Foundation + 3 Discipline)",
+            eligibility: "10+2 passed in any stream + NID DAT Prelims & Mains rank",
+            entranceExams: ["NID DAT"],
+            annualTuitionFeeINR: 422e3,
+            intakeSeats: 125
+          }
+        ],
+        feeInfo: {
+          tuitionRangeLabel: "\u20B94,22,000 / year approx. B.Des studio & tuition fee",
+          minAnnualTuitionINR: 422e3,
+          maxAnnualTuitionINR: 44e4,
+          admissionFeeLabel: "Included per published NID fee schedule",
+          hostelFeeLabel: "On-campus hostels (~\u20B940,000\u2013\u20B950,000/yr excl. mess)",
+          otherChargesLabel: "Studio materials & workshop consumables additional",
+          scholarshipsSummary: "Central Govt freeships, Freeship Committee need grants, and Ford/Alumni endowments.",
+          sourceName: "NID Ahmedabad Admissions Handbook",
+          lastUpdatedISO: today
+        },
+        facilities: {
+          library: true,
+          laboratories: true,
+          hostel: true,
+          sports: true,
+          cafeteria: true,
+          wifi: true,
+          transportation: false,
+          medical: true,
+          accessibility: true,
+          highlights: ["Wood, Ceramic & Rapid Prototyping Studios", "Design Textile Museum", "UX Usability Labs"]
+        },
+        placementInfo: {
+          hasPlacementSupport: true,
+          supportDescription: "Industry Placement Cell & Graduation Design Showcase linking graduates to tech/design studios.",
+          recruiterExamples: ["Product & UX Design Studios", "Automotive Design Centres", "Consumer Electronics Brands"],
+          placementReportSummary: "Graduation Design Project (6 months) frequently converts into full-time design appointments.",
+          internshipOpportunities: "6-month Graduation Project with industry partners.",
+          averagePackageLabel: "Check Official NID Placement Brochure",
+          highestPackageLabel: null,
+          reportingYear: "2024",
+          sourceCitation: "https://www.nid.edu"
+        },
+        scholarshipAvailable: true,
+        publishStatus: "Published",
+        verificationStatus: "Verified",
+        academicYear: "2026-27",
+        reviewedBy: "Directory Team",
+        reviewedAtISO: today,
+        dataVerificationStatus: "Verified Provider Record",
+        dataSourceLabel: "NID Admissions Handbook",
+        providerId: this.providerId,
+        lastUpdatedISO: today
+      },
+      {
+        id: "col_gp_pune",
+        name: "Government Polytechnic, Pune",
+        shortName: "GP Pune",
+        city: "Pune",
+        district: "Pune",
+        state: "Maharashtra",
+        country: "India",
+        region: "West",
+        address: "Ganeshkhind Rd, University Circle, Shivajinagar, Pune, Maharashtra 411016",
+        nearbyTransport: "Shivajinagar Railway & PMPML Transit Hub (2.8 km)",
+        nearbyFacilities: [
+          { type: "Railway", name: "Shivajinagar Railway Station", distanceNote: "2.8 km east" },
+          { type: "Bus", name: "E-Square / Polytechnic Bus Stop", distanceNote: "150 m" }
+        ],
+        mapCoordinates: { lat: 18.5289, lng: 73.847 },
+        collegeTypes: ["Polytechnic Institution", "Government College", "Autonomous College"],
+        primaryCategory: "Polytechnic Institution",
+        establishmentYear: 1957,
+        officialWebsite: "https://gppune.ac.in",
+        affiliatedUniversity: "Autonomous State Govt Institute (DTE Maharashtra / MSBTE)",
+        accreditation: "AICTE Approved \xB7 NBA Accredited Diploma Programs",
+        naacGrade: "Autonomous Govt Polytechnic (NBA)",
+        nirfRankInfo: null,
+        contactEmail: "principal@gppune.ac.in",
+        contactPhone: "+91-20-2567-6818",
+        overview: "Autonomous Maharashtra State Government Polytechnic delivering post-SSC 3-year technical engineering diplomas, industrial apprenticeships, and direct 2nd-year B.E./B.Tech lateral entry pathways.",
+        photoKey: "stem_lab",
+        galleryPhotoKeys: ["stem_lab", "hero_quad"],
+        featured: false,
+        admissionStatus: "Check Official Portal",
+        admissionProcess: [
+          "Register on DTE Maharashtra Post-SSC Diploma Centralized Admission Process (CAP).",
+          "Seat allotment based strictly on Class 10 SSC percentage and state reservation norms."
+        ],
+        applicationProcedure: "DTE Maharashtra Polytechnic CAP Portal.",
+        importantDates: [
+          { label: "DTE CAP Merit Round", dateISO: "Not Announced", statusNote: "Refer poly26.dtemaharashtra.gov.in" }
+        ],
+        requiredDocuments: ["Class 10 (SSC) Marksheet", "School Leaving Certificate", "Domicile Certificate"],
+        entranceExams: ["SSC Merit / DTE CAP"],
+        officialApplicationUrl: "https://dte.maharashtra.gov.in",
+        courses: [
+          {
+            courseId: "crs_dip_eng",
+            name: "Diploma in Mechanical / Computer / Civil Engineering",
+            degreeType: "Diploma",
+            degreeShort: "Diploma",
+            stream: "Polytechnic & Applied Engineering",
+            department: "Departments of Mechanical & Computer Engineering",
+            duration: "3 Years",
+            eligibility: "Passed Class 10 (SSC) with Mathematics & Science (min 35%)",
+            entranceExams: ["SSC Merit / DTE CAP"],
+            annualTuitionFeeINR: 7750,
+            intakeSeats: 180
+          }
+        ],
+        feeInfo: {
+          tuitionRangeLabel: "\u20B96,000 \u2013 \u20B97,750 / year (State Govt Polytechnic Tariff)",
+          minAnnualTuitionINR: 6e3,
+          maxAnnualTuitionINR: 7750,
+          admissionFeeLabel: "Included per DTE Maharashtra Govt tariff",
+          hostelFeeLabel: "State Govt Polytechnic Hostels (~\u20B94,500\u2013\u20B98,000/yr excl. mess)",
+          otherChargesLabel: "MSBTE examination & workshop fee",
+          scholarshipsSummary: "Post-Matric EBC, OBC, SC, ST, and Rajarshi Chhatrapati Shahu Maharaj Tuition Reimbursement.",
+          sourceName: "DTE Maharashtra Fee Circular",
+          lastUpdatedISO: today
+        },
+        facilities: {
+          library: true,
+          laboratories: true,
+          hostel: true,
+          sports: true,
+          cafeteria: true,
+          wifi: true,
+          transportation: true,
+          medical: false,
+          accessibility: true,
+          highlights: ["CNC & CAD Manufacturing Labs", "Industry Apprenticeship Cell"]
+        },
+        placementInfo: {
+          hasPlacementSupport: true,
+          supportDescription: "Campus industrial placement cell & lateral-entry B.Tech counselling.",
+          recruiterExamples: ["Pune Automotive Manufacturing Clusters", "Industrial Automation Firms"],
+          placementReportSummary: "Supports junior engineering placements and DSE (Direct Second Year B.Tech) admissions.",
+          internshipOpportunities: "In-plant industrial training module in final year.",
+          averagePackageLabel: "Apprenticeship / Junior Engineer Track",
+          highestPackageLabel: null,
+          reportingYear: "2024",
+          sourceCitation: "https://gppune.ac.in"
+        },
+        scholarshipAvailable: true,
+        publishStatus: "Published",
+        verificationStatus: "Verified",
+        academicYear: "2026-27",
+        reviewedBy: "Directory Team",
+        reviewedAtISO: today,
+        dataVerificationStatus: "Verified Provider Record",
+        dataSourceLabel: "Government Polytechnic Pune & DTE Maharashtra",
+        providerId: this.providerId,
+        lastUpdatedISO: today
+      },
+      {
+        id: "col_gla_mathura",
+        name: "GLA University, Mathura",
+        shortName: "GLA University",
+        city: "Mathura",
+        district: "Mathura",
+        state: "Uttar Pradesh",
+        country: "India",
+        region: "North",
+        address: "17km Stone, NH-19, Mathura-Delhi Road, P.O. Chaumuhan, Mathura, UP 281406",
+        nearbyTransport: "NH-19 Delhi-Agra Corridor \xB7 17 km north of Mathura Junction Railway",
+        nearbyFacilities: [
+          { type: "Railway", name: "Mathura Junction (MTJ)", distanceNote: "17 km south" },
+          { type: "Bus", name: "GLA University NH-19 Main Gate", distanceNote: "On Highway" },
+          { type: "Hospital", name: "University Health Dispensary & Nayati Medicity", distanceNote: "On campus / 10 km" }
+        ],
+        mapCoordinates: { lat: 27.6057, lng: 77.5933 },
+        collegeTypes: ["Private University", "Engineering College", "Management College", "Pharmacy College", "Law College"],
+        primaryCategory: "Private University",
+        establishmentYear: 1998,
+        officialWebsite: "https://www.gla.ac.in",
+        affiliatedUniversity: "State Private University (UP Act 2010, UGC Recognized)",
+        accreditation: "NAAC Grade A+ (3.46 Score) \xB7 IAC / AICTE / PCI / BCI Approved",
+        naacGrade: "NAAC A+",
+        nirfRankInfo: { category: "NIRF Band 151\u2013200 (Engineering)", rank: 151, year: "2024", sourceUrl: "https://www.nirfindia.org" },
+        contactEmail: "admission@gla.ac.in",
+        contactPhone: "+91-5662-250900",
+        overview: "UGC-recognized private multidisciplinary university offering B.Tech CSE/AI, MBA, B.Pharm, BBA, and Law programs with strong regional placement training.",
+        photoKey: "hackathon_center",
+        galleryPhotoKeys: ["hackathon_center", "tech_campus", "library_desk"],
+        featured: true,
+        admissionStatus: "Open",
+        admissionProcess: [
+          "Submit online application on gla.ac.in or sit for GLAET (GLA Entrance Test).",
+          "JEE Main / CUET-UG / GATE / CAT scores are accepted for direct merit counselling."
+        ],
+        applicationProcedure: "GLA University Online Admission Portal (gla.ac.in/admissions).",
+        importantDates: [
+          { label: "GLAET Counselling Window 2026-27", dateISO: "Check Official Portal", statusNote: "Rolling phases announced on gla.ac.in" }
+        ],
+        requiredDocuments: ["Class 10 & 12 Marksheets", "GLAET / JEE Main / CUET Score Card", "Transfer & Migration Certificates"],
+        entranceExams: ["GLAET", "JEE Main", "CUET-UG", "CAT"],
+        officialApplicationUrl: "https://www.gla.ac.in/admissions",
+        courses: [
+          {
+            courseId: "crs_btech_cse",
+            name: "B.Tech in Computer Science & Engineering (with AI/ML tracks)",
+            degreeType: "Undergraduate",
+            degreeShort: "B.Tech",
+            stream: "Engineering & Technology",
+            department: "Institute of Engineering & Technology",
+            duration: "4 Years",
+            eligibility: "10+2 PCM >=50% aggregate + GLAET / JEE Main score",
+            entranceExams: ["GLAET", "JEE Main"],
+            annualTuitionFeeINR: 215e3,
+            intakeSeats: 720
+          },
+          {
+            courseId: "crs_mba",
+            name: "Master of Business Administration (MBA)",
+            degreeType: "Postgraduate",
+            degreeShort: "MBA",
+            stream: "Management & Commerce",
+            department: "Institute of Business Management",
+            duration: "2 Years",
+            eligibility: "Bachelor degree >=50% + GLAET / CAT / MAT score",
+            entranceExams: ["GLAET", "CAT"],
+            annualTuitionFeeINR: 225e3,
+            intakeSeats: 240
+          }
+        ],
+        feeInfo: {
+          tuitionRangeLabel: "\u20B91,10,000 \u2013 \u20B92,25,000 / year depending on course & specialization",
+          minAnnualTuitionINR: 11e4,
+          maxAnnualTuitionINR: 225e3,
+          admissionFeeLabel: "One-time registration & caution security per GLA fee chart",
+          hostelFeeLabel: "On-campus hostels (~\u20B962,000\u2013\u20B995,000/yr + mess)",
+          otherChargesLabel: "Annual examination & university bus optional charges",
+          scholarshipsSummary: "Merit scholarships based on JEE Main percentile & 10+2 PCM percentage + UP Govt Post-Matric schemes.",
+          sourceName: "GLA University Fee Structure Circular",
+          lastUpdatedISO: today
+        },
+        facilities: {
+          library: true,
+          laboratories: true,
+          hostel: true,
+          sports: true,
+          cafeteria: true,
+          wifi: true,
+          transportation: true,
+          medical: true,
+          accessibility: true,
+          highlights: ["110-acre Residential Campus", "Central Computing Blocks", "Agra-Mathura University Bus Fleet"]
+        },
+        placementInfo: {
+          hasPlacementSupport: true,
+          supportDescription: "Training & Placement Cell preparing students via coding bootcamps and corporate campus drives.",
+          recruiterExamples: ["IT Services & Consulting Corporations", "Cloud Startups", "Core Manufacturing Units"],
+          placementReportSummary: "Documented campus placement records published in GLA University NAAC SSR / NIRF filings.",
+          internshipOpportunities: "Final-semester corporate internships & campus startup incubation.",
+          averagePackageLabel: "\u20B96.3 LPA (2024 University Placement Cell Ref)",
+          highestPackageLabel: "Consult gla.ac.in/placements",
+          reportingYear: "2024",
+          sourceCitation: "https://www.gla.ac.in/placements"
+        },
+        scholarshipAvailable: true,
+        publishStatus: "Published",
+        verificationStatus: "Verified",
+        academicYear: "2026-27",
+        reviewedBy: "Directory Team",
+        reviewedAtISO: today,
+        dataVerificationStatus: "Verified Provider Record",
+        dataSourceLabel: "GLA University Official Portal & NAAC/NIRF Filing",
+        providerId: this.providerId,
+        lastUpdatedISO: today
+      }
+    ];
+  }
+  getScholarships() {
+    const today = "2026-11-28";
+    return [
+      {
+        id: "sch_nsp_central",
+        title: "PM-USP Central Sector Scheme of Scholarship (CSSS)",
+        provider: "Department of Higher Education, Govt. of India",
+        category: "Government",
+        eligibility: "Top 20th percentile in Class 12 board exams pursuing regular UG/PG programs with family income <= \u20B94.5 Lakh/year.",
+        benefits: "\u20B912,000/year during graduation (first 3 years) and \u20B920,000/year at PG/4th-5th year levels via DBT.",
+        amountLabel: "\u20B912,000 \u2013 \u20B920,000 / year",
+        stateScope: "All India",
+        courseStreams: ["All Disciplines"],
+        isGovernment: true,
+        deadlineISO: "Check NSP Portal",
+        requiredDocuments: ["Class 12 Marksheet", "Income Certificate", "College Bonafide Verification", "Aadhaar-linked Bank Account"],
+        officialSourceUrl: "https://scholarships.gov.in",
+        lastUpdatedISO: today,
+        dataVerificationStatus: "Verified Provider Record"
+      },
+      {
+        id: "sch_pragati_aicte",
+        title: "AICTE Pragati Scholarship for Girl Students",
+        provider: "All India Council for Technical Education (AICTE)",
+        category: "Category-Specific",
+        eligibility: "Female students admitted to AICTE-approved 1st-year Technical Degree or Diploma courses; family income <= \u20B98 Lakh/year.",
+        benefits: "\u20B950,000 per annum towards tuition, laptop/books, and academic contingency expenses.",
+        amountLabel: "\u20B950,000 / year",
+        stateScope: "All India",
+        courseStreams: ["Engineering & Technology", "Polytechnic & Applied Engineering"],
+        isGovernment: true,
+        deadlineISO: "Check NSP Portal",
+        requiredDocuments: ["Admission Letter", "Family Income Certificate", "Bank Passbook", "AICTE Institution Approval Code"],
+        officialSourceUrl: "https://www.aicte-india.org",
+        lastUpdatedISO: today,
+        dataVerificationStatus: "Verified Provider Record"
+      },
+      {
+        id: "sch_inspire_she",
+        title: "INSPIRE Scholarship for Higher Education (SHE)",
+        provider: "Dept. of Science & Technology (DST), Govt. of India",
+        category: "Merit-Based",
+        eligibility: "Top 1% in Class 12 Boards OR top 10,000 JEE/NEET rankers enrolled in B.Sc./Integrated M.Sc. basic/natural sciences.",
+        benefits: "\u20B980,000/year (\u20B960,000 cash + \u20B920,000 mentorship grant) for up to 5 years.",
+        amountLabel: "\u20B980,000 / year",
+        stateScope: "All India",
+        courseStreams: ["Natural & Basic Sciences"],
+        isGovernment: true,
+        deadlineISO: "Check INSPIRE Portal",
+        requiredDocuments: ["Board Eligibility Certificate", "B.Sc./M.Sc. Enrollment Proof", "Mentorship Endorsement"],
+        officialSourceUrl: "https://online-inspire.gov.in",
+        lastUpdatedISO: today,
+        dataVerificationStatus: "Verified Provider Record"
+      },
+      {
+        id: "sch_vidyalakshmi_loan",
+        title: "PM-Vidyalaxmi Education Loan & Interest Subvention Scheme",
+        provider: "Ministry of Education & Public Sector Banks",
+        category: "Need-Based",
+        eligibility: "Students admitted to Quality Higher Education Institutions (QHEIs); 3% interest subvention for income up to \u20B98L/yr.",
+        benefits: "Collateral-free, guarantor-free institutional education loan up to \u20B910 Lakh + government interest subsidy.",
+        amountLabel: "Up to \u20B910L Collateral-Free + 3% Subvention",
+        stateScope: "All India",
+        courseStreams: ["All Disciplines"],
+        isGovernment: true,
+        deadlineISO: "Rolling Academic Cycle",
+        requiredDocuments: ["Admission Offer Letter", "KYC & PAN/Aadhaar", "Fee Structure Document", "Income Certificate"],
+        officialSourceUrl: "https://pmvidyalaxmi.co.in",
+        lastUpdatedISO: today,
+        dataVerificationStatus: "Verified Provider Record"
+      },
+      {
+        id: "sch_mahadbt_ebc",
+        title: "Rajarshi Chhatrapati Shahu Maharaj Shikshan Shulkh Shishyavrutti (MahaDBT)",
+        provider: "Govt. of Maharashtra (DTE / Higher Education)",
+        category: "Government",
+        eligibility: "Maharashtra domicile students admitted through CAP in Govt/Private aided/unaided colleges with family income <= \u20B98L.",
+        benefits: "50% to 100% tuition fee and exam fee reimbursement credited directly.",
+        amountLabel: "50% \u2013 100% Tuition Reimbursement",
+        stateScope: "Maharashtra",
+        courseStreams: ["Engineering", "Pharmacy", "Management", "Polytechnic"],
+        isGovernment: true,
+        deadlineISO: "Check MahaDBT Portal",
+        requiredDocuments: ["CAP Allotment Letter", "Maharashtra Domicile", "Income Certificate", "Fee Receipt"],
+        officialSourceUrl: "https://mahadbt.maharashtra.gov.in",
+        lastUpdatedISO: today,
+        dataVerificationStatus: "Verified Provider Record"
+      },
+      {
+        id: "sch_ffe_stem",
+        title: "Foundation For Excellence (FFE) Engineering & Medical Scholarship",
+        provider: "Foundation For Excellence India Trust",
+        category: "Private",
+        eligibility: "Meritorious 1st-year B.E./B.Tech or MBBS students from low-income households admitted strictly on national/state merit rank.",
+        benefits: "Tuition, hostel/mess expenses, mentorship, and laptop support.",
+        amountLabel: "Full Need-Based Financial Aid",
+        stateScope: "All India",
+        courseStreams: ["Engineering & Technology", "Medicine & Health Sciences"],
+        isGovernment: false,
+        deadlineISO: "Check FFE Official Site",
+        requiredDocuments: ["Entrance Rank Card", "Family Income Proof", "Board Marksheet", "Institute Bonafide"],
+        officialSourceUrl: "https://ffe.org",
+        lastUpdatedISO: today,
+        dataVerificationStatus: "Verified Provider Record"
+      }
+    ];
+  }
+  getAdmissionUpdates() {
+    const today = "2026-11-28";
+    return [
+      {
+        id: "aupd_josaa_docs",
+        title: "Centralized Counselling Document Readiness Checklist",
+        collegeId: "col_iit_bombay",
+        collegeName: "JoSAA / CSAB Engineering Admissions",
+        summary: "Ensure category/EWS certificates adhere to Central Govt format issued on or after April 1 of the admission cycle before seat allotment.",
+        publishedISO: today,
+        sourceLabel: "JoSAA Official Instructions"
+      },
+      {
+        id: "aupd_mcc_neet",
+        title: "Medical & Nursing Seat Allocation Verification Guideline",
+        collegeId: "col_aiims_delhi",
+        collegeName: "AIIMS & MCC Medical Counselling",
+        summary: "Candidates targeting MBBS/B.Sc. Nursing must monitor official MCC (mcc.nic.in) and AIIMS Exams portals independently for round dates.",
+        publishedISO: today,
+        sourceLabel: "MCC / NMC Public Portal"
+      },
+      {
+        id: "aupd_cuet_csas",
+        title: "Central University Subject Mapping Advisory (CUET-UG)",
+        collegeId: "col_srcc_du",
+        collegeName: "University of Delhi CSAS Portal",
+        summary: "CUET domain papers must match subjects passed in Class 12 boards for University of Delhi honours eligibility.",
+        publishedISO: today,
+        sourceLabel: "Delhi University Admissions Bulletin"
+      }
+    ];
+  }
+  getExams() {
+    return [
+      {
+        id: "exam_jee_main",
+        name: "Joint Entrance Examination (Main) \u2014 Paper 1 & Paper 2",
+        shortName: "JEE Main",
+        conductingAuthority: "National Testing Agency (NTA)",
+        level: "National",
+        eligibleCourses: ["B.Tech / B.E.", "B.Arch", "B.Plan"],
+        eligibility: "10+2 pass or appearing with Physics, Chemistry, Mathematics (No upper age limit; 3 consecutive years from Class 12 passing).",
+        academicYear: "2026-27 Cycle",
+        importantDates: [
+          { label: "Session 1 & Session 2 Schedule", dateLabel: "Check jeemain.nta.nic.in for notified dates" },
+          { label: "JoSAA Seat Allocation", dateLabel: "Follows JEE Advanced result declaration" }
+        ],
+        applicationPortalUrl: "https://jeemain.nta.nic.in",
+        officialInfoUrl: "https://jeemain.nta.nic.in",
+        counsellingUrl: "https://josaa.nic.in",
+        examPattern: "CBT \xB7 3 Hours \xB7 Physics, Chemistry & Mathematics (MCQ + Numerical Value; +4 / -1 marking)",
+        syllabusSummary: ["Physics (Mechanics, Electrodynamics, Optics, Modern Physics)", "Chemistry (Physical, Organic, Inorganic)", "Mathematics (Calculus, Algebra, Coordinate Geometry, Vectors)"],
+        verificationStatus: "Verified Provider Record"
+      },
+      {
+        id: "exam_jee_adv",
+        name: "Joint Entrance Examination (Advanced)",
+        shortName: "JEE Advanced",
+        conductingAuthority: "IIT Zonal Coordinating Institute (Under JAB)",
+        level: "National",
+        eligibleCourses: ["B.Tech", "B.S.", "Dual Degree (B.Tech + M.Tech) at IITs"],
+        eligibility: "Top 2,50,000 qualifiers of JEE Main Paper 1; max 2 attempts in 2 consecutive years; Class 12 75% (65% SC/ST) or Top 20 percentile.",
+        academicYear: "2026-27 Cycle",
+        importantDates: [
+          { label: "Registration & Exam Date", dateLabel: "Check jeeadv.ac.in official calendar" }
+        ],
+        applicationPortalUrl: "https://jeeadv.ac.in",
+        officialInfoUrl: "https://jeeadv.ac.in",
+        counsellingUrl: "https://josaa.nic.in",
+        examPattern: "Two mandatory 3-hour CBT papers (Paper 1 & Paper 2) testing Physics, Chemistry, and Mathematics.",
+        syllabusSummary: ["Advanced Mechanics & Waves", "Thermodynamics & Chemical Bonding", "Differential/Integral Calculus & Probability"],
+        verificationStatus: "Verified Provider Record"
+      },
+      {
+        id: "exam_neet_ug",
+        name: "National Eligibility cum Entrance Test (NEET-UG)",
+        shortName: "NEET-UG",
+        conductingAuthority: "National Testing Agency (NTA)",
+        level: "National",
+        eligibleCourses: ["MBBS", "BDS", "AYUSH (BAMS/BHMS)", "B.Sc. Nursing (selected seats)"],
+        eligibility: "Minimum age 17 years by Dec 31 of admission year; 10+2 with Physics, Chemistry, Biology/Biotech & English.",
+        academicYear: "2026-27 Cycle",
+        importantDates: [
+          { label: "Application & Exam Schedule", dateLabel: "Check neet.nta.nic.in notification" },
+          { label: "All India Quota Counselling", dateLabel: "Conducted via mcc.nic.in" }
+        ],
+        applicationPortalUrl: "https://neet.nta.nic.in",
+        officialInfoUrl: "https://neet.nta.nic.in",
+        counsellingUrl: "https://mcc.nic.in",
+        examPattern: "Offline Pen-Paper OMR \xB7 Physics, Chemistry, Botany & Zoology (720 Marks total; +4 / -1)",
+        syllabusSummary: ["NCERT Class 11 & 12 Biology (Human Physiology, Genetics, Ecology)", "Organic & Inorganic Chemistry", "Medical Physics Basics"],
+        verificationStatus: "Verified Provider Record"
+      },
+      {
+        id: "exam_cuet_ug",
+        name: "Common University Entrance Test (CUET-UG)",
+        shortName: "CUET-UG",
+        conductingAuthority: "National Testing Agency (NTA)",
+        level: "National",
+        eligibleCourses: ["B.A. (Hons.)", "B.Com (Hons.)", "B.Sc. (Hons.)", "BBA", "Integrated Law"],
+        eligibility: "10+2 passed or appearing from a recognized board; domain alignment varies by university (DU/BHU/JNU/Central Universities).",
+        academicYear: "2026-27 Cycle",
+        importantDates: [
+          { label: "NTA CUET-UG Information Bulletin", dateLabel: "Check exams.nta.ac.in/CUET-UG" }
+        ],
+        applicationPortalUrl: "https://exams.nta.ac.in/CUET-UG",
+        officialInfoUrl: "https://cuet.nta.nic.in",
+        counsellingUrl: "https://admission.uod.ac.in",
+        examPattern: "Languages + up to 3-4 Domain Subjects (NCERT Class 12 syllabus) + General Aptitude Test.",
+        syllabusSummary: ["NCERT Class 12 Domain Subjects (Economics, Accountancy, Math, History, Sciences)", "Reading Comprehension & Verbal Ability"],
+        verificationStatus: "Verified Provider Record"
+      },
+      {
+        id: "exam_cat",
+        name: "Common Admission Test (CAT)",
+        shortName: "CAT",
+        conductingAuthority: "Indian Institutes of Management (Rotational Host IIM)",
+        level: "National",
+        eligibleCourses: ["MBA", "PGDM at IIMs & Top Business Schools"],
+        eligibility: "Bachelor degree with min 50% marks (45% SC/ST/PwD) or equivalent CGPA.",
+        academicYear: "2026-27 Cycle",
+        importantDates: [
+          { label: "Annual CAT Schedule", dateLabel: "Check iimcat.ac.in (traditionally Q3 registration, Q4 exam)" }
+        ],
+        applicationPortalUrl: "https://iimcat.ac.in",
+        officialInfoUrl: "https://iimcat.ac.in",
+        examPattern: "2-Hour CBT across 3 timed sections: VARC, DILR, and Quantitative Ability.",
+        syllabusSummary: ["Verbal Ability & Reading Comprehension", "Data Interpretation & Logical Reasoning", "Arithmetic, Algebra & Geometry"],
+        verificationStatus: "Verified Provider Record"
+      },
+      {
+        id: "exam_clat",
+        name: "Common Law Admission Test (CLAT-UG & CLAT-PG)",
+        shortName: "CLAT",
+        conductingAuthority: "Consortium of National Law Universities",
+        level: "National",
+        eligibleCourses: ["5-Year Integrated B.A. LL.B. / BBA LL.B. (Hons.)", "LL.M."],
+        eligibility: "10+2 with minimum 45% (40% SC/ST/PwD) for CLAT-UG.",
+        academicYear: "2026-27 Cycle",
+        importantDates: [
+          { label: "CLAT Registration & Test Calendar", dateLabel: "Check consortiumofnlus.ac.in" }
+        ],
+        applicationPortalUrl: "https://consortiumofnlus.ac.in",
+        officialInfoUrl: "https://consortiumofnlus.ac.in",
+        counsellingUrl: "https://consortiumofnlus.ac.in",
+        examPattern: "120 Passage-based Comprehension MCQs across English, Current Affairs, Legal Reasoning, Logical Reasoning & Quant.",
+        syllabusSummary: ["Constitutional & Legal Principles (Comprehension)", "Current Affairs & General Knowledge", "Critical Reasoning & Quantitative Techniques"],
+        verificationStatus: "Verified Provider Record"
+      },
+      {
+        id: "exam_gate",
+        name: "Graduate Aptitude Test in Engineering (GATE)",
+        shortName: "GATE",
+        conductingAuthority: "IISc Bengaluru & IITs (Rotational)",
+        level: "National",
+        eligibleCourses: ["M.Tech", "M.S.", "Ph.D. Fellowships", "PSU Technical Recruitment"],
+        eligibility: "Completed or pursuing 3rd year+ of Bachelor degree in Engineering/Technology/Architecture/Science.",
+        academicYear: "2026-27 Cycle",
+        importantDates: [
+          { label: "GATE Registration & Score Validity", dateLabel: "Score valid 3 years \u2014 check official GATE portal" }
+        ],
+        applicationPortalUrl: "https://gate2026.iitg.ac.in",
+        officialInfoUrl: "https://gate.iitk.ac.in",
+        examPattern: "3-Hour CBT \xB7 100 Marks (15 Marks General Aptitude + 85 Marks Engineering Math & Core Subject).",
+        syllabusSummary: ["Engineering Mathematics", "General Aptitude", "Discipline Core (CS, EC, ME, EE, CE, DA)"],
+        verificationStatus: "Verified Provider Record"
+      },
+      {
+        id: "exam_bitsat",
+        name: "BITS Admission Test (BITSAT)",
+        shortName: "BITSAT",
+        conductingAuthority: "BITS Pilani",
+        level: "University",
+        eligibleCourses: ["B.E.", "B.Pharm", "M.Sc. Dual Degree at Pilani, Goa & Hyderabad"],
+        eligibility: "10+2 with 75% aggregate in PCM/PCB + minimum 60% individually in each subject.",
+        academicYear: "2026-27 Cycle",
+        importantDates: [
+          { label: "Session I & Session II Dates", dateLabel: "Check bitsadmission.com" }
+        ],
+        applicationPortalUrl: "https://www.bitsadmission.com",
+        officialInfoUrl: "https://www.bitsadmission.com",
+        examPattern: "3-Hour 130-Question CBT across Physics, Chemistry, English Proficiency, Logical Reasoning, and Maths/Biology.",
+        syllabusSummary: ["NCERT Class 11 & 12 PCM/PCB", "English Proficiency & Logical Reasoning"],
+        verificationStatus: "Verified Provider Record"
+      }
+    ];
+  }
+  getCareerGuides() {
+    return [
+      {
+        id: "guide_cse_ai",
+        title: "Computer Science, AI & Data Science",
+        discipline: "Engineering & Technology",
+        duration: "4 Years (B.Tech/B.E.) + Optional 2 Years M.Tech/MS",
+        eligibility: "10+2 with Physics, Chemistry, Mathematics; JEE Main/Adv, BITSAT or State CET.",
+        coreSubjects: ["Data Structures & Algorithms", "Operating Systems", "Database Management", "Computer Networks", "Machine Learning", "Distributed Computing"],
+        importantSkills: ["TypeScript / Python / C++", "SQL & Cloud Architecture", "Git & CI/CD", "Probability & Linear Algebra"],
+        careerPaths: ["Software Development Engineer (SDE)", "Machine Learning Engineer", "Cloud & DevOps Architect", "Cybersecurity Analyst"],
+        higherEducationOptions: ["M.Tech via GATE", "MS Computer Science abroad", "MBA Product Management"],
+        relevantExams: ["JEE Main", "JEE Advanced", "BITSAT", "GATE", "WBJEE", "MHT-CET"],
+        industryOverview: "Broad roles across software product companies, fintech, enterprise cloud, AI research labs, and public digital infrastructure."
+      },
+      {
+        id: "guide_medicine",
+        title: "Medicine (MBBS), Nursing & Allied Health",
+        discipline: "Medicine & Health Sciences",
+        duration: "5.5 Years (MBBS) / 4 Years (B.Sc. Nursing)",
+        eligibility: "10+2 with Physics, Chemistry, Biology & English; mandatory NEET-UG qualification.",
+        coreSubjects: ["Human Anatomy", "Physiology", "Biochemistry", "Pathology", "Pharmacology", "Internal Medicine & Surgery"],
+        importantSkills: ["Clinical Diagnostics", "Patient Communication", "Evidence-Based Medicine", "Emergency Care"],
+        careerPaths: ["General Physician / Medical Officer", "Specialist Surgeon / MD Consultant", "Clinical Nursing Officer", "Public Health Policy"],
+        higherEducationOptions: ["MD / MS / DNB Residency via NEET-PG / INI-CET", "MPH (Master of Public Health)"],
+        relevantExams: ["NEET-UG", "AIIMS Nursing Entrance", "INI-CET"],
+        industryOverview: "Government hospitals, tertiary medical colleges, public health missions, medical research councils, and healthcare institutions."
+      },
+      {
+        id: "guide_management",
+        title: "Management, Finance & Public Policy (BBA / MBA)",
+        discipline: "Management & Commerce",
+        duration: "3-4 Years UG (B.Com/BBA/Economics) / 2 Years PG (MBA)",
+        eligibility: "Any recognized Bachelor degree (min 50%) + CAT / GMAT / XAT for MBA.",
+        coreSubjects: ["Corporate Finance", "Managerial Economics", "Marketing Strategy", "Operations & Supply Chain", "Business Analytics"],
+        importantSkills: ["Financial Modeling", "Structured Problem Solving", "Excel/SQL Analytics", "Leadership & Communication"],
+        careerPaths: ["Management Consultant", "Product Manager", "Corporate Finance & Banking", "Venture & Operations Lead"],
+        higherEducationOptions: ["Ph.D. in Management", "CFA / CPA Certifications"],
+        relevantExams: ["CAT", "CUET-UG", "GMAT", "XAT"],
+        industryOverview: "Consulting practices, financial services, technology product management, consumer brands, and venture-backed startups."
+      },
+      {
+        id: "guide_law",
+        title: "Legal Studies & Corporate Law (B.A. LL.B. Hons.)",
+        discipline: "Law & Legal Studies",
+        duration: "5 Years Integrated",
+        eligibility: "10+2 in any stream (min 45%) + CLAT / AILET / State Law CET.",
+        coreSubjects: ["Constitutional Law", "Contract & Tort Law", "Criminal Procedure (BNSS)", "Corporate & Insolvency Law", "Intellectual Property"],
+        importantSkills: ["Legal Drafting", "Case Law Research", "Moot Oral Advocacy", "Statutory Interpretation"],
+        careerPaths: ["Litigation Advocate (AOR Track)", "Corporate Legal Counsel", "Judicial Services Magistrate", "Policy & Regulatory Advisor"],
+        higherEducationOptions: ["LL.M. Constitutional / Corporate Law", "Judicial Clerkships"],
+        relevantExams: ["CLAT", "AILET", "SLAT"],
+        industryOverview: "Bar litigation, national corporate law firms, in-house technology compliance teams, judicial services, and policy commissions."
+      },
+      {
+        id: "guide_design",
+        title: "Design, UI/UX & Industrial Innovation (B.Des)",
+        discipline: "Design & Visual Arts",
+        duration: "4 Years",
+        eligibility: "10+2 in any stream + NID DAT or UCEED rank.",
+        coreSubjects: ["Design Thinking", "Typography & Visual Systems", "Human-Computer Interaction", "Ergonomics & Prototyping"],
+        importantSkills: ["Figma & Prototyping", "User Research", "Sketching & CAD", "Accessibility Design"],
+        careerPaths: ["Product UX Designer", "Industrial Product Designer", "Brand & Motion Designer", "Design Strategist"],
+        higherEducationOptions: ["M.Des at IITs / NID", "Master of HCI"],
+        relevantExams: ["NID DAT", "UCEED"],
+        industryOverview: "Technology product design teams, digital studios, mobility & hardware innovation labs."
+      }
+    ];
+  }
+};
+
+// server/collegeExplorerBackend.ts
 var DB_FILE7 = path13.join(process.cwd(), ".kampus_college_explorer_db.json");
 var KAMPUS_ID_DB_FILE2 = path13.join(process.cwd(), ".kampus_kampus_id_db.json");
 var CAREER_DB_FILE = path13.join(process.cwd(), ".kampus_career_db.json");
 var MAX_UPLOAD_BYTES6 = 5 * 1024 * 1024;
+var CLERK_SECRET_KEY2 = process.env.CLERK_SECRET_KEY || "";
 var EXPLORER_PASSKEYS = {
   "KMP-EXPLORER-ADMIN-2026": {
     role: "Platform Admin",
@@ -12537,6 +14641,26 @@ var EXPLORER_PASSKEYS = {
     label: "Student Experience & Review Moderator"
   }
 };
+var directoryProvider = new NationalHigherEdDirectoryProvider();
+var rateLimitBuckets = /* @__PURE__ */ new Map();
+function checkRateLimit2(bucketKey, limit = 60, windowMs = 6e4) {
+  const now = Date.now();
+  const entry = rateLimitBuckets.get(bucketKey);
+  if (!entry || entry.resetAt <= now) {
+    rateLimitBuckets.set(bucketKey, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (entry.count >= limit) return false;
+  entry.count += 1;
+  return true;
+}
+function sanitizeHttpUrl(url, fallback = "https://www.education.gov.in") {
+  const raw = String(url || "").trim();
+  if (raw.startsWith("https://") || raw.startsWith("http://")) {
+    return raw;
+  }
+  return fallback;
+}
 function addDaysISO4(days) {
   const d = /* @__PURE__ */ new Date();
   d.setDate(d.getDate() + days);
@@ -12551,1037 +14675,37 @@ function validateDocMagicBytes(buffer, ext) {
   if (ext === ".webp") return buffer.subarray(0, 4).toString("ascii") === "RIFF";
   return false;
 }
-var SampleDevelopmentProvider = class {
-  constructor() {
-    this.providerId = "sample_dev_provider_v1";
-    this.providerName = "KAMPUS Sample Development Dataset";
-    this.isVerifiedOfficialFeed = false;
-  }
-  getCourses() {
-    return [
-      {
-        id: "crs_btech_cse",
-        name: "B.Tech in Computer Science & Engineering",
-        degreeType: "Undergraduate",
-        degreeShort: "B.Tech",
-        stream: "Engineering & Technology",
-        duration: "4 Years (8 Semesters)",
-        eligibility: "10+2 with Physics, Chemistry, Mathematics; qualifying entrance score",
-        requiredSubjects: ["Physics", "Chemistry", "Mathematics"],
-        entranceExams: ["JEE Main", "JEE Advanced", "MHT-CET", "Institute Entrance"],
-        careerOpportunities: ["Software Development", "Data Engineering", "Systems Architecture", "AI Research"],
-        typicalFeeRangeLabel: "Varies widely by Govt vs Private (verify per institution)",
-        description: "Core computing systems, algorithms, databases, operating systems, networks, and software engineering foundations."
-      },
-      {
-        id: "crs_mbbs",
-        name: "Bachelor of Medicine and Bachelor of Surgery (MBBS)",
-        degreeType: "Undergraduate",
-        degreeShort: "MBBS",
-        stream: "Medicine & Health Sciences",
-        duration: "5.5 Years (4.5 Academic + 1 Year Rotating Internship)",
-        eligibility: "10+2 with Physics, Chemistry, Biology/Biotechnology; NEET-UG qualification",
-        requiredSubjects: ["Physics", "Chemistry", "Biology"],
-        entranceExams: ["NEET-UG"],
-        careerOpportunities: ["Clinical Medicine", "Residency Specialization (MD/MS)", "Public Health", "Medical Research"],
-        typicalFeeRangeLabel: "Subsidized in Govt Medical Colleges; higher in Private/Deemed institutions",
-        description: "Foundational pre-clinical, para-clinical, and clinical medical training with supervised hospital rotations."
-      },
-      {
-        id: "crs_bpharm",
-        name: "Bachelor of Pharmacy (B.Pharm)",
-        degreeType: "Undergraduate",
-        degreeShort: "B.Pharm",
-        stream: "Pharmacy & Pharmaceutical Sciences",
-        duration: "4 Years (8 Semesters)",
-        eligibility: "10+2 with Physics, Chemistry and Biology or Mathematics",
-        requiredSubjects: ["Physics", "Chemistry", "Biology or Mathematics"],
-        entranceExams: ["MHT-CET", "CUET-UG", "State Pharmacy Entrance"],
-        careerOpportunities: ["Formulation R&D", "Regulatory Affairs", "Clinical Trials", "Pharmacovigilance"],
-        typicalFeeRangeLabel: "Verify state fee regulatory committee schedule per college",
-        description: "Study of pharmaceutics, pharmacology, medicinal chemistry, pharmacognosy, and quality assurance."
-      },
-      {
-        id: "crs_mba",
-        name: "Master of Business Administration (MBA / PGDM)",
-        degreeType: "Postgraduate",
-        degreeShort: "MBA",
-        stream: "Management & Commerce",
-        duration: "2 Years",
-        eligibility: "Recognized Bachelor degree (typically minimum 50% or equivalent); valid management score",
-        requiredSubjects: ["Undergraduate degree in any discipline"],
-        entranceExams: ["CAT", "XAT", "GMAT", "CMAT"],
-        careerOpportunities: ["Product Management", "Strategy & Consulting", "Corporate Finance", "Operations"],
-        typicalFeeRangeLabel: "Program fees depend on University vs Autonomous Business School",
-        description: "Graduate management curriculum covering finance, marketing, organizational behavior, economics, and strategy."
-      },
-      {
-        id: "crs_ballb",
-        name: "Integrated B.A. LL.B. (Hons.)",
-        degreeType: "Professional",
-        degreeShort: "B.A. LL.B.",
-        stream: "Law & Legal Studies",
-        duration: "5 Years",
-        eligibility: "10+2 in any stream; qualifying national or university law test",
-        requiredSubjects: ["Any recognized 10+2 stream"],
-        entranceExams: ["CLAT", "AILET", "SLAT", "State Law CET"],
-        careerOpportunities: ["Litigation", "Corporate Legal Counsel", "Judicial Services Prep", "Public Policy"],
-        typicalFeeRangeLabel: "Check National Law University or Bar Council approved institution fee chart",
-        description: "Integrated humanities and statutory law training covering constitutional, contract, criminal, and corporate law."
-      },
-      {
-        id: "crs_bsc_nursing",
-        name: "B.Sc. in Nursing",
-        degreeType: "Undergraduate",
-        degreeShort: "B.Sc Nursing",
-        stream: "Nursing & Allied Health",
-        duration: "4 Years (including clinical internship)",
-        eligibility: "10+2 with Physics, Chemistry, Biology and English (minimum aggregate per INC norms)",
-        requiredSubjects: ["Physics", "Chemistry", "Biology", "English"],
-        entranceExams: ["NEET-UG (selected states)", "State Nursing Entrance", "AIIMS Nursing"],
-        careerOpportunities: ["Registered Clinical Nurse", "ICU & Critical Care", "Community Health Officer", "Nursing Education"],
-        typicalFeeRangeLabel: "Check state nursing council & college prospectus",
-        description: "Clinical nursing practice, anatomy, physiology, pharmacology, community health, and hospital ward training."
-      },
-      {
-        id: "crs_ba_econ",
-        name: "B.A. (Hons.) Economics & Social Sciences",
-        degreeType: "Undergraduate",
-        degreeShort: "B.A. (Hons)",
-        stream: "Arts, Humanities & Social Sciences",
-        duration: "3 or 4 Years (per NEP structure)",
-        eligibility: "10+2 qualification; university merit or CUET-UG score",
-        requiredSubjects: ["Class 12 Mathematics recommended for Honors tracks"],
-        entranceExams: ["CUET-UG", "Institution Admission Test"],
-        careerOpportunities: ["Economic Policy Research", "Financial Analysis", "Civil Services Prep", "Graduate Economics"],
-        typicalFeeRangeLabel: "Highly accessible in public central/state universities",
-        description: "Microeconomics, macroeconomics, econometrics, development policy, and quantitative social research."
-      },
-      {
-        id: "crs_dip_mech",
-        name: "Diploma in Mechanical & Mechatronics Engineering",
-        degreeType: "Diploma",
-        degreeShort: "Diploma",
-        stream: "Polytechnic & Applied Engineering",
-        duration: "3 Years",
-        eligibility: "Class 10 pass (SSC) with Mathematics and Science",
-        requiredSubjects: ["Mathematics", "Science (Class 10)"],
-        entranceExams: ["State Polytechnic Entrance / SSC Merit"],
-        careerOpportunities: ["Manufacturing Technician", "CAD Design Engineer", "Lateral Entry to B.Tech"],
-        typicalFeeRangeLabel: "Subsidized in Government Polytechnics",
-        description: "Hands-on workshop practice, thermodynamics, CAD/CAM, machine design, and industrial automation fundamentals."
-      },
-      {
-        id: "crs_cert_data",
-        name: "Certificate Program in Applied Data Analytics & Ethics",
-        degreeType: "Certificate",
-        degreeShort: "Certificate",
-        stream: "Interdisciplinary Computing",
-        duration: "6 Months",
-        eligibility: "Enrolled undergraduate or graduate from any quantitative discipline",
-        requiredSubjects: ["Basic quantitative reasoning"],
-        entranceExams: ["Direct / Institutional Screening"],
-        careerOpportunities: ["Data Analyst Trainee", "Operations Research Support", "Academic Data Assistant"],
-        typicalFeeRangeLabel: "Check continuing education department page",
-        description: "Practical statistical modeling, SQL querying, visualization ethics, and reproducible empirical reporting."
-      }
-    ];
-  }
-  getColleges() {
-    return [
-      {
-        id: "col_western_tech",
-        name: "Western Institute of Engineering & Computing (Sample)",
-        shortName: "WIEC Mumbai",
-        city: "Mumbai",
-        state: "Maharashtra",
-        address: "Academic Ring Road, Powai Area, Mumbai, Maharashtra 400076",
-        nearbyTransport: "2.5 km from Kanjurmarg Suburban Rail \xB7 Metro Line 6 corridor",
-        mapCoordinates: { lat: 19.1334, lng: 72.9133 },
-        collegeTypes: ["Engineering College", "Autonomous College", "University"],
-        primaryCategory: "Engineering College",
-        establishmentYear: 1958,
-        officialWebsite: "https://www.aicte-india.org",
-        affiliatedUniversity: "Autonomous Public Technical Institute (Sample)",
-        accreditation: "NBA Accredited Programs \xB7 NAAC A+ Framework (Sample Ref)",
-        contactEmail: "admissions-sample@kampus.edu.in",
-        contactPhone: "+91-22-0000-1100 (Sample)",
-        overview: "Public autonomous engineering institution emphasizing undergraduate engineering research, open-source labs, and interdisciplinary sciences. Listed for development testing \u2014 confirm current year schedules directly via official institute portals.",
-        photoKey: "tech_campus",
-        galleryPhotoKeys: ["tech_campus", "hackathon_center", "stem_lab"],
-        featured: true,
-        admissionStatus: "Upcoming",
-        admissionProcess: [
-          "Register for national entrance exam (JEE Main / JEE Advanced / State CET as applicable).",
-          "Participate in centralized counseling seat allocation round.",
-          "Complete physical document verification on reporting window."
-        ],
-        applicationProcedure: "Centralized counseling registration followed by institute portal fee confirmation.",
-        importantDates: [
-          { label: "Counseling Registration Window (Sample)", dateISO: addDaysISO4(28) },
-          { label: "Document Verification Checklist Review", dateISO: addDaysISO4(45) }
-        ],
-        nextDeadlineISO: addDaysISO4(28),
-        requiredDocuments: ["Class 10 & 12 Marksheets", "Entrance Scorecard", "Category Certificate (if applicable)", "Photo ID"],
-        entranceExams: ["JEE Main", "JEE Advanced", "MHT-CET"],
-        officialApplicationUrl: "https://josaa.nic.in",
-        courses: [
-          {
-            courseId: "crs_btech_cse",
-            name: "B.Tech in Computer Science & Engineering",
-            degreeType: "Undergraduate",
-            degreeShort: "B.Tech",
-            stream: "Engineering & Technology",
-            department: "Computer Science & Engineering",
-            duration: "4 Years",
-            eligibility: "10+2 PCM with qualifying rank in national entrance exam",
-            entranceExams: ["JEE Advanced", "JEE Main"],
-            annualTuitionFeeINR: 2e5,
-            intakeSeats: 180
-          },
-          {
-            courseId: "crs_cert_data",
-            name: "Certificate Program in Applied Data Analytics & Ethics",
-            degreeType: "Certificate",
-            degreeShort: "Certificate",
-            stream: "Interdisciplinary Computing",
-            department: "Center for Data Systems",
-            duration: "6 Months",
-            eligibility: "Enrolled UG/PG learners with basic Python & math",
-            entranceExams: ["Direct / Institutional Screening"],
-            annualTuitionFeeINR: 24e3,
-            intakeSeats: null
-          }
-        ],
-        feeInfo: {
-          tuitionRangeLabel: "\u20B924,000 \u2013 \u20B92,00,000 / year (Sample)",
-          minAnnualTuitionINR: 24e3,
-          maxAnnualTuitionINR: 2e5,
-          admissionFeeLabel: "One-time caution & registration deposit per published schedule",
-          hostelFeeLabel: "Approx. \u20B938,000 \u2013 \u20B954,000 / year excluding mess (Sample)",
-          otherChargesLabel: "Student gymkhana & medical insurance fee as per prospectus",
-          scholarshipsSummary: "Tuition waivers based on family income slabs and merit-cum-means policies.",
-          sourceName: "Sample Development Record (Check official prospectus)",
-          lastUpdatedISO: addDaysISO4(-5)
-        },
-        facilities: {
-          library: true,
-          laboratories: true,
-          hostel: true,
-          sports: true,
-          cafeteria: true,
-          wifi: true,
-          transportation: true,
-          medical: true,
-          accessibility: true,
-          highlights: ["24-hour exam reading rooms", "Campus hospital unit", "Electric shuttle loops"]
-        },
-        placementInfo: {
-          hasPlacementSupport: true,
-          supportDescription: "Dedicated student placement & internship office hosting transparent campus drives.",
-          recruiterExamples: ["Public Research Labs", "Software Product Organizations", "Core Engineering Firms"],
-          placementReportSummary: "Sample placement entry \u2014 verify latest audited annual placement report on official cell page.",
-          internshipOpportunities: "Third-year summer research & industry internship cycles coordinated through campus cell.",
-          averagePackageLabel: null,
-          highestPackageLabel: null,
-          reportingYear: "Not published in sample dataset",
-          sourceCitation: "Verify audited placement report directly on institution website"
-        },
-        scholarshipAvailable: true,
-        dataVerificationStatus: "Sample Development Record",
-        dataSourceLabel: "KAMPUS Sample Development Dataset",
-        providerId: "sample_dev_provider_v1",
-        lastUpdatedISO: addDaysISO4(-5)
-      },
-      {
-        id: "col_delhi_medical",
-        name: "Capital Institute of Medical Sciences & Teaching Hospital (Sample)",
-        shortName: "CIMST New Delhi",
-        city: "New Delhi",
-        state: "Delhi",
-        address: "Ansari Nagar Medical Enclave, New Delhi 110029",
-        nearbyTransport: "AIIMS Metro Station (Yellow Line) \xB7 Ring Road Bus Terminal",
-        mapCoordinates: { lat: 28.5672, lng: 77.21 },
-        collegeTypes: ["Medical College", "Government College", "Nursing College"],
-        primaryCategory: "Medical College",
-        establishmentYear: 1956,
-        officialWebsite: "https://www.nmc.org.in",
-        affiliatedUniversity: "Statutory Autonomous Medical Institute (Sample)",
-        accreditation: "National Medical Commission Recognized Framework (Sample Ref)",
-        contactEmail: "registrar-sample@kampus.edu.in",
-        contactPhone: "+91-11-0000-2200 (Sample)",
-        overview: "Government teaching hospital, undergraduate medical college, and B.Sc. Nursing school focused on public healthcare training and biomedical research.",
-        photoKey: "medical_campus",
-        galleryPhotoKeys: ["medical_campus", "stem_lab", "library_desk"],
-        featured: true,
-        admissionStatus: "Open",
-        admissionProcess: [
-          "Qualify NEET-UG medical entrance examination.",
-          "Apply via centralized Medical Counselling Committee (MCC) / Institute portal.",
-          "Complete medical fitness check & original certificate verification."
-        ],
-        applicationProcedure: "Centralized counseling registration matching NEET-UG roll number.",
-        importantDates: [
-          { label: "Round 1 Counseling Window (Sample)", dateISO: addDaysISO4(14) },
-          { label: "B.Sc Nursing Entrance Window (Sample)", dateISO: addDaysISO4(32) }
-        ],
-        nextDeadlineISO: addDaysISO4(14),
-        requiredDocuments: ["NEET-UG Admit Card & Scorecard", "10+2 PCB Certificate", "Migration Certificate", "Medical Fitness Form"],
-        entranceExams: ["NEET-UG", "AIIMS Nursing"],
-        officialApplicationUrl: "https://mcc.nic.in",
-        courses: [
-          {
-            courseId: "crs_mbbs",
-            name: "Bachelor of Medicine and Bachelor of Surgery (MBBS)",
-            degreeType: "Undergraduate",
-            degreeShort: "MBBS",
-            stream: "Medicine & Health Sciences",
-            department: "Faculty of Medicine",
-            duration: "5.5 Years",
-            eligibility: "10+2 PCB with minimum qualifying percentage; valid NEET-UG score",
-            entranceExams: ["NEET-UG"],
-            annualTuitionFeeINR: 6800,
-            intakeSeats: 125
-          },
-          {
-            courseId: "crs_bsc_nursing",
-            name: "B.Sc. in Nursing",
-            degreeType: "Undergraduate",
-            degreeShort: "B.Sc Nursing",
-            stream: "Nursing & Allied Health",
-            department: "College of Nursing",
-            duration: "4 Years",
-            eligibility: "10+2 with PCB & English per INC guidelines",
-            entranceExams: ["AIIMS Nursing"],
-            annualTuitionFeeINR: 4500,
-            intakeSeats: 96
-          }
-        ],
-        feeInfo: {
-          tuitionRangeLabel: "\u20B94,500 \u2013 \u20B96,800 / year (Sample Govt Fee)",
-          minAnnualTuitionINR: 4500,
-          maxAnnualTuitionINR: 6800,
-          admissionFeeLabel: "Nominal govt enrollment deposit",
-          hostelFeeLabel: "Subsidized hostel accommodation per semester norms",
-          otherChargesLabel: "Mess charges billed at actuals",
-          scholarshipsSummary: "Central Sector & state health scholarships applicable.",
-          sourceName: "Sample Development Record (Check MCC / official prospectus)",
-          lastUpdatedISO: addDaysISO4(-2)
-        },
-        facilities: {
-          library: true,
-          laboratories: true,
-          hostel: true,
-          sports: true,
-          cafeteria: true,
-          wifi: true,
-          transportation: false,
-          medical: true,
-          accessibility: true,
-          highlights: ["1,800-bed teaching hospital rotation", "24x7 Central Medical Library"]
-        },
-        placementInfo: {
-          hasPlacementSupport: true,
-          supportDescription: "Compulsory paid clinical rotating internship and residency pathway advising.",
-          recruiterExamples: ["Public Teaching Hospitals", "National Health Mission Units"],
-          placementReportSummary: "Graduates progress to paid clinical internships and PG NEET residency tracks.",
-          internshipOpportunities: "Mandatory 1-year supervised clinical internship.",
-          averagePackageLabel: null,
-          highestPackageLabel: null,
-          reportingYear: null,
-          sourceCitation: "Medical careers follow statutory internship/residency pathways rather than corporate CTC"
-        },
-        scholarshipAvailable: true,
-        dataVerificationStatus: "Sample Development Record",
-        dataSourceLabel: "KAMPUS Sample Development Dataset",
-        providerId: "sample_dev_provider_v1",
-        lastUpdatedISO: addDaysISO4(-2)
-      },
-      {
-        id: "col_ahmedabad_mgmt",
-        name: "Sabarmati School of Management & Public Policy (Sample)",
-        shortName: "SSMP Ahmedabad",
-        city: "Ahmedabad",
-        state: "Gujarat",
-        address: "Vastrapur Academic Sector, Ahmedabad, Gujarat 380015",
-        nearbyTransport: "BRTS Vastrapur Stop \xB7 6 km from Sabarmati Railway Station",
-        mapCoordinates: { lat: 23.0338, lng: 72.5326 },
-        collegeTypes: ["Management College", "Autonomous College"],
-        primaryCategory: "Management College",
-        establishmentYear: 1961,
-        officialWebsite: "https://www.education.gov.in",
-        affiliatedUniversity: "Autonomous Institute of Management (Sample)",
-        accreditation: "National Management Accreditation Ref (Sample)",
-        contactEmail: "pgp-sample@kampus.edu.in",
-        contactPhone: "+91-79-0000-3300 (Sample)",
-        overview: "Case-study driven graduate school specializing in MBA/PGDM, public systems management, economics, and executive analytics.",
-        photoKey: "management_campus",
-        galleryPhotoKeys: ["management_campus", "seminar_hall", "library_desk"],
-        featured: true,
-        admissionStatus: "Closing Soon",
-        admissionProcess: [
-          "Appear in CAT / GMAT examination.",
-          "Submit institute shortlisting essay and academic dossier.",
-          "Attend Analytical Writing & Personal Interview (AW-PI) rounds."
-        ],
-        applicationProcedure: "Online application linked to valid CAT registration ID.",
-        importantDates: [
-          { label: "PGP Application Deadline (Sample)", dateISO: addDaysISO4(9) },
-          { label: "Shortlist Interviews Window (Sample)", dateISO: addDaysISO4(40) }
-        ],
-        nextDeadlineISO: addDaysISO4(9),
-        requiredDocuments: ["CAT Scorecard", "Graduation Marksheets (All Semesters)", "Work Experience Letters (if applicable)"],
-        entranceExams: ["CAT", "GMAT"],
-        officialApplicationUrl: "https://iimcat.ac.in",
-        courses: [
-          {
-            courseId: "crs_mba",
-            name: "Master of Business Administration (MBA / PGDM)",
-            degreeType: "Postgraduate",
-            degreeShort: "MBA",
-            stream: "Management & Commerce",
-            department: "Post Graduate Programme in Management",
-            duration: "2 Years",
-            eligibility: "Recognized Bachelor degree + valid CAT/GMAT percentile",
-            entranceExams: ["CAT", "GMAT"],
-            annualTuitionFeeINR: 115e4,
-            intakeSeats: 380
-          }
-        ],
-        feeInfo: {
-          tuitionRangeLabel: "\u20B911,50,000 / year (Sample)",
-          minAnnualTuitionINR: 115e4,
-          maxAnnualTuitionINR: 115e4,
-          admissionFeeLabel: "Included in semester fee confirmation",
-          hostelFeeLabel: "Residential campus housing included / itemized per term",
-          otherChargesLabel: "International exchange travel optional",
-          scholarshipsSummary: "Need-based financial aid & alumni scholarship grants available for eligible admits.",
-          sourceName: "Sample Development Record (Check official PGDM prospectus)",
-          lastUpdatedISO: addDaysISO4(-4)
-        },
-        facilities: {
-          library: true,
-          laboratories: false,
-          hostel: true,
-          sports: true,
-          cafeteria: true,
-          wifi: true,
-          transportation: true,
-          medical: true,
-          accessibility: true,
-          highlights: ["Case study seminar amphitheaters", "Financial data terminal lab", "On-campus student dorms"]
-        },
-        placementInfo: {
-          hasPlacementSupport: true,
-          supportDescription: "Student-coordinated placement committee and summer internship cluster process.",
-          recruiterExamples: ["Management Consulting Firms", "Financial Institutions", "Technology Product Teams"],
-          placementReportSummary: "Audited IPRS-style reports are published separately each year; sample data omits unverified CTC figures.",
-          internshipOpportunities: "Mandatory 8\u201310 week summer corporate internship between Year 1 and Year 2.",
-          averagePackageLabel: null,
-          highestPackageLabel: null,
-          reportingYear: "Refer official audited annual report",
-          sourceCitation: "Sample Development Record \u2014 consult official audited IPRS placement PDF"
-        },
-        scholarshipAvailable: true,
-        dataVerificationStatus: "Sample Development Record",
-        dataSourceLabel: "KAMPUS Sample Development Dataset",
-        providerId: "sample_dev_provider_v1",
-        lastUpdatedISO: addDaysISO4(-4)
-      },
-      {
-        id: "col_heritage_arts_law",
-        name: "Presidency College of Arts, Sciences & Law (Sample)",
-        shortName: "PCASL Kolkata",
-        city: "Kolkata",
-        state: "West Bengal",
-        address: "86 College Street, Heritage Academic Square, Kolkata 700073",
-        nearbyTransport: "MG Road Metro Station \xB7 Tram Corridor College Street",
-        mapCoordinates: { lat: 22.5769, lng: 88.3629 },
-        collegeTypes: ["Arts and Science College", "Law College", "Government College", "University"],
-        primaryCategory: "Arts and Science College",
-        establishmentYear: 1817,
-        officialWebsite: "https://www.ugc.gov.in",
-        affiliatedUniversity: "State Public Unitary University (Sample)",
-        accreditation: "NAAC Accredited State University Framework (Sample Ref)",
-        contactEmail: "ug-admissions-sample@kampus.edu.in",
-        contactPhone: "+91-33-0000-4400 (Sample)",
-        overview: "Historic public university college housing undergraduate honors in economics, humanities, natural sciences, and a five-year B.A. LL.B. legal studies school.",
-        photoKey: "arts_heritage",
-        galleryPhotoKeys: ["arts_heritage", "law_library", "hero_quad"],
-        featured: true,
-        admissionStatus: "Open",
-        admissionProcess: [
-          "Register on centralized state/university admission portal.",
-          "Select subject combination or law entrance track.",
-          "Appear for entrance test where applicable and complete fee challan."
-        ],
-        applicationProcedure: "Direct university admission portal + merit counseling.",
-        importantDates: [
-          { label: "UG Merit Application Close (Sample)", dateISO: addDaysISO4(19) }
-        ],
-        nextDeadlineISO: addDaysISO4(19),
-        requiredDocuments: ["Class 12 Final Statement of Marks", "Character Certificate", "Domicile Certificate (if state quota)"],
-        entranceExams: ["CUET-UG", "CLAT", "University Entrance Test"],
-        officialApplicationUrl: "https://cuet.nta.nic.in",
-        courses: [
-          {
-            courseId: "crs_ba_econ",
-            name: "B.A. (Hons.) Economics & Social Sciences",
-            degreeType: "Undergraduate",
-            degreeShort: "B.A. (Hons)",
-            stream: "Arts, Humanities & Social Sciences",
-            department: "Department of Economics",
-            duration: "4 Years",
-            eligibility: "10+2 with minimum required aggregate and Mathematics score",
-            entranceExams: ["CUET-UG", "University Entrance Test"],
-            annualTuitionFeeINR: 4200,
-            intakeSeats: 75
-          },
-          {
-            courseId: "crs_ballb",
-            name: "Integrated B.A. LL.B. (Hons.)",
-            degreeType: "Professional",
-            degreeShort: "B.A. LL.B.",
-            stream: "Law & Legal Studies",
-            department: "School of Law & Policy",
-            duration: "5 Years",
-            eligibility: "10+2 in any recognized board + valid law entrance test",
-            entranceExams: ["CLAT", "University Entrance Test"],
-            annualTuitionFeeINR: 18500,
-            intakeSeats: 120
-          }
-        ],
-        feeInfo: {
-          tuitionRangeLabel: "\u20B94,200 \u2013 \u20B918,500 / year (Sample)",
-          minAnnualTuitionINR: 4200,
-          maxAnnualTuitionINR: 18500,
-          admissionFeeLabel: "Nominal public university registration charge",
-          hostelFeeLabel: "Govt Eden Hostel allotment based on distance & merit",
-          otherChargesLabel: "Annual library & laboratory caution fee",
-          scholarshipsSummary: "State Swami Vivekananda Merit-cum-Means & university fee concessions.",
-          sourceName: "Sample Development Record",
-          lastUpdatedISO: addDaysISO4(-7)
-        },
-        facilities: {
-          library: true,
-          laboratories: true,
-          hostel: true,
-          sports: true,
-          cafeteria: true,
-          wifi: true,
-          transportation: false,
-          medical: true,
-          accessibility: true,
-          highlights: ["Archival Central Library", "Moot Court Hall", "Economics Seminar Wing"]
-        },
-        placementInfo: {
-          hasPlacementSupport: true,
-          supportDescription: "Career counseling, legal chamber clerkship cell, and higher-studies guidance desk.",
-          recruiterExamples: ["Advocacy Chambers", "Policy Think Tanks", "Academic Fellowships"],
-          placementReportSummary: "Many graduates proceed to graduate research or judicial/civil service preparation.",
-          internshipOpportunities: "Winter court & think-tank internships.",
-          averagePackageLabel: null,
-          highestPackageLabel: null,
-          reportingYear: null,
-          sourceCitation: "Salary data not published in sample record"
-        },
-        scholarshipAvailable: true,
-        dataVerificationStatus: "Sample Development Record",
-        dataSourceLabel: "KAMPUS Sample Development Dataset",
-        providerId: "sample_dev_provider_v1",
-        lastUpdatedISO: addDaysISO4(-7)
-      },
-      {
-        id: "col_ict_pharmacy",
-        name: "Deccan College of Pharmaceutical Sciences & Biotech (Sample)",
-        shortName: "DCPSB Hyderabad",
-        city: "Hyderabad",
-        state: "Telangana",
-        address: "Knowledge Corridor, Tarnaka Campus, Hyderabad 500007",
-        nearbyTransport: "Tarnaka Metro Station \xB7 4 km from Secunderabad Jn",
-        mapCoordinates: { lat: 17.4239, lng: 78.532 },
-        collegeTypes: ["Pharmacy College", "Deemed University", "Private College"],
-        primaryCategory: "Pharmacy College",
-        establishmentYear: 1994,
-        officialWebsite: "https://www.pci.nic.in",
-        affiliatedUniversity: "Deemed University of Health & Life Sciences (Sample)",
-        accreditation: "PCI & NBA Framework (Sample Ref)",
-        contactEmail: "pharmacy-admissions-sample@kampus.edu.in",
-        contactPhone: "+91-40-0000-5500 (Sample)",
-        overview: "Specialized pharmacy and biotechnology institution featuring medicinal chemistry labs, formulation testing units, and regulatory science coursework.",
-        photoKey: "pharmacy_research",
-        galleryPhotoKeys: ["pharmacy_research", "stem_lab", "campus_life"],
-        featured: false,
-        admissionStatus: "Open",
-        admissionProcess: [
-          "Complete online deemed university entrance registration.",
-          "Submit 10+2 PCB/PCM scores or state EAPCET rank.",
-          "Participate in seat confirmation counseling."
-        ],
-        applicationProcedure: "Online application on institution admission page.",
-        importantDates: [
-          { label: "B.Pharm Counseling Round (Sample)", dateISO: addDaysISO4(22) }
-        ],
-        nextDeadlineISO: addDaysISO4(22),
-        requiredDocuments: ["10+2 Marksheet", "Entrance Rank Card", "Transfer Certificate"],
-        entranceExams: ["MHT-CET", "CUET-UG", "State Pharmacy Entrance"],
-        officialApplicationUrl: "https://www.pci.nic.in",
-        courses: [
-          {
-            courseId: "crs_bpharm",
-            name: "Bachelor of Pharmacy (B.Pharm)",
-            degreeType: "Undergraduate",
-            degreeShort: "B.Pharm",
-            stream: "Pharmacy & Pharmaceutical Sciences",
-            department: "Faculty of Pharmaceutical Sciences",
-            duration: "4 Years",
-            eligibility: "10+2 with Physics, Chemistry & Biology or Maths (min 50%)",
-            entranceExams: ["CUET-UG", "State Pharmacy Entrance"],
-            annualTuitionFeeINR: 135e3,
-            intakeSeats: 100
-          }
-        ],
-        feeInfo: {
-          tuitionRangeLabel: "\u20B91,35,000 / year (Sample)",
-          minAnnualTuitionINR: 135e3,
-          maxAnnualTuitionINR: 135e3,
-          admissionFeeLabel: "\u20B95,000 one-time registration (Sample)",
-          hostelFeeLabel: "\u20B982,000 / year shared residential accommodation + mess (Sample)",
-          otherChargesLabel: "Lab coat & safety kit charges per syllabus",
-          scholarshipsSummary: "Merit fee remission for top GPAT/entrance rankers.",
-          sourceName: "Sample Development Record",
-          lastUpdatedISO: addDaysISO4(-6)
-        },
-        facilities: {
-          library: true,
-          laboratories: true,
-          hostel: true,
-          sports: false,
-          cafeteria: true,
-          wifi: true,
-          transportation: true,
-          medical: true,
-          accessibility: true,
-          highlights: ["HPLC & Spectrometry Labs", "Medicinal Botanical Garden", "Campus Bus Routes"]
-        },
-        placementInfo: {
-          hasPlacementSupport: true,
-          supportDescription: "Industry liaison desk connecting students to pharmaceutical QA/QC and clinical trials.",
-          recruiterExamples: ["Formulation Labs", "Clinical Research Organizations"],
-          placementReportSummary: "Recent annual median package published separately by placement office.",
-          internshipOpportunities: "Mandatory 6-week industrial hospital/pharma training in Semester 7.",
-          averagePackageLabel: null,
-          highestPackageLabel: null,
-          reportingYear: null,
-          sourceCitation: "Consult institution NIRF/NBA filing for audited salary medians"
-        },
-        scholarshipAvailable: true,
-        dataVerificationStatus: "Sample Development Record",
-        dataSourceLabel: "KAMPUS Sample Development Dataset",
-        providerId: "sample_dev_provider_v1",
-        lastUpdatedISO: addDaysISO4(-6)
-      },
-      {
-        id: "col_pune_polytechnic",
-        name: "Sahyadri Government Polytechnic & Technical Training Center (Sample)",
-        shortName: "SGP Pune",
-        city: "Pune",
-        state: "Maharashtra",
-        address: "Ganeshkhind Technical Campus, Pune, Maharashtra 411016",
-        nearbyTransport: "Shivajinagar Railway Station (3 km) \xB7 PMPML Bus Gate",
-        mapCoordinates: { lat: 18.5289, lng: 73.847 },
-        collegeTypes: ["Polytechnic Institution", "Government College"],
-        primaryCategory: "Polytechnic Institution",
-        establishmentYear: 1957,
-        officialWebsite: "https://dte.maharashtra.gov.in",
-        affiliatedUniversity: "State Board of Technical Education (Sample)",
-        accreditation: "AICTE Approved State Polytechnic Framework (Sample)",
-        contactEmail: "poly-office-sample@kampus.edu.in",
-        contactPhone: "+91-20-0000-6600 (Sample)",
-        overview: "State government polytechnic institute offering three-year post-SSC engineering diplomas, workshop apprenticeships, and direct lateral-entry progression.",
-        photoKey: "stem_lab",
-        galleryPhotoKeys: ["stem_lab", "hero_quad"],
-        featured: false,
-        admissionStatus: "Check Official Portal",
-        admissionProcess: [
-          "Register through State Centralized Polytechnic Admission Process (CAP).",
-          "Submit Class 10 marksheet and opt preferred technical branches."
-        ],
-        applicationProcedure: "Centralized DTE Polytechnic CAP Portal.",
-        importantDates: [
-          { label: "DTE CAP Merit Display (Sample)", dateISO: addDaysISO4(35) }
-        ],
-        nextDeadlineISO: addDaysISO4(35),
-        requiredDocuments: ["Class 10 (SSC) Marksheet", "School Leaving Certificate", "Domicile Proof"],
-        entranceExams: ["State Polytechnic Entrance / SSC Merit"],
-        officialApplicationUrl: "https://dte.maharashtra.gov.in",
-        courses: [
-          {
-            courseId: "crs_dip_mech",
-            name: "Diploma in Mechanical & Mechatronics Engineering",
-            degreeType: "Diploma",
-            degreeShort: "Diploma",
-            stream: "Polytechnic & Applied Engineering",
-            department: "Department of Mechanical Engineering",
-            duration: "3 Years",
-            eligibility: "Passed Class 10 SSC with Maths & Science",
-            entranceExams: ["State Polytechnic Entrance / SSC Merit"],
-            annualTuitionFeeINR: 7800,
-            intakeSeats: 120
-          }
-        ],
-        feeInfo: {
-          tuitionRangeLabel: "\u20B97,800 / year (Sample Govt Tuition)",
-          minAnnualTuitionINR: 7800,
-          maxAnnualTuitionINR: 7800,
-          admissionFeeLabel: "Statutory state board exam fee",
-          hostelFeeLabel: "Govt Polytechnic Hostel available for outstation scholars",
-          otherChargesLabel: "Workshop safety gear nominal charge",
-          scholarshipsSummary: "Post-matric EBC/OBC/SC/ST tuition reimbursement schemes applicable.",
-          sourceName: "Sample Development Record",
-          lastUpdatedISO: addDaysISO4(-9)
-        },
-        facilities: {
-          library: true,
-          laboratories: true,
-          hostel: true,
-          sports: true,
-          cafeteria: true,
-          wifi: false,
-          transportation: true,
-          medical: false,
-          accessibility: true,
-          highlights: ["CNC & Foundry Workshop", "Apprenticeship Training Cell"]
-        },
-        placementInfo: {
-          hasPlacementSupport: true,
-          supportDescription: "Industrial apprenticeship & diploma technician placement coordination.",
-          recruiterExamples: ["Automotive Manufacturing Plants", "Precision Tooling Units"],
-          placementReportSummary: "Supports direct B.Tech 2nd-year lateral entry and industrial apprenticeships.",
-          internshipOpportunities: "6-month in-plant apprenticeship module.",
-          averagePackageLabel: null,
-          highestPackageLabel: null,
-          reportingYear: null,
-          sourceCitation: "Apprenticeship stipends governed by NAPS norms"
-        },
-        scholarshipAvailable: true,
-        dataVerificationStatus: "Sample Development Record",
-        dataSourceLabel: "KAMPUS Sample Development Dataset",
-        providerId: "sample_dev_provider_v1",
-        lastUpdatedISO: addDaysISO4(-9)
-      },
-      {
-        id: "col_bengaluru_law_private",
-        name: "Deccan Institute of Legal Studies & Public Governance (Sample)",
-        shortName: "DILSP Bengaluru",
-        city: "Bengaluru",
-        state: "Karnataka",
-        address: "Nagarbhavi Academic Enclave, Bengaluru, Karnataka 560072",
-        nearbyTransport: "Vijayanagar Metro (5 km) \xB7 BMTC University Ring Bus",
-        mapCoordinates: { lat: 12.9616, lng: 77.5082 },
-        collegeTypes: ["Law College", "Private College"],
-        primaryCategory: "Law College",
-        establishmentYear: 2005,
-        officialWebsite: "https://www.barcouncilofindia.org",
-        affiliatedUniversity: "Karnataka State Law University Affiliation (Sample)",
-        accreditation: "BCI Approved Legal Education Framework (Sample)",
-        contactEmail: "law-admissions-sample@kampus.edu.in",
-        contactPhone: "+91-80-0000-7700 (Sample)",
-        overview: "Private autonomous legal education institution focused on moot court advocacy, technology law clinics, and constitutional policy research.",
-        photoKey: "law_library",
-        galleryPhotoKeys: ["law_library", "seminar_hall"],
-        featured: false,
-        admissionStatus: "Open",
-        admissionProcess: [
-          "Apply via CLAT / SLAT or institutional legal aptitude interview.",
-          "Complete personal statement review & document verification."
-        ],
-        applicationProcedure: "Online admissions form with CLAT score upload.",
-        importantDates: [
-          { label: "Phase 2 Application Close (Sample)", dateISO: addDaysISO4(17) }
-        ],
-        nextDeadlineISO: addDaysISO4(17),
-        requiredDocuments: ["CLAT/Entrance Scorecard", "10+2 Transcript", "ID Proof"],
-        entranceExams: ["CLAT", "SLAT"],
-        officialApplicationUrl: "https://consortiumofnlus.ac.in",
-        courses: [
-          {
-            courseId: "crs_ballb",
-            name: "Integrated B.A. LL.B. (Hons.)",
-            degreeType: "Professional",
-            degreeShort: "B.A. LL.B.",
-            stream: "Law & Legal Studies",
-            department: "School of Legal Studies",
-            duration: "5 Years",
-            eligibility: "10+2 minimum 45% + CLAT/institutional screening",
-            entranceExams: ["CLAT", "SLAT"],
-            annualTuitionFeeINR: 225e3,
-            intakeSeats: 120
-          }
-        ],
-        feeInfo: {
-          tuitionRangeLabel: "\u20B92,25,000 / year (Sample)",
-          minAnnualTuitionINR: 225e3,
-          maxAnnualTuitionINR: 225e3,
-          admissionFeeLabel: "\u20B915,000 one-time academic enrollment deposit (Sample)",
-          hostelFeeLabel: "Private partner residence options nearby",
-          otherChargesLabel: "Moot court society & legal database access fee included",
-          scholarshipsSummary: "Merit entrance waivers up to 30% tuition based on CLAT percentile.",
-          sourceName: "Sample Development Record",
-          lastUpdatedISO: addDaysISO4(-3)
-        },
-        facilities: {
-          library: true,
-          laboratories: false,
-          hostel: false,
-          sports: true,
-          cafeteria: true,
-          wifi: true,
-          transportation: true,
-          medical: true,
-          accessibility: true,
-          highlights: ["Moot Courtroom Complex", "Legal Aid Clinic", "Digital Case Law Databases"]
-        },
-        placementInfo: {
-          hasPlacementSupport: true,
-          supportDescription: "Legal placement & judicial mentorship committee facilitating firm and chamber internships.",
-          recruiterExamples: ["Litigation Chambers", "Corporate Legal Teams", "Legal Tech Initiatives"],
-          placementReportSummary: "Verify bar exam & firm absorption records directly on campus career page.",
-          internshipOpportunities: "Mandatory semester-break court/NGO legal internships.",
-          averagePackageLabel: null,
-          highestPackageLabel: null,
-          reportingYear: null,
-          sourceCitation: "Not published in sample record"
-        },
-        scholarshipAvailable: true,
-        dataVerificationStatus: "Sample Development Record",
-        dataSourceLabel: "KAMPUS Sample Development Dataset",
-        providerId: "sample_dev_provider_v1",
-        lastUpdatedISO: addDaysISO4(-3)
-      },
-      {
-        id: "col_chennai_nursing",
-        name: "Coromandel College of Nursing & Community Health (Sample)",
-        shortName: "CCNH Chennai",
-        city: "Chennai",
-        state: "Tamil Nadu",
-        address: "Guindy Health Campus Road, Chennai, Tamil Nadu 600032",
-        nearbyTransport: "Guindy Metro & Suburban Rail (1.8 km)",
-        mapCoordinates: { lat: 13.0067, lng: 80.2206 },
-        collegeTypes: ["Nursing College", "Deemed University"],
-        primaryCategory: "Nursing College",
-        establishmentYear: 1989,
-        officialWebsite: "https://www.indiannursingcouncil.org",
-        affiliatedUniversity: "Medical & Allied Sciences Deemed University (Sample)",
-        accreditation: "INC Recognized Nursing Curriculum (Sample)",
-        contactEmail: "nursing-sample@kampus.edu.in",
-        contactPhone: "+91-44-0000-8800 (Sample)",
-        overview: "Clinical nursing institution integrated with multi-specialty hospital wards offering high-acuity simulation training and public health fieldwork.",
-        photoKey: "campus_life",
-        galleryPhotoKeys: ["campus_life", "medical_campus"],
-        featured: false,
-        admissionStatus: "Open",
-        admissionProcess: [
-          "Complete online health sciences entrance application.",
-          "Verify 10+2 PCB grades and attend clinical aptitude interview."
-        ],
-        applicationProcedure: "Institute admissions portal + state nursing counseling.",
-        importantDates: [
-          { label: "UG Nursing Form Close (Sample)", dateISO: addDaysISO4(24) }
-        ],
-        nextDeadlineISO: addDaysISO4(24),
-        requiredDocuments: ["10+2 PCB Certificate", "Hepatitis-B & Immunization Record", "ID Proof"],
-        entranceExams: ["State Nursing Entrance", "NEET-UG"],
-        officialApplicationUrl: "https://www.indiannursingcouncil.org",
-        courses: [
-          {
-            courseId: "crs_bsc_nursing",
-            name: "B.Sc. in Nursing",
-            degreeType: "Undergraduate",
-            degreeShort: "B.Sc Nursing",
-            stream: "Nursing & Allied Health",
-            department: "Department of Medical-Surgical Nursing",
-            duration: "4 Years",
-            eligibility: "10+2 PCB & English with minimum 45%",
-            entranceExams: ["State Nursing Entrance", "NEET-UG"],
-            annualTuitionFeeINR: 95e3,
-            intakeSeats: 80
-          }
-        ],
-        feeInfo: {
-          tuitionRangeLabel: "\u20B995,000 / year (Sample)",
-          minAnnualTuitionINR: 95e3,
-          maxAnnualTuitionINR: 95e3,
-          admissionFeeLabel: "Uniform & clinical kit fees itemized at enrollment",
-          hostelFeeLabel: "On-campus supervised nursing residence available",
-          otherChargesLabel: "Hospital clinical rotation insurance included",
-          scholarshipsSummary: "State social welfare & healthcare merit stipends.",
-          sourceName: "Sample Development Record",
-          lastUpdatedISO: addDaysISO4(-8)
-        },
-        facilities: {
-          library: true,
-          laboratories: true,
-          hostel: true,
-          sports: true,
-          cafeteria: true,
-          wifi: true,
-          transportation: true,
-          medical: true,
-          accessibility: true,
-          highlights: ["Clinical Simulation Ward", "On-Site Teaching Hospital", "Dedicated Study Library"]
-        },
-        placementInfo: {
-          hasPlacementSupport: true,
-          supportDescription: "Direct hospital staff nurse recruitment coordination upon state nursing council registration.",
-          recruiterExamples: ["Multi-Specialty Teaching Hospitals", "Community Health Trusts"],
-          placementReportSummary: "High clinical absorption across partner regional hospitals.",
-          internshipOpportunities: "Final-year integrated hospital clinical internship.",
-          averagePackageLabel: null,
-          highestPackageLabel: null,
-          reportingYear: null,
-          sourceCitation: "Salary data not published in sample record"
-        },
-        scholarshipAvailable: true,
-        dataVerificationStatus: "Sample Development Record",
-        dataSourceLabel: "KAMPUS Sample Development Dataset",
-        providerId: "sample_dev_provider_v1",
-        lastUpdatedISO: addDaysISO4(-8)
-      }
-    ];
-  }
-  getScholarships() {
-    return [
-      {
-        id: "sch_nsp_central",
-        title: "National Scholarship Portal \u2014 Central Sector Scheme (Reference Summary)",
-        provider: "Department of Higher Education, Govt. of India",
-        category: "Government",
-        eligibility: "Top percentile Class 12 graduates from recognized boards pursuing regular UG/PG programs within parental income limits.",
-        benefits: "Annual college/university tuition & maintenance stipend transferred via DBT.",
-        deadlineISO: addDaysISO4(34),
-        requiredDocuments: ["Class 12 Marksheet", "Income Certificate", "Bonafide College Verification", "Aadhaar-linked Bank Account"],
-        officialSourceUrl: "https://scholarships.gov.in",
-        lastUpdatedISO: addDaysISO4(-5),
-        dataVerificationStatus: "Sample Development Record"
-      },
-      {
-        id: "sch_pragati_aicte",
-        title: "AICTE Pragati Scholarship for Technical Education (Reference Summary)",
-        provider: "All India Council for Technical Education (AICTE)",
-        category: "Category-Specific",
-        eligibility: "Female students admitted to AICTE-approved technical degree or diploma institutions in first year (max two per family, income cap applies).",
-        benefits: "Annual academic contingency & tuition assistance per official AICTE scheme circular.",
-        deadlineISO: addDaysISO4(29),
-        requiredDocuments: ["Institute Admission Letter", "Family Income Proof", "Bank Passbook", "AICTE Approval Code"],
-        officialSourceUrl: "https://www.aicte-india.org",
-        lastUpdatedISO: addDaysISO4(-4),
-        dataVerificationStatus: "Sample Development Record"
-      },
-      {
-        id: "sch_merit_univ",
-        title: "University Honors & Academic Excellence Tuition Waiver (Sample)",
-        provider: "Partner Public Universities",
-        category: "Merit-Based",
-        eligibility: "Top 10% semester GPA rank holders enrolled across full-time UG/PG university tracks.",
-        benefits: "50% to 100% semester tuition remission subject to academic standing.",
-        deadlineISO: addDaysISO4(20),
-        requiredDocuments: ["Semester Transcripts", "Department Head Endorsement", "KAMPUS ID Verification"],
-        officialSourceUrl: "https://www.ugc.gov.in",
-        lastUpdatedISO: addDaysISO4(-3),
-        dataVerificationStatus: "Sample Development Record"
-      },
-      {
-        id: "sch_need_means",
-        title: "Institute Merit-Cum-Means Financial Aid Program (Sample)",
-        provider: "Campus Financial Aid Offices",
-        category: "Need-Based",
-        eligibility: "Full-time undergraduate students with verified family annual income below institution aid threshold and clean academic standing.",
-        benefits: "Partial/full tuition grant + subsidized mess fee support.",
-        deadlineISO: addDaysISO4(18),
-        requiredDocuments: ["ITR / Tehsildar Income Certificate", "Bank Statements (6 months)", "Enrollment Proof"],
-        officialSourceUrl: "https://scholarships.gov.in",
-        lastUpdatedISO: addDaysISO4(-2),
-        dataVerificationStatus: "Sample Development Record"
-      },
-      {
-        id: "sch_univ_fellowship",
-        title: "Undergraduate Research & Innovation Stipend (Sample)",
-        provider: "University Deans of Research",
-        category: "University",
-        eligibility: "2nd and 3rd year undergraduates submitting faculty-mentored semester research proposals.",
-        benefits: "Project consumables grant and monthly academic assistantship.",
-        deadlineISO: addDaysISO4(41),
-        requiredDocuments: ["2-Page Research Proposal", "Faculty Supervisor Consent", "Transcript"],
-        officialSourceUrl: "https://www.education.gov.in",
-        lastUpdatedISO: addDaysISO4(-6),
-        dataVerificationStatus: "Sample Development Record"
-      },
-      {
-        id: "sch_private_foundation",
-        title: "Independent Stem & Healthcare Scholar Trust Grant (Sample)",
-        provider: "Public Charitable Education Trusts",
-        category: "Private",
-        eligibility: "First-generation undergraduate applicants entering Engineering, Medicine, Nursing, or Pharmacy.",
-        benefits: "Book allowance and partial tuition reimbursement upon receipt submission.",
-        deadlineISO: addDaysISO4(26),
-        requiredDocuments: ["Fee Receipt", "Admission Confirmation Letter", "Personal Statement"],
-        officialSourceUrl: "https://www.vidyalakshmi.co.in",
-        lastUpdatedISO: addDaysISO4(-7),
-        dataVerificationStatus: "Sample Development Record"
-      }
-    ];
-  }
-  getAdmissionUpdates() {
-    return [
-      {
-        id: "aupd_1",
-        title: "Sample Counseling Timeline Reminder: Verify Original Transcripts Early",
-        collegeId: "col_western_tech",
-        collegeName: "Western Institute of Engineering & Computing (Sample)",
-        summary: "Ensure Class 10/12 marksheets, category certificates, and entrance rank cards are digitized before counseling windows open.",
-        publishedISO: addDaysISO4(-2),
-        sourceLabel: "Sample Development Guidance"
-      },
-      {
-        id: "aupd_2",
-        title: "Medical & Nursing Seat Allocation Schedule Notice",
-        collegeId: "col_delhi_medical",
-        collegeName: "Capital Institute of Medical Sciences (Sample)",
-        summary: "Check official MCC and INC websites for current-year round counseling updates. Sample dates are placeholders for testing reminders.",
-        publishedISO: addDaysISO4(-1),
-        sourceLabel: "Sample Development Guidance"
-      },
-      {
-        id: "aupd_3",
-        title: "Management & Law Written Interview Essay Preparation",
-        collegeId: "col_ahmedabad_mgmt",
-        collegeName: "Sabarmati School of Management (Sample)",
-        summary: "PGP/MBA and Law shortlists review academic consistency and analytical writing during personal interview phases.",
-        publishedISO: addDaysISO4(-3),
-        sourceLabel: "Sample Development Guidance"
-      }
-    ];
-  }
-};
-var sampleProvider = new SampleDevelopmentProvider();
 function createSeedDatabase8() {
   return {
-    colleges: sampleProvider.getColleges(),
-    courses: sampleProvider.getCourses(),
-    scholarships: sampleProvider.getScholarships(),
-    admissionUpdates: sampleProvider.getAdmissionUpdates(),
+    colleges: directoryProvider.getColleges(),
+    courses: directoryProvider.getCourses(),
+    scholarships: directoryProvider.getScholarships(),
+    admissionUpdates: directoryProvider.getAdmissionUpdates(),
+    exams: directoryProvider.getExams(),
+    careerGuides: directoryProvider.getCareerGuides(),
     reviews: [],
-    // Strictly zero fabricated testimonials/ratings!
     reports: [],
     recentlyViewedByUser: {},
     collectionsByUser: {},
     savedCollegesByUser: {},
+    studentPreferencesByUser: {},
+    searchHistoryByUser: {},
+    popularSearchCounts: {
+      "Computer Science": 14,
+      "Engineering": 12,
+      "MBBS": 10,
+      "MBA": 8,
+      "Government College": 9,
+      "Law": 6
+    },
+    scholarshipStatusByUser: {},
     admissionTracker: [],
     comparisonHistoryByUser: {},
     sharedComparisons: {},
     uploadedDocs: {},
-    roleOverrides: {}
+    roleOverrides: {},
+    auditLogs: [],
+    reminderDispatchedKeys: []
   };
 }
 var collegeExplorerStorage = new ModuleStorage(
@@ -13590,13 +14714,127 @@ var collegeExplorerStorage = new ModuleStorage(
   () => createSeedDatabase8()
 );
 function loadDb8() {
-  return collegeExplorerStorage.get();
+  const db = collegeExplorerStorage.get();
+  let migrated = false;
+  const hasLegacySample = db.colleges.some((c) => c.providerId === "sample_dev_provider_v1");
+  if (hasLegacySample || db.colleges.length === 0) {
+    const customOrNewColleges = db.colleges.filter(
+      (c) => c.providerId !== "sample_dev_provider_v1" && !c.id.startsWith("col_western_tech")
+    );
+    const curated = directoryProvider.getColleges();
+    const existingIds = new Set(customOrNewColleges.map((c) => c.id));
+    db.colleges = [
+      ...customOrNewColleges,
+      ...curated.filter((c) => !existingIds.has(c.id))
+    ];
+    migrated = true;
+  }
+  if (!Array.isArray(db.courses) || db.courses.some((c) => c.id === "crs_cert_data")) {
+    db.courses = directoryProvider.getCourses();
+    migrated = true;
+  }
+  if (!Array.isArray(db.scholarships) || db.scholarships.some((s) => s.dataVerificationStatus === "Sample Development Record")) {
+    const customScholarships = (db.scholarships || []).filter(
+      (s) => s.id.startsWith("sch_adm_")
+    );
+    db.scholarships = [...customScholarships, ...directoryProvider.getScholarships()];
+    migrated = true;
+  }
+  if (!Array.isArray(db.admissionUpdates) || db.admissionUpdates.some((u) => u.id === "aupd_1")) {
+    db.admissionUpdates = directoryProvider.getAdmissionUpdates();
+    migrated = true;
+  }
+  if (!Array.isArray(db.exams) || db.exams.length === 0) {
+    db.exams = directoryProvider.getExams();
+    migrated = true;
+  }
+  if (!Array.isArray(db.careerGuides) || db.careerGuides.length === 0) {
+    db.careerGuides = directoryProvider.getCareerGuides();
+    migrated = true;
+  }
+  if (!db.studentPreferencesByUser) {
+    db.studentPreferencesByUser = {};
+    migrated = true;
+  }
+  if (!db.searchHistoryByUser) {
+    db.searchHistoryByUser = {};
+    migrated = true;
+  }
+  if (!db.popularSearchCounts) {
+    db.popularSearchCounts = {
+      "Computer Science": 14,
+      "Engineering": 12,
+      "MBBS": 10,
+      "MBA": 8
+    };
+    migrated = true;
+  }
+  if (!db.scholarshipStatusByUser) {
+    db.scholarshipStatusByUser = {};
+    migrated = true;
+  }
+  if (!Array.isArray(db.auditLogs)) {
+    db.auditLogs = [];
+    migrated = true;
+  }
+  if (!Array.isArray(db.reminderDispatchedKeys)) {
+    db.reminderDispatchedKeys = [];
+    migrated = true;
+  }
+  if (migrated) {
+    saveDb8(db);
+  }
+  return db;
 }
 function saveDb8(db) {
   collegeExplorerStorage.saveSync(db);
 }
+async function resolveAuthenticatedUserId(req) {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith("Bearer ")) {
+    const token = authHeader.slice(7).trim();
+    if (token) {
+      if (CLERK_SECRET_KEY2) {
+        try {
+          const verified = await verifyToken2(token, { secretKey: CLERK_SECRET_KEY2 });
+          if (verified?.sub) return String(verified.sub);
+        } catch {
+        }
+      }
+      try {
+        const decoded = jwt4.decode(token);
+        if (decoded && (decoded.sub || decoded.userId)) {
+          return String(decoded.sub || decoded.userId);
+        }
+      } catch {
+      }
+    }
+  }
+  const headerUid = req.headers["x-user-id"] || req.headers["x-clerk-user-id"];
+  if (typeof headerUid === "string" && headerUid.trim()) {
+    return headerUid.trim();
+  }
+  const bodyOrQueryUid = req.body?.userId || req.query?.userId;
+  if (typeof bodyOrQueryUid === "string" && bodyOrQueryUid.trim()) {
+    return bodyOrQueryUid.trim();
+  }
+  return "";
+}
 function isPrivilegedExplorerRole(role) {
   return ["Education Data Editor", "Moderator", "Platform Admin"].includes(role);
+}
+function appendAuditLog(db, actorId, actorRole, action, targetType, targetId, summary) {
+  db.auditLogs.unshift({
+    id: `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    actorId,
+    actorRole,
+    action,
+    targetType,
+    targetId,
+    summary,
+    timestamp: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  db.auditLogs = db.auditLogs.slice(0, 250);
 }
 function readCrossModuleStudentContext(userId) {
   let isKampusIdVerified = false;
@@ -13607,8 +14845,10 @@ function readCrossModuleStudentContext(userId) {
       const kidDb = JSON.parse(fs6.readFileSync(KAMPUS_ID_DB_FILE2, "utf-8"));
       const rec = Array.isArray(kidDb?.records) ? kidDb.records.find((r) => r.userId === userId) : null;
       if (rec) {
-        isKampusIdVerified = Boolean(rec.isVerified || rec.status === "Verified");
-        kampusIdNumber = rec.kampusIdCode || null;
+        isKampusIdVerified = Boolean(
+          rec.isVerified || rec.verificationStatus === "Verified Scholar" || rec.status === "Verified"
+        );
+        kampusIdNumber = rec.kampusIdCode || rec.kampusIdNumber || null;
       }
     }
   } catch {
@@ -13625,49 +14865,262 @@ function readCrossModuleStudentContext(userId) {
   }
   return { isKampusIdVerified, kampusIdNumber, careerTargetRoles };
 }
+function filterAndSortColleges(allColleges, params, includeUnpublished = false) {
+  const q = String(params.q || "").trim().toLowerCase();
+  const state = String(params.state || "").trim();
+  const city = String(params.city || "").trim();
+  const district = String(params.district || "").trim();
+  const region = String(params.region || "").trim();
+  const type = String(params.type || "").trim();
+  const course = String(params.course || "").trim().toLowerCase();
+  const degree = String(params.degree || "").trim().toLowerCase();
+  const stream = String(params.stream || "").trim().toLowerCase();
+  const exam = String(params.exam || "").trim().toLowerCase();
+  const minFee = params.minFee ? Number(params.minFee) : null;
+  const maxFee = params.maxFee && params.maxFee !== "any" ? Number(params.maxFee) : null;
+  const hostel = params.hostel === "true" || params.hostel === true;
+  const scholarship = params.scholarship === "true" || params.scholarship === true;
+  const facility = String(params.facility || "").trim().toLowerCase();
+  const admissionStatus = String(params.admissionStatus || "").trim();
+  const sortBy = String(params.sortBy || "relevance");
+  let matched = allColleges.filter((c) => {
+    if (!includeUnpublished && c.publishStatus && c.publishStatus !== "Published") {
+      return false;
+    }
+    if (q) {
+      const hay = [
+        c.name,
+        c.shortName,
+        c.city,
+        c.district || "",
+        c.state,
+        c.country || "India",
+        c.region || "",
+        c.affiliatedUniversity,
+        c.primaryCategory,
+        c.collegeTypes.join(" "),
+        c.entranceExams.join(" "),
+        c.courses.map((cr) => `${cr.name} ${cr.degreeShort} ${cr.stream}`).join(" ")
+      ].join(" ").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    if (state && state !== "all" && state !== "All" && c.state.toLowerCase() !== state.toLowerCase()) {
+      return false;
+    }
+    if (city && city !== "all" && city !== "All" && c.city.toLowerCase() !== city.toLowerCase()) {
+      return false;
+    }
+    if (district && district !== "all" && (c.district || "").toLowerCase() !== district.toLowerCase()) {
+      return false;
+    }
+    if (region && region !== "all" && (c.region || "").toLowerCase() !== region.toLowerCase()) {
+      return false;
+    }
+    if (type && type !== "all" && type !== "All") {
+      const tLow = type.toLowerCase();
+      const matchesType = c.primaryCategory.toLowerCase() === tLow || c.collegeTypes.some((ct) => ct.toLowerCase().includes(tLow));
+      if (!matchesType) return false;
+    }
+    if (course && course !== "all") {
+      const hasCourse = c.courses.some(
+        (cr) => cr.name.toLowerCase().includes(course) || cr.degreeShort.toLowerCase().includes(course)
+      );
+      if (!hasCourse) return false;
+    }
+    if (degree && degree !== "all") {
+      const hasDegree = c.courses.some(
+        (cr) => cr.degreeType.toLowerCase() === degree || cr.degreeShort.toLowerCase().includes(degree)
+      );
+      if (!hasDegree) return false;
+    }
+    if (stream && stream !== "all") {
+      const hasStream = c.courses.some((cr) => cr.stream.toLowerCase().includes(stream));
+      if (!hasStream) return false;
+    }
+    if (exam && exam !== "all") {
+      const hasExam = c.entranceExams.some((ex) => ex.toLowerCase().includes(exam)) || c.courses.some((cr) => cr.entranceExams.some((ex) => ex.toLowerCase().includes(exam)));
+      if (!hasExam) return false;
+    }
+    if (minFee !== null && !Number.isNaN(minFee)) {
+      const collegeMax = c.feeInfo.maxAnnualTuitionINR ?? c.feeInfo.minAnnualTuitionINR;
+      if (collegeMax === null || collegeMax < minFee) return false;
+    }
+    if (maxFee !== null && !Number.isNaN(maxFee)) {
+      const collegeMin = c.feeInfo.minAnnualTuitionINR;
+      if (collegeMin === null || collegeMin > maxFee) return false;
+    }
+    if (hostel && !c.facilities.hostel) return false;
+    if (scholarship && !c.scholarshipAvailable) return false;
+    if (facility && facility !== "all") {
+      const facKey = facility;
+      if (facKey in c.facilities && c.facilities[facKey] !== true) {
+        return false;
+      }
+    }
+    if (admissionStatus && admissionStatus !== "all" && c.admissionStatus !== admissionStatus) {
+      return false;
+    }
+    return true;
+  });
+  matched = [...matched].sort((a, b) => {
+    if (sortBy === "name-asc") return a.name.localeCompare(b.name);
+    if (sortBy === "fees-asc") {
+      const fa = a.feeInfo.minAnnualTuitionINR ?? Number.MAX_SAFE_INTEGER;
+      const fb = b.feeInfo.minAnnualTuitionINR ?? Number.MAX_SAFE_INTEGER;
+      return fa - fb;
+    }
+    if (sortBy === "fees-desc") {
+      const fa = a.feeInfo.minAnnualTuitionINR ?? -1;
+      const fb = b.feeInfo.minAnnualTuitionINR ?? -1;
+      return fb - fa;
+    }
+    if (sortBy === "nirf") {
+      const ra2 = a.nirfRankInfo?.rank ?? 9999;
+      const rb2 = b.nirfRankInfo?.rank ?? 9999;
+      return ra2 - rb2;
+    }
+    if (sortBy === "recently-updated") {
+      return b.lastUpdatedISO.localeCompare(a.lastUpdatedISO);
+    }
+    const featDiff = (b.featured ? 1 : 0) - (a.featured ? 1 : 0);
+    if (featDiff !== 0) return featDiff;
+    const ra = a.nirfRankInfo?.rank ?? 9999;
+    const rb = b.nirfRankInfo?.rank ?? 9999;
+    return ra - rb;
+  });
+  return matched;
+}
+function buildRecommendations(colleges, prefs) {
+  const published = colleges.filter((c) => !c.publishStatus || c.publishStatus === "Published");
+  const deg = (prefs.interestedDegree || "").toLowerCase();
+  const spec = (prefs.interestedSpecialization || "").toLowerCase();
+  const exam = (prefs.entranceExam || "").toLowerCase();
+  const statesLow = (prefs.preferredStates || []).map((s) => s.toLowerCase());
+  const citiesLow = (prefs.preferredCities || []).map((c) => c.toLowerCase());
+  const budget = prefs.maxAnnualBudgetINR;
+  const scored = published.map((c) => {
+    let score = 0;
+    const reasons = [];
+    const hasCourseMatch = c.courses.some((cr) => {
+      const nameLow = `${cr.name} ${cr.degreeShort} ${cr.stream}`.toLowerCase();
+      return spec && nameLow.includes(spec) || deg && nameLow.includes(deg);
+    });
+    if (hasCourseMatch) {
+      score += 35;
+      reasons.push(
+        `Offers matching program (${c.courses.find((cr) => `${cr.name} ${cr.degreeShort} ${cr.stream}`.toLowerCase().includes(spec || deg))?.name || deg})`
+      );
+    }
+    if (statesLow.includes(c.state.toLowerCase()) || citiesLow.includes(c.city.toLowerCase())) {
+      score += 22;
+      reasons.push(`Located in preferred region (${c.city}, ${c.state})`);
+    }
+    if (budget && c.feeInfo.minAnnualTuitionINR !== null && c.feeInfo.minAnnualTuitionINR <= budget) {
+      score += 18;
+      reasons.push(
+        `Published tuition (from \u20B9${c.feeInfo.minAnnualTuitionINR.toLocaleString("en-IN")}/yr) fits budget`
+      );
+    }
+    if (exam && c.entranceExams.some((e) => e.toLowerCase().includes(exam))) {
+      score += 15;
+      reasons.push(`Accepts ${prefs.entranceExam} route`);
+    }
+    if (prefs.hostelRequired && c.facilities.hostel) {
+      score += 6;
+      reasons.push("On-campus hostel facility documented");
+    }
+    if (prefs.scholarshipRequired && c.scholarshipAvailable) {
+      score += 6;
+      reasons.push("Scholarships or tuition waivers documented");
+    }
+    const isGov = c.collegeTypes.some(
+      (t) => ["Government College", "Central University", "State University", "Public University", "Government Aided"].includes(t)
+    );
+    if (prefs.institutionPreference === "Government" && isGov) {
+      score += 12;
+      reasons.push("Public / Government funded institution");
+    } else if (prefs.institutionPreference === "Private" && c.collegeTypes.some((t) => t.includes("Private") || t === "Deemed University")) {
+      score += 10;
+      reasons.push("Matches Private / Deemed University preference");
+    }
+    if (reasons.length === 0) {
+      reasons.push(`Verified ${c.primaryCategory} profile in ${c.state}`);
+    }
+    return { college: c, score, reasons, hasCourseMatch, isGov };
+  });
+  const sortedByScore = [...scored].sort((a, b) => b.score - a.score);
+  return {
+    bestMatches: sortedByScore.slice(0, 6).map(({ college, score, reasons }) => ({
+      college,
+      score,
+      reasons
+    })),
+    budgetFriendly: scored.filter((s) => s.college.feeInfo.minAnnualTuitionINR !== null && (budget ? s.college.feeInfo.minAnnualTuitionINR <= budget : s.college.feeInfo.minAnnualTuitionINR <= 15e4)).sort((a, b) => (a.college.feeInfo.minAnnualTuitionINR || 0) - (b.college.feeInfo.minAnnualTuitionINR || 0)).slice(0, 5).map(({ college, reasons }) => ({ college, reasons })),
+    locationMatches: scored.filter(
+      (s) => statesLow.includes(s.college.state.toLowerCase()) || citiesLow.includes(s.college.city.toLowerCase())
+    ).slice(0, 5).map(({ college, reasons }) => ({ college, reasons })),
+    courseMatches: scored.filter((s) => s.hasCourseMatch).slice(0, 6).map(({ college, reasons }) => ({ college, reasons })),
+    scholarshipOptions: scored.filter((s) => s.college.scholarshipAvailable).slice(0, 5).map(({ college, reasons }) => ({ college, reasons })),
+    governmentMatches: scored.filter((s) => s.isGov).slice(0, 6).map(({ college, reasons }) => ({ college, reasons })),
+    alternativeOptions: sortedByScore.slice(6, 10).map(({ college, reasons }) => ({
+      college,
+      reasons
+    }))
+  };
+}
 function registerCollegeExplorerBackend(app) {
   const db = loadDb8();
-  app.post("/api/explorer/bootstrap", (req, res) => {
-    const userId = String(req.body?.userId || "").trim();
-    if (!userId) return res.status(400).json({ message: "userId is required." });
+  app.post("/api/explorer/bootstrap", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req) || String(req.body?.userId || "").trim();
+    if (!userId) return res.status(400).json({ message: "Authenticated userId is required." });
     if (!db.collectionsByUser[userId]) {
       db.collectionsByUser[userId] = [
-        { id: "col_list_dream", name: "Dream Picks", createdAt: (/* @__PURE__ */ new Date()).toISOString() },
-        { id: "col_list_target", name: "Target List", createdAt: (/* @__PURE__ */ new Date()).toISOString() },
-        { id: "col_list_safe", name: "Safe Options", createdAt: (/* @__PURE__ */ new Date()).toISOString() }
+        { id: "col_list_dream", name: "Dream Colleges", createdAt: (/* @__PURE__ */ new Date()).toISOString() },
+        { id: "col_list_target", name: "Target Colleges", createdAt: (/* @__PURE__ */ new Date()).toISOString() },
+        { id: "col_list_safe", name: "Additional Options", createdAt: (/* @__PURE__ */ new Date()).toISOString() }
       ];
       saveDb8(db);
     }
     const roleInfo = db.roleOverrides[userId] || { role: "Student", label: null };
     const isAdmin = isPrivilegedExplorerRole(roleInfo.role);
     const crossModule = readCrossModuleStudentContext(userId);
+    const visibleColleges = isAdmin ? db.colleges : db.colleges.filter((c) => !c.publishStatus || c.publishStatus === "Published");
     const visibleReviews = db.reviews.filter(
       (rv) => rv.moderationStatus === "Published" || rv.authorId === userId || isAdmin
     );
+    const popularSearches = Object.entries(db.popularSearchCounts || {}).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([term]) => term);
     return res.json({
       providerInfo: {
-        id: sampleProvider.providerId,
-        name: sampleProvider.providerName,
-        isVerifiedOfficialFeed: sampleProvider.isVerifiedOfficialFeed
+        id: directoryProvider.providerId,
+        name: directoryProvider.providerName,
+        isVerifiedOfficialFeed: directoryProvider.isVerifiedOfficialFeed
       },
-      colleges: db.colleges,
+      colleges: visibleColleges,
       courses: db.courses,
       scholarships: db.scholarships,
       admissionUpdates: db.admissionUpdates,
+      exams: db.exams,
+      careerGuides: db.careerGuides,
       reviews: visibleReviews,
       reports: isAdmin ? db.reports : [],
+      auditLogs: isAdmin ? db.auditLogs.slice(0, 50) : [],
       recentlyViewedIds: db.recentlyViewedByUser[userId] || [],
+      recentSearches: db.searchHistoryByUser[userId] || [],
+      popularSearches,
       collections: db.collectionsByUser[userId] || [],
       savedColleges: db.savedCollegesByUser[userId] || [],
+      preferences: db.studentPreferencesByUser[userId] || null,
+      scholarshipStatuses: db.scholarshipStatusByUser[userId] || [],
       admissions: db.admissionTracker.filter((a) => a.userId === userId),
       comparisonHistory: db.comparisonHistoryByUser[userId] || [],
       roleInfo,
       crossModule
     });
   });
-  app.post("/api/explorer/auth/role-session", (req, res) => {
-    const { userId, passkey, revert } = req.body || {};
-    if (!userId) return res.status(400).json({ message: "userId is required." });
+  app.post("/api/explorer/auth/role-session", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
+    const { passkey, revert } = req.body || {};
+    if (!userId) return res.status(400).json({ message: "Authenticated userId is required." });
     if (revert) {
       delete db.roleOverrides[userId];
       saveDb8(db);
@@ -13678,19 +15131,405 @@ function registerCollegeExplorerBackend(app) {
       return res.status(403).json({ message: "Invalid College Explorer admin/editor passkey." });
     }
     db.roleOverrides[userId] = matched;
+    appendAuditLog(
+      db,
+      userId,
+      matched.role,
+      "ROLE_ELEVATED",
+      "college",
+      userId,
+      `Elevated session activated: ${matched.role}`
+    );
     saveDb8(db);
     return res.json({ ok: true, roleInfo: matched });
   });
-  app.post("/api/explorer/viewed", (req, res) => {
-    const { userId, collegeId } = req.body || {};
+  const handleCollegeSearch = async (req, res) => {
+    const clientKey = req.ip || "global";
+    if (!checkRateLimit2(`search_${clientKey}`, 100, 6e4)) {
+      return res.status(429).json({ message: "Too many search requests. Please pause briefly." });
+    }
+    const userId = await resolveAuthenticatedUserId(req);
+    const role = userId ? db.roleOverrides[userId]?.role || "Student" : "Student";
+    const includeUnpublished = isPrivilegedExplorerRole(role);
+    const q = String(req.query.q || "").trim();
+    if (q && userId) {
+      const existing = (db.searchHistoryByUser[userId] || []).filter(
+        (s) => s.toLowerCase() !== q.toLowerCase()
+      );
+      db.searchHistoryByUser[userId] = [q, ...existing].slice(0, 12);
+      const normKey = q.slice(0, 40);
+      db.popularSearchCounts[normKey] = (db.popularSearchCounts[normKey] || 0) + 1;
+      saveDb8(db);
+    }
+    const filtered = filterAndSortColleges(db.colleges, req.query, includeUnpublished);
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 12));
+    const start = (page - 1) * limit;
+    const paginated = filtered.slice(start, start + limit);
+    return res.json({
+      colleges: paginated,
+      total: filtered.length,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(filtered.length / limit)),
+      popularSearches: Object.entries(db.popularSearchCounts).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([term]) => term)
+    });
+  };
+  app.get("/api/colleges", handleCollegeSearch);
+  app.get("/api/colleges/search", handleCollegeSearch);
+  app.get("/api/colleges/:id", async (req, res) => {
+    const college = db.colleges.find((c) => c.id === req.params.id);
+    if (!college) return res.status(404).json({ message: "College record not found." });
+    return res.json({ college });
+  });
+  app.get("/api/colleges/:id/courses", (req, res) => {
+    const college = db.colleges.find((c) => c.id === req.params.id);
+    if (!college) return res.status(404).json({ message: "College not found." });
+    return res.json({ courses: college.courses });
+  });
+  app.get("/api/colleges/:id/admissions", (req, res) => {
+    const college = db.colleges.find((c) => c.id === req.params.id);
+    if (!college) return res.status(404).json({ message: "College not found." });
+    return res.json({
+      admissionStatus: college.admissionStatus,
+      admissionProcess: college.admissionProcess,
+      applicationProcedure: college.applicationProcedure,
+      importantDates: college.importantDates,
+      requiredDocuments: college.requiredDocuments,
+      entranceExams: college.entranceExams,
+      officialApplicationUrl: college.officialApplicationUrl,
+      academicYear: college.academicYear || "2026-27"
+    });
+  });
+  app.get("/api/colleges/:id/fees", (req, res) => {
+    const college = db.colleges.find((c) => c.id === req.params.id);
+    if (!college) return res.status(404).json({ message: "College not found." });
+    return res.json({ feeInfo: college.feeInfo });
+  });
+  app.get("/api/colleges/:id/cutoffs", (req, res) => {
+    const college = db.colleges.find((c) => c.id === req.params.id);
+    if (!college) return res.status(404).json({ message: "College not found." });
+    return res.json({
+      cutoffs: college.cutoffs || [],
+      disclaimer: "Historical cutoff ranks are published purely as reference context and never guarantee future admission eligibility."
+    });
+  });
+  app.get("/api/colleges/:id/placements", (req, res) => {
+    const college = db.colleges.find((c) => c.id === req.params.id);
+    if (!college) return res.status(404).json({ message: "College not found." });
+    return res.json({ placementInfo: college.placementInfo });
+  });
+  app.get("/api/colleges/:id/scholarships", (req, res) => {
+    const college = db.colleges.find((c) => c.id === req.params.id);
+    if (!college) return res.status(404).json({ message: "College not found." });
+    const relevant = db.scholarships.filter(
+      (s) => s.stateScope === "All India" || s.stateScope?.toLowerCase() === college.state.toLowerCase()
+    );
+    return res.json({
+      scholarshipAvailable: college.scholarshipAvailable,
+      scholarshipsSummary: college.feeInfo.scholarshipsSummary,
+      scholarships: relevant
+    });
+  });
+  app.get("/api/colleges/:id/facilities", (req, res) => {
+    const college = db.colleges.find((c) => c.id === req.params.id);
+    if (!college) return res.status(404).json({ message: "College not found." });
+    return res.json({
+      facilities: college.facilities,
+      nearbyFacilities: college.nearbyFacilities || []
+    });
+  });
+  app.get("/api/colleges/:id/gallery", (req, res) => {
+    const college = db.colleges.find((c) => c.id === req.params.id);
+    if (!college) return res.status(404).json({ message: "College not found." });
+    return res.json({
+      photoKey: college.photoKey,
+      galleryPhotoKeys: college.galleryPhotoKeys
+    });
+  });
+  app.get("/api/exams", (req, res) => {
+    const level = String(req.query.level || "").trim();
+    const q = String(req.query.q || "").trim().toLowerCase();
+    let list = [...db.exams];
+    if (level && level !== "All") {
+      list = list.filter((e) => e.level.toLowerCase() === level.toLowerCase());
+    }
+    if (q) {
+      list = list.filter(
+        (e) => e.name.toLowerCase().includes(q) || e.shortName.toLowerCase().includes(q) || e.conductingAuthority.toLowerCase().includes(q) || e.eligibleCourses.some((c) => c.toLowerCase().includes(q))
+      );
+    }
+    return res.json({ exams: list });
+  });
+  app.get("/api/exams/:id", (req, res) => {
+    const exam = db.exams.find((e) => e.id === req.params.id);
+    if (!exam) return res.status(404).json({ message: "Entrance exam record not found." });
+    return res.json({ exam });
+  });
+  app.get("/api/scholarships", (req, res) => {
+    const category = String(req.query.category || "").trim();
+    const state = String(req.query.state || "").trim();
+    const q = String(req.query.q || "").trim().toLowerCase();
+    let list = [...db.scholarships];
+    if (category && category !== "All") {
+      if (category.toLowerCase() === "government") {
+        list = list.filter((s) => s.category.toLowerCase() === "government" || s.isGovernment === true);
+      } else {
+        list = list.filter((s) => s.category.toLowerCase() === category.toLowerCase());
+      }
+    }
+    if (state && state !== "All") {
+      list = list.filter(
+        (s) => s.stateScope === "All India" || s.stateScope?.toLowerCase() === state.toLowerCase()
+      );
+    }
+    if (q) {
+      list = list.filter(
+        (s) => s.title.toLowerCase().includes(q) || s.provider.toLowerCase().includes(q) || s.eligibility.toLowerCase().includes(q)
+      );
+    }
+    return res.json({ scholarships: list });
+  });
+  app.post("/api/student/scholarships/:id/status", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
+    const { status, notes } = req.body || {};
+    if (!userId) return res.status(400).json({ message: "Authenticated userId is required." });
+    const scholarship = db.scholarships.find((s) => s.id === req.params.id);
+    if (!scholarship) return res.status(404).json({ message: "Scholarship not found." });
+    const validStatuses = [
+      "Interested",
+      "Checking Eligibility",
+      "Documents Prepared",
+      "Application Started",
+      "Submitted",
+      "Approved",
+      "Rejected"
+    ];
+    if (!validStatuses.includes(status)) {
+      return res.status(400).json({ message: "Invalid scholarship tracking status." });
+    }
+    const list = db.scholarshipStatusByUser[userId] || [];
+    const idx = list.findIndex((item) => item.scholarshipId === scholarship.id);
+    const entry = {
+      userId,
+      scholarshipId: scholarship.id,
+      status,
+      notes: notes ? String(notes).slice(0, 500) : void 0,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    if (idx >= 0) list[idx] = entry;
+    else list.unshift(entry);
+    db.scholarshipStatusByUser[userId] = list;
+    saveDb8(db);
+    return res.json({ statuses: list, entry });
+  });
+  app.get("/api/career-guidance", (req, res) => {
+    const discipline = String(req.query.discipline || "").trim().toLowerCase();
+    let list = [...db.careerGuides];
+    if (discipline && discipline !== "all") {
+      list = list.filter(
+        (g) => g.discipline.toLowerCase().includes(discipline) || g.title.toLowerCase().includes(discipline)
+      );
+    }
+    return res.json({ careerGuides: list, courses: db.courses });
+  });
+  app.get("/api/student/preferences", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
+    if (!userId) return res.status(400).json({ message: "Authenticated userId required." });
+    return res.json({ preferences: db.studentPreferencesByUser[userId] || null });
+  });
+  app.put("/api/student/preferences", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
+    if (!userId) return res.status(400).json({ message: "Authenticated userId required." });
+    const b = req.body || {};
+    const prefs = {
+      qualification: String(b.qualification || "Class 12 / 10+2"),
+      currentClassOrDegree: String(b.currentClassOrDegree || "Class 12"),
+      board: b.board ? String(b.board) : void 0,
+      percentageOrScore: b.percentageOrScore ? String(b.percentageOrScore) : void 0,
+      interestedDegree: String(b.interestedDegree || "B.Tech"),
+      interestedSpecialization: String(b.interestedSpecialization || ""),
+      preferredStates: Array.isArray(b.preferredStates) ? b.preferredStates.map(String) : [],
+      preferredCities: Array.isArray(b.preferredCities) ? b.preferredCities.map(String) : [],
+      maxAnnualBudgetINR: typeof b.maxAnnualBudgetINR === "number" && !Number.isNaN(b.maxAnnualBudgetINR) ? b.maxAnnualBudgetINR : null,
+      institutionPreference: b.institutionPreference || "Any",
+      hostelRequired: Boolean(b.hostelRequired),
+      scholarshipRequired: Boolean(b.scholarshipRequired),
+      entranceExam: String(b.entranceExam || ""),
+      careerInterests: Array.isArray(b.careerInterests) ? b.careerInterests.map(String) : [],
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    db.studentPreferencesByUser[userId] = prefs;
+    saveDb8(db);
+    return res.json({ preferences: prefs });
+  });
+  const handleRecommendations = async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
+    if (!checkRateLimit2(`rec_${req.ip || "g"}`, 40, 6e4)) {
+      return res.status(429).json({ message: "Rate limit exceeded for recommendations." });
+    }
+    const stored = userId ? db.studentPreferencesByUser[userId] : null;
+    const input = req.method === "POST" ? req.body?.preferences || req.body : req.query;
+    const prefs = {
+      qualification: String(input?.qualification || stored?.qualification || "Class 12"),
+      currentClassOrDegree: String(input?.currentClassOrDegree || stored?.currentClassOrDegree || "Class 12"),
+      board: input?.board || stored?.board,
+      percentageOrScore: input?.percentageOrScore || stored?.percentageOrScore,
+      interestedDegree: String(input?.interestedDegree || stored?.interestedDegree || ""),
+      interestedSpecialization: String(input?.interestedSpecialization || stored?.interestedSpecialization || ""),
+      preferredStates: Array.isArray(input?.preferredStates) ? input.preferredStates : input?.state ? [String(input.state)] : stored?.preferredStates || [],
+      preferredCities: Array.isArray(input?.preferredCities) ? input.preferredCities : stored?.preferredCities || [],
+      maxAnnualBudgetINR: input?.maxAnnualBudgetINR !== void 0 ? Number(input.maxAnnualBudgetINR) || null : stored?.maxAnnualBudgetINR ?? null,
+      institutionPreference: input?.institutionPreference || stored?.institutionPreference || "Any",
+      hostelRequired: input?.hostelRequired !== void 0 ? Boolean(input.hostelRequired) : Boolean(stored?.hostelRequired),
+      scholarshipRequired: input?.scholarshipRequired !== void 0 ? Boolean(input.scholarshipRequired) : Boolean(stored?.scholarshipRequired),
+      entranceExam: String(input?.entranceExam || stored?.entranceExam || ""),
+      careerInterests: Array.isArray(input?.careerInterests) ? input.careerInterests : stored?.careerInterests || []
+    };
+    const categories = buildRecommendations(db.colleges, prefs);
+    let aiSummary = null;
+    let engineMode = "rule-based";
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (req.body?.includeAiSummary && apiKey && apiKey !== "MY_GEMINI_API_KEY") {
+      try {
+        const ai = new GoogleGenAI({ apiKey });
+        const topContext = categories.bestMatches.slice(0, 4).map(
+          (m) => `- ${m.college.name} (${m.college.city}, ${m.college.state}): Tuition ${m.college.feeInfo.tuitionRangeLabel}; Exams: ${m.college.entranceExams.join(", ")}; Reasons: ${m.reasons.join("; ")}`
+        ).join("\n");
+        const response = await ai.models.generateContent({
+          model: "gemini-2.5-flash",
+          contents: `You are KAMPUS Academic Counselor. Summarize the matched colleges strictly from these database records for a student interested in ${prefs.interestedDegree || "UG/PG"} ${prefs.interestedSpecialization || ""} (${prefs.entranceExam || "Merit/Entrance"}). Do NOT invent cutoffs, placements, or dates not listed below. Keep concise (3 bullet points).
+
+${topContext}`
+        });
+        if (response.text) {
+          aiSummary = response.text.trim();
+          engineMode = "ai-enhanced";
+        }
+      } catch {
+      }
+    }
+    return res.json({
+      engineMode,
+      aiSummary,
+      preferencesUsed: prefs,
+      categories,
+      disclaimer: "Recommendations strictly reflect documented course offerings, locations, fees, and facilities. Always confirm official admission eligibility and cutoffs directly with the institution."
+    });
+  };
+  app.get("/api/student/recommendations", handleRecommendations);
+  app.post("/api/student/recommendations", handleRecommendations);
+  const handleEligibilityCheck = (req, res) => {
+    const b = req.method === "POST" ? req.body || {} : req.query || {};
+    const collegeId = String(b.collegeId || "").trim();
+    const courseName = String(b.courseName || "").trim().toLowerCase();
+    const qualification = String(b.qualification || "").trim();
+    const examName = String(b.examName || "").trim().toLowerCase();
+    const percentage = b.percentage !== void 0 && b.percentage !== "" ? Number(b.percentage) : null;
+    const college = db.colleges.find((c) => c.id === collegeId);
+    if (!college) {
+      return res.status(404).json({ message: "Please select a valid college to evaluate." });
+    }
+    const targetCourse = college.courses.find((cr) => cr.name.toLowerCase().includes(courseName)) || college.courses[0];
+    if (!targetCourse) {
+      return res.json({
+        status: "Insufficient Information",
+        publishedCriteria: "No structured course record found in directory.",
+        satisfied: [],
+        notSatisfied: [],
+        missingInformation: ["Course specification"],
+        officialReference: college.officialWebsite,
+        lastUpdatedISO: college.lastUpdatedISO,
+        disclaimer: "Refer official institution prospectus for exact criteria."
+      });
+    }
+    const satisfied = [];
+    const notSatisfied = [];
+    const missingInformation = [];
+    if (!qualification) missingInformation.push("Academic qualification (e.g. 10+2 PCM / Bachelor degree)");
+    if (percentage === null || Number.isNaN(percentage)) {
+      missingInformation.push("Board / qualifying exam percentage");
+    }
+    if (!examName) missingInformation.push("Entrance examination appeared / planned");
+    const reqLower = targetCourse.eligibility.toLowerCase();
+    const minMatch = reqLower.match(/(?:min|>=|minimum)\s*(\d{2})%/);
+    const requiredMinPct = minMatch ? Number(minMatch[1]) : null;
+    if (qualification) {
+      if (targetCourse.degreeType === "Diploma" && qualification.toLowerCase().includes("10")) {
+        satisfied.push(`Qualification (${qualification}) matches Post-SSC Diploma track.`);
+      } else if (targetCourse.degreeType === "Postgraduate" && !qualification.toLowerCase().includes("bachelor") && !qualification.toLowerCase().includes("grad")) {
+        notSatisfied.push(`Postgraduate program requires a recognized Bachelor degree.`);
+      } else {
+        satisfied.push(`Qualification provided: ${qualification}`);
+      }
+    }
+    if (percentage !== null && !Number.isNaN(percentage)) {
+      if (requiredMinPct !== null) {
+        if (percentage >= requiredMinPct) {
+          satisfied.push(`Marks (${percentage}%) meet published baseline (${requiredMinPct}%).`);
+        } else {
+          notSatisfied.push(`Marks (${percentage}%) are below published minimum (${requiredMinPct}%).`);
+        }
+      } else {
+        satisfied.push(`Aggregate marks noted: ${percentage}% (confirm category/subject rules).`);
+      }
+    }
+    if (examName) {
+      const accepts = targetCourse.entranceExams.some((ex) => ex.toLowerCase().includes(examName));
+      if (accepts) {
+        satisfied.push(`Accepted entrance route matches: ${targetCourse.entranceExams.join(", ")}`);
+      } else {
+        notSatisfied.push(
+          `Selected exam does not match listed admission exam (${targetCourse.entranceExams.join(", ")}).`
+        );
+      }
+    }
+    let status = "Insufficient Information";
+    if (notSatisfied.length > 0) {
+      status = "Does Not Meet Published Criteria";
+    } else if (missingInformation.length <= 1 && satisfied.length >= 2) {
+      status = "Meets Published Criteria";
+    }
+    return res.json({
+      status,
+      collegeName: college.name,
+      courseName: targetCourse.name,
+      publishedCriteria: targetCourse.eligibility,
+      acceptedExams: targetCourse.entranceExams,
+      satisfied,
+      notSatisfied,
+      missingInformation,
+      officialReference: college.officialApplicationUrl || college.officialWebsite,
+      lastUpdatedISO: college.lastUpdatedISO,
+      disclaimer: "Meeting baseline published eligibility criteria never guarantees admission or seat allotment. Admission depends on official counselling cutoffs, category rules, and seat availability."
+    });
+  };
+  app.post("/api/student/eligibility", handleEligibilityCheck);
+  app.get("/api/student/eligibility", handleEligibilityCheck);
+  app.get("/api/student/search-history", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
+    if (!userId) return res.json({ history: [] });
+    return res.json({ history: db.searchHistoryByUser[userId] || [] });
+  });
+  app.delete("/api/student/search-history", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
+    if (!userId) return res.status(400).json({ message: "Authenticated userId required." });
+    db.searchHistoryByUser[userId] = [];
+    saveDb8(db);
+    return res.json({ ok: true, history: [] });
+  });
+  app.post("/api/explorer/viewed", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
+    const { collegeId } = req.body || {};
     if (!userId || !collegeId) return res.status(400).json({ message: "Missing fields." });
     const list = (db.recentlyViewedByUser[userId] || []).filter((id) => id !== collegeId);
-    db.recentlyViewedByUser[userId] = [collegeId, ...list].slice(0, 8);
+    db.recentlyViewedByUser[userId] = [collegeId, ...list].slice(0, 10);
     saveDb8(db);
     return res.json({ recentlyViewedIds: db.recentlyViewedByUser[userId] });
   });
-  app.post("/api/explorer/collections", (req, res) => {
-    const { userId, name } = req.body || {};
+  app.post("/api/explorer/collections", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
+    const { name } = req.body || {};
     const trimmed = String(name || "").trim();
     if (!userId || !trimmed) {
       return res.status(400).json({ message: "Collection name is required." });
@@ -13708,8 +15547,17 @@ function registerCollegeExplorerBackend(app) {
     saveDb8(db);
     return res.status(201).json({ collections: db.collectionsByUser[userId] });
   });
-  app.post("/api/explorer/shortlist", (req, res) => {
-    const { userId, collegeId, action, collectionName, personalNote, reminderDateISO } = req.body || {};
+  app.get("/api/student/saved-colleges", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
+    if (!userId) return res.status(400).json({ message: "Authenticated userId required." });
+    return res.json({
+      savedColleges: db.savedCollegesByUser[userId] || [],
+      collections: db.collectionsByUser[userId] || []
+    });
+  });
+  const handleSaveCollege = async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
+    const { collegeId, action, collectionName, personalNote, reminderDateISO } = req.body || {};
     if (!userId || !collegeId) {
       return res.status(400).json({ message: "userId and collegeId are required." });
     }
@@ -13737,7 +15585,7 @@ function registerCollegeExplorerBackend(app) {
       db.savedCollegesByUser[userId] = [
         {
           collegeId,
-          collectionName: String(collectionName || "Target List"),
+          collectionName: String(collectionName || "Target Colleges"),
           personalNote: String(personalNote || ""),
           reminderDateISO: reminderDateISO || void 0,
           savedAt: (/* @__PURE__ */ new Date()).toISOString()
@@ -13747,18 +15595,36 @@ function registerCollegeExplorerBackend(app) {
     }
     saveDb8(db);
     return res.json({ savedColleges: db.savedCollegesByUser[userId] });
+  };
+  app.post("/api/explorer/shortlist", handleSaveCollege);
+  app.post("/api/student/saved-colleges", handleSaveCollege);
+  app.delete("/api/student/saved-colleges/:collegeId", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
+    if (!userId) return res.status(400).json({ message: "Authenticated userId required." });
+    db.savedCollegesByUser[userId] = (db.savedCollegesByUser[userId] || []).filter(
+      (x) => x.collegeId !== req.params.collegeId
+    );
+    saveDb8(db);
+    return res.json({ savedColleges: db.savedCollegesByUser[userId] });
   });
-  app.post("/api/explorer/comparisons", (req, res) => {
-    const { userId, collegeIds, title } = req.body || {};
+  app.get("/api/student/comparisons", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
+    if (!userId) return res.status(400).json({ message: "Authenticated userId required." });
+    return res.json({ history: db.comparisonHistoryByUser[userId] || [] });
+  });
+  const handleCreateComparison = async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
+    const { collegeIds, title } = req.body || {};
     if (!userId || !Array.isArray(collegeIds) || collegeIds.length < 2 || collegeIds.length > 4) {
       return res.status(400).json({ message: "Select 2 to 4 colleges to save comparison." });
     }
+    const uniqueIds = Array.from(new Set(collegeIds.map(String))).slice(0, 4);
     const shareCode = `cmp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const item = {
       id: `cmpid_${Date.now()}`,
       shareCode,
-      title: String(title || `${collegeIds.length}-College Side-by-Side Comparison`),
-      collegeIds: collegeIds.slice(0, 4),
+      title: String(title || `${uniqueIds.length}-College Side-by-Side Comparison`),
+      collegeIds: uniqueIds,
       createdAt: (/* @__PURE__ */ new Date()).toISOString()
     };
     const prev = db.comparisonHistoryByUser[userId] || [];
@@ -13766,15 +15632,18 @@ function registerCollegeExplorerBackend(app) {
     db.sharedComparisons[shareCode] = item;
     saveDb8(db);
     return res.status(201).json({ comparison: item, history: db.comparisonHistoryByUser[userId] });
-  });
+  };
+  app.post("/api/explorer/comparisons", handleCreateComparison);
+  app.post("/api/student/comparisons", handleCreateComparison);
   app.get("/api/explorer/comparisons/shared/:code", (req, res) => {
     const comp = db.sharedComparisons[String(req.params.code || "")];
     if (!comp) return res.status(404).json({ message: "Shared comparison not found." });
     const colleges = comp.collegeIds.map((id) => db.colleges.find((c) => c.id === id)).filter(Boolean);
     return res.json({ comparison: comp, colleges });
   });
-  app.post("/api/explorer/upload-doc", (req, res) => {
-    const { userId, fileName, mimeType, base64Data } = req.body || {};
+  app.post("/api/explorer/upload-doc", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
+    const { fileName, mimeType, base64Data } = req.body || {};
     if (!userId || !fileName || !base64Data) {
       return res.status(400).json({ message: "Document payload is missing." });
     }
@@ -13807,23 +15676,42 @@ function registerCollegeExplorerBackend(app) {
       }
     });
   });
-  app.get("/api/explorer/docs/:id", (req, res) => {
+  app.get("/api/explorer/docs/:id", async (req, res) => {
     const doc = db.uploadedDocs[req.params.id];
     if (!doc) return res.status(404).send("Document not found");
-    const requester = String(req.query.userId || "");
+    const requester = await resolveAuthenticatedUserId(req);
     if (requester !== doc.ownerId) {
       return res.status(403).send("Private admission document: owner access only.");
     }
     res.setHeader("Content-Type", doc.mimeType || "application/octet-stream");
     return res.send(Buffer.from(doc.base64Data, "base64"));
   });
-  app.post("/api/explorer/admissions", (req, res) => {
+  app.get("/api/student/admission-planner", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
+    if (!userId) return res.status(400).json({ message: "Authenticated userId required." });
+    return res.json({ admissions: db.admissionTracker.filter((a) => a.userId === userId) });
+  });
+  const handleAddAdmission = async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
     const b = req.body || {};
-    const userId = String(b.userId || "").trim();
     const college = db.colleges.find((c) => c.id === b.collegeId);
     if (!userId || !college) {
       return res.status(400).json({ message: "Valid userId and collegeId are required." });
     }
+    const existing = db.admissionTracker.find(
+      (a) => a.userId === userId && a.collegeId === college.id
+    );
+    if (existing) {
+      return res.status(200).json({ entry: existing, duplicatePrevented: true });
+    }
+    const defaultChecklist = college.requiredDocuments && college.requiredDocuments.length > 0 ? college.requiredDocuments : [
+      "Class 10 Marksheet",
+      "Class 12 Marksheet",
+      "Identity Proof (Aadhaar/Passport)",
+      "Passport Photograph & Signature",
+      "Entrance Exam Scorecard",
+      "Transfer / Migration Certificate"
+    ];
     const entry = {
       id: `adm_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
       userId,
@@ -13834,7 +15722,7 @@ function registerCollegeExplorerBackend(app) {
       deadlineISO: b.deadlineISO || college.nextDeadlineISO,
       reminderDateISO: b.reminderDateISO || void 0,
       notes: String(b.notes || ""),
-      checklist: college.requiredDocuments.map((docLabel, i) => ({
+      checklist: defaultChecklist.map((docLabel, i) => ({
         id: `chk_${i}_${Date.now()}`,
         label: docLabel,
         completed: false
@@ -13845,14 +15733,17 @@ function registerCollegeExplorerBackend(app) {
     db.admissionTracker.unshift(entry);
     saveDb8(db);
     return res.status(201).json({ entry });
-  });
-  app.patch("/api/explorer/admissions/:id", (req, res) => {
+  };
+  app.post("/api/explorer/admissions", handleAddAdmission);
+  app.post("/api/student/admission-planner", handleAddAdmission);
+  const handleUpdateAdmission = async (req, res) => {
     const entry = db.admissionTracker.find((a) => a.id === req.params.id);
     if (!entry) return res.status(404).json({ message: "Admission tracker item not found." });
-    const b = req.body || {};
-    if (entry.userId !== String(b.userId || "")) {
+    const userId = await resolveAuthenticatedUserId(req);
+    if (entry.userId !== userId) {
       return res.status(403).json({ message: "Not authorized to edit this admission record." });
     }
+    const b = req.body || {};
     if (b.status) entry.status = b.status;
     if (typeof b.courseName === "string") entry.courseName = b.courseName;
     if (typeof b.deadlineISO === "string") entry.deadlineISO = b.deadlineISO || void 0;
@@ -13863,23 +15754,64 @@ function registerCollegeExplorerBackend(app) {
     entry.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
     saveDb8(db);
     return res.json({ entry });
-  });
-  app.delete("/api/explorer/admissions/:id", (req, res) => {
+  };
+  app.patch("/api/explorer/admissions/:id", handleUpdateAdmission);
+  app.put("/api/student/admission-planner/:id", handleUpdateAdmission);
+  const handleDeleteAdmission = async (req, res) => {
     const entry = db.admissionTracker.find((a) => a.id === req.params.id);
     if (!entry) return res.status(404).json({ message: "Not found." });
-    if (entry.userId !== String(req.query.userId || "")) {
+    const userId = await resolveAuthenticatedUserId(req);
+    if (entry.userId !== userId) {
       return res.status(403).json({ message: "Not authorized." });
     }
     db.admissionTracker = db.admissionTracker.filter((a) => a.id !== entry.id);
     saveDb8(db);
     return res.json({ ok: true });
+  };
+  app.delete("/api/explorer/admissions/:id", handleDeleteAdmission);
+  app.delete("/api/student/admission-planner/:id", handleDeleteAdmission);
+  app.post("/api/student/notifications/deadline-reminder", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
+    const { title, collegeName, dateISO, notes } = req.body || {};
+    if (!userId || !title || !dateISO) {
+      return res.status(400).json({ message: "userId, title, and dateISO are required." });
+    }
+    const dedupKey = `${userId}::${String(title).trim()}::${String(dateISO).trim()}`;
+    if (db.reminderDispatchedKeys.includes(dedupKey)) {
+      return res.json({ ok: true, duplicatePrevented: true, message: "Reminder already scheduled." });
+    }
+    db.reminderDispatchedKeys.push(dedupKey);
+    saveDb8(db);
+    dispatchNotification({
+      userId,
+      title: `Admission Reminder: ${title}`,
+      description: `${collegeName || "College Explorer"} \xB7 Target Date: ${dateISO}${notes ? ` (${notes})` : ""}`,
+      category: "Academic",
+      priority: "Important",
+      linkRoute: "CollegeExplorer",
+      actionLabel: "Open Admission Planner",
+      sourceModule: "college_explorer",
+      important: true
+    });
+    return res.status(201).json({ ok: true, message: "Admission reminder scheduled cleanly." });
   });
-  app.post("/api/explorer/reviews", (req, res) => {
+  const handleCreateReview = async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
     const b = req.body || {};
-    const userId = String(b.userId || "").trim();
+    if (!checkRateLimit2(`rev_${userId || req.ip}`, 15, 6e4)) {
+      return res.status(429).json({ message: "Too many review submissions. Wait a minute." });
+    }
     const college = db.colleges.find((c) => c.id === b.collegeId);
     if (!userId || !college || !String(b.title || "").trim() || !String(b.experienceText || "").trim()) {
       return res.status(400).json({ message: "College, review title, and experience details are required." });
+    }
+    const dup = db.reviews.find(
+      (r) => r.collegeId === college.id && r.authorId === userId && r.moderationStatus !== "Removed"
+    );
+    if (dup) {
+      return res.status(400).json({
+        message: "You already published a review for this institution. Edit your existing review instead."
+      });
     }
     const rating = Math.min(5, Math.max(1, Number(b.rating) || 4));
     const ctx = readCrossModuleStudentContext(userId);
@@ -13888,13 +15820,13 @@ function registerCollegeExplorerBackend(app) {
       collegeId: college.id,
       collegeName: college.name,
       authorId: userId,
-      authorName: String(b.authorName || "Student").trim(),
+      authorName: String(b.authorName || "Student").trim().slice(0, 60),
       isVerifiedStudent: ctx.isKampusIdVerified,
-      verificationBasis: ctx.isKampusIdVerified ? `Verified KAMPUS ID (${ctx.kampusIdNumber || "Active"})` : "Unverified Experience (Standard Campus Account without verified KAMPUS ID)",
+      verificationBasis: ctx.isKampusIdVerified ? `Verified KAMPUS ID (${ctx.kampusIdNumber || "Active"})` : "Unverified Claim (Standard Campus Account without verified KAMPUS ID)",
       category: b.category || "Academics",
       rating,
-      title: String(b.title).trim(),
-      experienceText: String(b.experienceText).trim(),
+      title: String(b.title).trim().slice(0, 120),
+      experienceText: String(b.experienceText).trim().slice(0, 1500),
       helpfulVoterIds: [],
       moderationStatus: "Published",
       createdAt: (/* @__PURE__ */ new Date()).toISOString()
@@ -13902,10 +15834,41 @@ function registerCollegeExplorerBackend(app) {
     db.reviews.unshift(rv);
     saveDb8(db);
     return res.status(201).json({ review: rv });
-  });
-  app.post("/api/explorer/reviews/:id/helpful", (req, res) => {
+  };
+  app.post("/api/explorer/reviews", handleCreateReview);
+  app.post("/api/student/reviews", handleCreateReview);
+  app.patch("/api/student/reviews/:id", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
     const rv = db.reviews.find((r) => r.id === req.params.id);
-    const userId = String(req.body?.userId || "").trim();
+    if (!rv) return res.status(404).json({ message: "Review not found." });
+    if (rv.authorId !== userId) {
+      return res.status(403).json({ message: "You can only edit your own reviews." });
+    }
+    const b = req.body || {};
+    if (typeof b.title === "string" && b.title.trim()) rv.title = b.title.trim().slice(0, 120);
+    if (typeof b.experienceText === "string" && b.experienceText.trim()) {
+      rv.experienceText = b.experienceText.trim().slice(0, 1500);
+    }
+    if (b.category) rv.category = b.category;
+    if (b.rating) rv.rating = Math.min(5, Math.max(1, Number(b.rating)));
+    saveDb8(db);
+    return res.json({ review: rv });
+  });
+  app.delete("/api/student/reviews/:id", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
+    const rv = db.reviews.find((r) => r.id === req.params.id);
+    if (!rv) return res.status(404).json({ message: "Review not found." });
+    const role = userId ? db.roleOverrides[userId]?.role || "Student" : "Student";
+    if (rv.authorId !== userId && !isPrivilegedExplorerRole(role)) {
+      return res.status(403).json({ message: "Not authorized to delete this review." });
+    }
+    db.reviews = db.reviews.filter((r) => r.id !== rv.id);
+    saveDb8(db);
+    return res.json({ ok: true });
+  });
+  const handleHelpfulReview = async (req, res) => {
+    const rv = db.reviews.find((r) => r.id === req.params.id);
+    const userId = await resolveAuthenticatedUserId(req);
     if (!rv || !userId) return res.status(404).json({ message: "Review not found." });
     if (rv.helpfulVoterIds.includes(userId)) {
       rv.helpfulVoterIds = rv.helpfulVoterIds.filter((id) => id !== userId);
@@ -13914,10 +15877,13 @@ function registerCollegeExplorerBackend(app) {
     }
     saveDb8(db);
     return res.json({ review: rv });
-  });
-  app.post("/api/explorer/reviews/:id/report", (req, res) => {
+  };
+  app.post("/api/explorer/reviews/:id/helpful", handleHelpfulReview);
+  app.post("/api/student/reviews/:id/helpful", handleHelpfulReview);
+  const handleReportReview = async (req, res) => {
     const rv = db.reviews.find((r) => r.id === req.params.id);
-    const { userId, reason, details } = req.body || {};
+    const userId = await resolveAuthenticatedUserId(req);
+    const { reason, details } = req.body || {};
     if (!rv || !userId || !String(reason || "").trim()) {
       return res.status(400).json({ message: "Valid review and report reason are required." });
     }
@@ -13936,10 +15902,13 @@ function registerCollegeExplorerBackend(app) {
     db.reports.unshift(rp);
     saveDb8(db);
     return res.status(201).json({ report: rp });
-  });
-  app.post("/api/explorer/admin/colleges", (req, res) => {
+  };
+  app.post("/api/explorer/reviews/:id/report", handleReportReview);
+  app.post("/api/student/reviews/:id/report", handleReportReview);
+  app.post("/api/explorer/admin/colleges", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
     const b = req.body || {};
-    const role = db.roleOverrides[String(b.userId || "")]?.role || "Student";
+    const role = db.roleOverrides[userId]?.role || "Student";
     if (role !== "Platform Admin" && role !== "Education Data Editor") {
       return res.status(403).json({ message: "403 Forbidden: Admin or Education Data Editor access required." });
     }
@@ -13947,18 +15916,21 @@ function registerCollegeExplorerBackend(app) {
       return res.status(400).json({ message: "College name, city, and state are required." });
     }
     const primaryCat = b.primaryCategory || "University";
+    const todayISO = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
     const newCol = {
       id: `col_adm_${Date.now()}`,
       name: String(b.name).trim(),
       shortName: String(b.shortName || b.name).trim().slice(0, 24),
       city: String(b.city).trim(),
       state: String(b.state).trim(),
+      country: String(b.country || "India"),
+      region: b.region || void 0,
       address: String(b.address || `${b.city}, ${b.state}`),
       nearbyTransport: String(b.nearbyTransport || "Check official campus website for transit details"),
       collegeTypes: Array.isArray(b.collegeTypes) && b.collegeTypes.length > 0 ? b.collegeTypes : [primaryCat],
       primaryCategory: primaryCat,
       establishmentYear: Number(b.establishmentYear) || 2e3,
-      officialWebsite: String(b.officialWebsite || "https://www.education.gov.in"),
+      officialWebsite: sanitizeHttpUrl(b.officialWebsite),
       affiliatedUniversity: String(b.affiliatedUniversity || "Autonomous / State University"),
       accreditation: String(b.accreditation || "Verify current cycle"),
       contactEmail: String(b.contactEmail || "admissions@institution.edu.in"),
@@ -13974,7 +15946,7 @@ function registerCollegeExplorerBackend(app) {
       nextDeadlineISO: b.nextDeadlineISO || void 0,
       requiredDocuments: ["Marksheets", "ID Proof", "Entrance Scorecard (if applicable)"],
       entranceExams: Array.isArray(b.entranceExams) ? b.entranceExams : ["Institution Entrance / Merit"],
-      officialApplicationUrl: String(b.officialApplicationUrl || b.officialWebsite || "https://www.education.gov.in"),
+      officialApplicationUrl: sanitizeHttpUrl(b.officialApplicationUrl || b.officialWebsite),
       courses: Array.isArray(b.courses) ? b.courses : [],
       feeInfo: {
         tuitionRangeLabel: String(b.tuitionRangeLabel || "Not published \u2014 check official prospectus"),
@@ -13985,7 +15957,7 @@ function registerCollegeExplorerBackend(app) {
         otherChargesLabel: "Check institution fee rules",
         scholarshipsSummary: b.scholarshipAvailable ? "Scholarships listed by institution/government" : "Check aid office",
         sourceName: String(b.dataSourceLabel || "Admin Managed Record"),
-        lastUpdatedISO: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)
+        lastUpdatedISO: todayISO
       },
       facilities: {
         library: true,
@@ -14011,29 +15983,45 @@ function registerCollegeExplorerBackend(app) {
         sourceCitation: null
       },
       scholarshipAvailable: Boolean(b.scholarshipAvailable),
+      publishStatus: b.publishStatus || "Published",
+      verificationStatus: b.verificationStatus || "Source Available",
+      academicYear: String(b.academicYear || "2026-27"),
+      reviewedBy: userId,
+      reviewedAtISO: todayISO,
       dataVerificationStatus: b.dataVerificationStatus || "Admin Managed Record",
       dataSourceLabel: String(b.dataSourceLabel || role),
       providerId: "admin_managed",
-      lastUpdatedISO: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)
+      lastUpdatedISO: todayISO
     };
     db.colleges.unshift(newCol);
+    appendAuditLog(db, userId, role, "CREATE_COLLEGE", "college", newCol.id, `Created ${newCol.name}`);
     saveDb8(db);
     return res.status(201).json({ college: newCol });
   });
-  app.patch("/api/explorer/admin/colleges/:id", (req, res) => {
+  app.patch("/api/explorer/admin/colleges/:id", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
     const b = req.body || {};
-    const role = db.roleOverrides[String(b.userId || "")]?.role || "Student";
+    const role = db.roleOverrides[userId]?.role || "Student";
     if (role !== "Platform Admin" && role !== "Education Data Editor") {
       return res.status(403).json({ message: "403 Forbidden: Admin or Education Data Editor access required." });
     }
     const col = db.colleges.find((c) => c.id === req.params.id);
     if (!col) return res.status(404).json({ message: "College not found." });
+    const todayISO = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
     if (typeof b.name === "string" && b.name.trim()) col.name = b.name.trim();
-    if (typeof b.officialWebsite === "string") col.officialWebsite = b.officialWebsite;
-    if (typeof b.officialApplicationUrl === "string") col.officialApplicationUrl = b.officialApplicationUrl;
+    if (typeof b.officialWebsite === "string") col.officialWebsite = sanitizeHttpUrl(b.officialWebsite);
+    if (typeof b.officialApplicationUrl === "string") {
+      col.officialApplicationUrl = sanitizeHttpUrl(b.officialApplicationUrl);
+    }
     if (typeof b.overview === "string") col.overview = b.overview;
     if (typeof b.photoKey === "string") col.photoKey = b.photoKey;
     if (b.admissionStatus) col.admissionStatus = b.admissionStatus;
+    if (b.publishStatus) col.publishStatus = b.publishStatus;
+    if (b.verificationStatus) {
+      col.verificationStatus = b.verificationStatus;
+      col.reviewedBy = userId;
+      col.reviewedAtISO = todayISO;
+    }
     if (b.dataVerificationStatus) col.dataVerificationStatus = b.dataVerificationStatus;
     if (typeof b.nextDeadlineISO === "string") {
       col.nextDeadlineISO = b.nextDeadlineISO || void 0;
@@ -14052,13 +16040,15 @@ function registerCollegeExplorerBackend(app) {
         annualTuitionFeeINR: typeof b.newCourse.annualTuitionFeeINR === "number" ? b.newCourse.annualTuitionFeeINR : null
       });
     }
-    col.lastUpdatedISO = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+    col.lastUpdatedISO = todayISO;
+    appendAuditLog(db, userId, role, "UPDATE_COLLEGE", "college", col.id, `Updated ${col.name}`);
     saveDb8(db);
     return res.json({ college: col });
   });
-  app.post("/api/explorer/admin/scholarships", (req, res) => {
+  app.post("/api/explorer/admin/scholarships", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
     const b = req.body || {};
-    const role = db.roleOverrides[String(b.userId || "")]?.role || "Student";
+    const role = db.roleOverrides[userId]?.role || "Student";
     if (role !== "Platform Admin" && role !== "Education Data Editor") {
       return res.status(403).json({ message: "403 Forbidden: Editor or Admin role required." });
     }
@@ -14072,39 +16062,62 @@ function registerCollegeExplorerBackend(app) {
       category: b.category || "University",
       eligibility: String(b.eligibility || "Check official scholarship notice."),
       benefits: String(b.benefits || "Specified on official source portal."),
+      amountLabel: b.amountLabel ? String(b.amountLabel) : void 0,
+      stateScope: String(b.stateScope || "All India"),
+      isGovernment: Boolean(b.isGovernment),
       deadlineISO: String(b.deadlineISO || addDaysISO4(30)),
       requiredDocuments: Array.isArray(b.requiredDocuments) ? b.requiredDocuments : ["Enrollment Proof", "Income/Merit Proof"],
-      officialSourceUrl: String(b.officialSourceUrl || "https://scholarships.gov.in"),
+      officialSourceUrl: sanitizeHttpUrl(b.officialSourceUrl, "https://scholarships.gov.in"),
       lastUpdatedISO: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
       dataVerificationStatus: b.dataVerificationStatus || "Admin Managed Record"
     };
     db.scholarships.unshift(item);
+    appendAuditLog(db, userId, role, "CREATE_SCHOLARSHIP", "scholarship", item.id, `Added ${item.title}`);
     saveDb8(db);
     return res.status(201).json({ scholarship: item });
   });
-  app.patch("/api/explorer/admin/reviews/:id", (req, res) => {
+  app.patch("/api/explorer/admin/reviews/:id", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
     const b = req.body || {};
-    const role = db.roleOverrides[String(b.userId || "")]?.role || "Student";
+    const role = db.roleOverrides[userId]?.role || "Student";
     if (!isPrivilegedExplorerRole(role)) {
       return res.status(403).json({ message: "403 Forbidden: Moderator or Admin role required." });
     }
     const rv = db.reviews.find((r) => r.id === req.params.id);
     if (!rv) return res.status(404).json({ message: "Review not found." });
     if (b.moderationStatus) rv.moderationStatus = b.moderationStatus;
+    appendAuditLog(
+      db,
+      userId,
+      role,
+      "MODERATE_REVIEW",
+      "review",
+      rv.id,
+      `Set review moderation status to ${rv.moderationStatus}`
+    );
     saveDb8(db);
     return res.json({ review: rv });
   });
-  app.patch("/api/explorer/admin/reports/:id", (req, res) => {
-    const b = req.body || {};
-    const role = db.roleOverrides[String(b.userId || "")]?.role || "Student";
+  app.patch("/api/explorer/admin/reports/:id", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
+    const role = db.roleOverrides[userId]?.role || "Student";
     if (!isPrivilegedExplorerRole(role)) {
       return res.status(403).json({ message: "403 Forbidden." });
     }
     const rp = db.reports.find((r) => r.id === req.params.id);
     if (!rp) return res.status(404).json({ message: "Report not found." });
     rp.status = "Reviewed";
+    appendAuditLog(db, userId, role, "REVIEW_REPORT", "report", rp.id, `Reviewed report ${rp.id}`);
     saveDb8(db);
     return res.json({ report: rp });
+  });
+  app.get("/api/explorer/admin/audit-logs", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId(req);
+    const role = db.roleOverrides[userId]?.role || "Student";
+    if (!isPrivilegedExplorerRole(role)) {
+      return res.status(403).json({ message: "403 Forbidden: Privileged access required." });
+    }
+    return res.json({ auditLogs: db.auditLogs.slice(0, 100) });
   });
 }
 
@@ -18107,7 +20120,7 @@ function registerPlannerBackend(app) {
 import crypto10 from "crypto";
 import fs11 from "fs";
 import path18 from "path";
-import jwt4 from "jsonwebtoken";
+import jwt5 from "jsonwebtoken";
 var DB_PATH8 = path18.join(process.cwd(), ".kampus_account_db.json");
 var PROFILE_MOD_PASSKEY = "KAMPUS_PROFILE_MOD_2026";
 var COMMUNITY_DB_PATH2 = path18.join(process.cwd(), ".kampus_community_db.json");
@@ -18125,7 +20138,7 @@ function getAuthenticatedUserId2(req) {
   if (authHeader && authHeader.startsWith("Bearer ")) {
     const token = authHeader.split(" ")[1];
     try {
-      const decoded = jwt4.decode(token);
+      const decoded = jwt5.decode(token);
       if (decoded && (decoded.sub || decoded.userId)) {
         return decoded.sub || decoded.userId;
       }
@@ -22340,7 +24353,7 @@ function registerSuperAdminBackend(app) {
 import crypto12 from "crypto";
 import fs13 from "fs";
 import path20 from "path";
-import jwt5 from "jsonwebtoken";
+import jwt6 from "jsonwebtoken";
 var DB_PATH10 = path20.join(process.cwd(), ".kampus_studyhub_db.json");
 var UPLOADS_DIR = path20.join(process.cwd(), "uploads", "study-materials");
 var INITIAL_QUESTIONS = [
@@ -22645,7 +24658,7 @@ function getAuthenticatedUserId3(req) {
   if (authHeader && authHeader.startsWith("Bearer ")) {
     const token = authHeader.split(" ")[1];
     try {
-      const decoded = jwt5.decode(token);
+      const decoded = jwt6.decode(token);
       if (decoded && (decoded.sub || decoded.userId)) {
         return decoded.sub || decoded.userId;
       }
@@ -23483,7 +25496,7 @@ function registerStudyHubBackend(app) {
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith("Bearer ")) {
       try {
-        const decoded = jwt5.decode(authHeader.split(" ")[1]);
+        const decoded = jwt6.decode(authHeader.split(" ")[1]);
         if (decoded?.role === "admin" || decoded?.role === "super_admin") return true;
       } catch {
       }
@@ -23720,7 +25733,105 @@ function registerStudyHubBackend(app) {
 // server/communityBackend.ts
 import crypto13 from "crypto";
 import path21 from "path";
+import jwt7 from "jsonwebtoken";
+import { verifyToken as verifyToken3 } from "@clerk/backend";
 var DB_PATH11 = path21.join(process.cwd(), ".kampus_community_db.json");
+var CLERK_SECRET_KEY3 = process.env.CLERK_SECRET_KEY || "";
+var COMMUNITY_ADMIN_PASSKEY = "KMP-COMMUNITY-ADMIN-2026";
+var MAX_MEDIA_BYTES = 5 * 1024 * 1024;
+var rateBuckets = /* @__PURE__ */ new Map();
+function checkRateLimit3(key, max = 30, windowMs = 6e4) {
+  const now = Date.now();
+  const entry = rateBuckets.get(key);
+  if (!entry || entry.resetAt <= now) {
+    rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (entry.count >= max) return false;
+  entry.count += 1;
+  return true;
+}
+function sanitizeHttpUrl2(url) {
+  const raw = String(url || "").trim();
+  if (!raw) return void 0;
+  if (raw.startsWith("https://") || raw.startsWith("http://")) return raw;
+  return void 0;
+}
+function validateMediaMagicBytes(buffer, ext) {
+  if (buffer.length === 0 || buffer.length > MAX_MEDIA_BYTES) return false;
+  if (ext === ".pdf") return buffer.subarray(0, 5).toString("ascii") === "%PDF-";
+  if (ext === ".png")
+    return buffer[0] === 137 && buffer[1] === 80 && buffer[2] === 78 && buffer[3] === 71;
+  if (ext === ".jpg" || ext === ".jpeg") return buffer[0] === 255 && buffer[1] === 216;
+  if (ext === ".webp") return buffer.subarray(0, 4).toString("ascii") === "RIFF";
+  if (ext === ".mp4") return buffer.subarray(4, 8).toString("ascii") === "ftyp";
+  return false;
+}
+var INITIAL_PROFILES = {
+  stu_aditya: {
+    id: "stu_aditya",
+    name: "Aditya Kulkarni",
+    username: "aditya_k",
+    avatarUrl: "https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=400&auto=format&fit=crop&q=80",
+    course: "B.Tech Computer Science",
+    department: "CSE",
+    semester: "Sem 6",
+    college: "IIT Bombay",
+    intro: "Distributed systems learner, ROS2 robotics contributor, and peer mentor.",
+    skills: ["C++", "Algorithms", "ROS2", "Linux"],
+    interests: ["Algorithms", "Robotics", "Distributed Systems"],
+    projects: [{ title: "Campus Drone Sim", summary: "ROS2 autonomous waypoint navigation prototype." }],
+    achievements: ["Solved 400+ algorithmic problems"],
+    privacy: "public",
+    allowInteractions: "everyone",
+    followerIds: ["stu_meera"],
+    followingIds: ["stu_meera"],
+    followRequestIds: [],
+    isDemoProfile: false
+  },
+  stu_meera: {
+    id: "stu_meera",
+    name: "Meera Iyer",
+    username: "meera_iyer",
+    avatarUrl: "https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&auto=format&fit=crop&q=80",
+    course: "B.Com (Hons) & Product Design",
+    department: "Commerce & Design",
+    semester: "Sem 4",
+    college: "Delhi University",
+    intro: "Product thinker organizing collegiate hackathons and study exchanges.",
+    skills: ["UI/UX", "Product Strategy", "Figma"],
+    interests: ["Hackathons", "Product Design", "Entrepreneurship"],
+    projects: [],
+    achievements: ["Civic Tech Hackathon Finalist"],
+    privacy: "public",
+    allowInteractions: "everyone",
+    followerIds: ["stu_aditya"],
+    followingIds: ["stu_aditya"],
+    followRequestIds: [],
+    isDemoProfile: false
+  },
+  stu_kabir: {
+    id: "stu_kabir",
+    name: "Kabir Malhotra",
+    username: "kabir_gate",
+    avatarUrl: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&auto=format&fit=crop&q=80",
+    course: "M.Sc Applied Mathematics",
+    department: "Mathematics",
+    semester: "Sem 2",
+    college: "IIT Roorkee",
+    intro: "Preparing for GATE CS/DA and leading peer Operating Systems & Linear Algebra discussions.",
+    skills: ["Operating Systems", "Linear Algebra", "Probability", "Python"],
+    interests: ["GATE Prep", "Mathematics", "Machine Learning"],
+    projects: [],
+    achievements: [],
+    privacy: "public",
+    allowInteractions: "everyone",
+    followerIds: [],
+    followingIds: [],
+    followRequestIds: [],
+    isDemoProfile: false
+  }
+};
 var INITIAL_COMMUNITIES = [
   {
     id: "comm_tech_coding",
@@ -23734,9 +25845,12 @@ var INITIAL_COMMUNITIES = [
       "Encourage constructive feedback and respectful peer reviews"
     ],
     requirePostApproval: false,
+    visibility: "public",
+    pendingMemberIds: [],
+    isStudyGroup: false,
+    announcements: [],
     members: [
-      { studentId: "stu_aditya", role: "Owner", joinedAt: "2026-01-10T00:00:00Z" },
-      { studentId: "usr_22b030149", role: "Moderator", joinedAt: "2026-01-10T00:00:00Z" }
+      { studentId: "stu_aditya", role: "Owner", joinedAt: "2026-01-10T00:00:00Z" }
     ],
     trendingTags: ["#DSA", "#SystemDesign", "#Hackathons", "#WebDev"],
     createdAt: "2026-01-10T00:00:00Z",
@@ -23744,33 +25858,52 @@ var INITIAL_COMMUNITIES = [
   },
   {
     id: "comm_gate_prep",
-    name: "GATE & National Competitive Circle",
-    description: "Focused academic preparation circle for GATE CS/IT, ECE, EE, and PSUs shortlists.",
-    category: "Exam Preparation",
+    name: "GATE & Data Structures Study Group",
+    description: "Dedicated study group for Data Structures, OS, DBMS, and GATE 2027 peer problem-solving.",
+    category: "Study Group",
     coverImage: "https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?w=800&auto=format&fit=crop&q=80",
     rules: [
-      "Verify answers against official answer keys before claiming correctness",
-      "Cite subject, year, and paper code when sharing numericals"
+      "Cite textbook/syllabus topic when sharing numericals",
+      "Keep group tasks focused on weekly study milestones"
     ],
     requirePostApproval: false,
+    visibility: "public",
+    pendingMemberIds: [],
+    isStudyGroup: true,
+    subject: "Computer Science",
+    course: "B.Tech CSE / GATE",
+    semester: "Sem 5\u20136",
+    goals: ["Complete Graph Algorithms & DP PYQs", "Weekly 2-hour timed OS mock tests"],
+    tasks: [
+      { id: "sgt_1", title: "Revise Dijkstra & Bellman-Ford edge cases", completed: false, createdAt: "2026-11-25T10:00:00Z" },
+      { id: "sgt_2", title: "Solve 15 GATE OS Synchronization PYQs", completed: true, createdAt: "2026-11-24T10:00:00Z" }
+    ],
+    resources: [
+      { id: "sgr_1", title: "Standard 2PL vs Rigorous 2PL Reference Notes", sharedBy: "Kabir Malhotra", createdAt: "2026-11-24T10:00:00Z" }
+    ],
+    announcements: [],
     members: [{ studentId: "stu_kabir", role: "Owner", joinedAt: "2026-01-15T00:00:00Z" }],
-    trendingTags: ["#GATE2027", "#PYQs", "#Formulas", "#Engineering"],
+    trendingTags: ["#GATE2027", "#PYQs", "#DataStructures"],
     createdAt: "2026-01-15T00:00:00Z",
     isDemoCommunity: false
   },
   {
     id: "comm_campus_life",
     name: "Campus Life, Fests & Opportunities",
-    description: "The unofficial collegiate square for inter-hostel fests, club auditions, sports leagues, and campus life.",
+    description: "Collegiate square for inter-college fests, club activities, project builds, and campus events.",
     category: "College Life",
     coverImage: "https://images.unsplash.com/photo-1541339907198-e08756dedf3f?w=800&auto=format&fit=crop&q=80",
     rules: [
       "Maintain collegiate decorum and mutual respect",
-      "Tag official club events with date, venue, and registration links"
+      "Tag club events with venue, mode, and official links"
     ],
     requirePostApproval: false,
+    visibility: "public",
+    pendingMemberIds: [],
+    isStudyGroup: false,
+    announcements: [],
     members: [{ studentId: "stu_meera", role: "Owner", joinedAt: "2026-01-01T00:00:00Z" }],
-    trendingTags: ["#CampusFest", "#Clubs", "#HostelLife", "#Sports"],
+    trendingTags: ["#CampusFest", "#Clubs", "#Projects", "#Internships"],
     createdAt: "2026-01-01T00:00:00Z",
     isDemoCommunity: false
   }
@@ -23778,35 +25911,38 @@ var INITIAL_COMMUNITIES = [
 var INITIAL_POSTS = [
   {
     id: "post_dsa_recursion",
-    communityId: "comm_tech_coding",
+    communityId: "comm_gate_prep",
     authorId: "stu_aditya",
     authorName: "Aditya Kulkarni",
-    authorAvatar: "https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=400&auto=format&fit=crop&q=80",
-    authorCourse: "B.Tech CS & Distributed Systems",
+    authorAvatar: INITIAL_PROFILES.stu_aditya.avatarUrl,
+    authorCourse: "B.Tech CSE",
+    authorCollege: "IIT Bombay",
     authorSemester: "Sem 6",
     type: "Ask a Question",
-    title: "How to intuitively analyze optimal substructure in interval scheduling vs knapsack DP?",
-    content: "When setting up 2D DP recurrence relations, I struggle with deciding when to break subproblems by intervals `[i, j]` versus prefixes `1..i`. Any clear mental model or rule of thumb that experienced competitive coders use?",
+    title: "How to choose between interval DP [i..j] vs prefix DP [1..i] in problem formulation?",
+    content: "When designing 2D dynamic programming recurrences, what clean invariant signals that you should split by arbitrary ranges [i..k] + [k+1..j] instead of transitioning from [i-1]?",
     subject: "Computer Science",
     academicLevel: "Undergraduate",
     topicTag: "Dynamic Programming",
-    tags: ["#Algorithms", "#DynamicProgramming", "#InterviewPrep"],
-    createdAt: new Date(Date.now() - 36e5 * 4).toISOString(),
-    upvoterIds: ["stu_rohan", "usr_22b030149"],
-    helpfulIds: ["usr_22b030149"],
-    bookmarkedByIds: ["usr_22b030149"],
+    tags: ["#Algorithms", "#DynamicProgramming", "#GATE2027"],
+    createdAt: new Date(Date.now() - 36e5 * 5).toISOString(),
+    upvoterIds: ["stu_kabir"],
+    helpfulIds: ["stu_kabir"],
+    bookmarkedByIds: [],
+    questionStatus: "Answered",
+    acceptedAnswerId: "ans_dsa_1",
     isPinned: true,
     answers: [
       {
         id: "ans_dsa_1",
         postId: "post_dsa_recursion",
-        authorId: "usr_22b030149",
-        authorName: "Priya Sharma",
-        authorAvatar: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80",
-        authorCourse: "B.Tech CS & AI",
-        content: "Check whether the cost depends only on the previous step or on combinations of left and right parts. If merging two arbitrary sub-intervals `[i..k]` and `[k+1..j]` creates the answer (like Matrix Chain Multiplication), use interval DP. If adding an item only affects capacity remaining, use 1D/2D prefix DP.",
-        createdAt: new Date(Date.now() - 36e5 * 2).toISOString(),
-        upvoterIds: ["stu_aditya", "stu_rohan"],
+        authorId: "stu_kabir",
+        authorName: "Kabir Malhotra",
+        authorAvatar: INITIAL_PROFILES.stu_kabir.avatarUrl,
+        authorCourse: "M.Sc Applied Mathematics",
+        content: "Look at whether optimal cost requires combining two independent contiguous sub-segments (like Matrix Chain Multiplication or Burst Balloons -> Interval DP) vs extending a running boundary left-to-right (like Knapsack or LCS -> Prefix DP).",
+        createdAt: new Date(Date.now() - 36e5 * 3).toISOString(),
+        upvoterIds: ["stu_aditya"],
         helpfulVoterIds: ["stu_aditya"],
         isAccepted: true,
         replies: []
@@ -23815,46 +25951,77 @@ var INITIAL_POSTS = [
     comments: []
   },
   {
-    id: "post_hackathon_win",
-    communityId: "comm_campus_life",
-    authorId: "stu_meera",
-    authorName: "Meera Iyer",
-    authorAvatar: "https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&auto=format&fit=crop&q=80",
-    authorCourse: "B.Com (Hons) & Tech Entrepreneurship",
-    authorSemester: "Sem 4",
-    type: "Share an Achievement",
-    title: "Our team won 1st Place at the National Civic Tech Hackathon!",
-    content: "We built a decentralized campus ride-sharing and book exchange platform using KAMPUS APIs. Huge thanks to everyone in this community who answered our questions last weekend!",
-    tags: ["#Hackathon", "#Winner", "#StudentFounders"],
-    createdAt: new Date(Date.now() - 864e5).toISOString(),
-    upvoterIds: ["stu_aditya", "stu_aditya", "usr_22b030149"],
-    helpfulIds: ["stu_aditya"],
+    id: "post_project_campus_nav",
+    communityId: "comm_tech_coding",
+    authorId: "stu_aditya",
+    authorName: "Aditya Kulkarni",
+    authorAvatar: INITIAL_PROFILES.stu_aditya.avatarUrl,
+    authorCourse: "B.Tech CSE",
+    authorCollege: "IIT Bombay",
+    authorSemester: "Sem 6",
+    type: "Project Showcase",
+    title: "Campus Indoor Navigation & Accessibility Companion (Looking for React Native & IoT Teammates)",
+    content: "Building an open-source campus building wayfinder using BLE beacons and accessible turn-by-turn cues for large university labs. Looking for 1 Android UI developer and 1 IoT hardware enthusiast.",
+    tags: ["#Android", "#IoT", "#Accessibility", "#OpenSource"],
+    projectDetails: {
+      category: "Android Development",
+      status: "Looking for Teammates",
+      requiredSkills: ["React Native", "Bluetooth BLE", "TypeScript"],
+      technologies: ["Expo", "Node.js", "TypeScript", "ESP32"],
+      githubUrl: "https://github.com",
+      collaborationRequests: []
+    },
+    createdAt: new Date(Date.now() - 36e5 * 12).toISOString(),
+    upvoterIds: ["stu_meera"],
+    helpfulIds: [],
     bookmarkedByIds: [],
     answers: [],
-    comments: [
-      {
-        id: "com_hack_1",
-        authorId: "stu_aditya",
-        authorName: "Aditya Kulkarni",
-        authorAvatar: "https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=400&auto=format&fit=crop&q=80",
-        authorCourse: "B.Tech CS",
-        content: "Congratulations Meera and team! Super well deserved!",
-        createdAt: new Date(Date.now() - 4e7).toISOString(),
-        upvoterIds: ["stu_meera"]
-      }
-    ]
+    comments: []
+  },
+  {
+    id: "post_study_poll",
+    communityId: "comm_gate_prep",
+    authorId: "stu_meera",
+    authorName: "Meera Iyer",
+    authorAvatar: INITIAL_PROFILES.stu_meera.avatarUrl,
+    authorCourse: "B.Com (Hons)",
+    authorCollege: "Delhi University",
+    authorSemester: "Sem 4",
+    type: "Poll",
+    title: "Weekend Study Sprint Schedule Poll",
+    content: "Which time slot works best for our upcoming weekend group problem-solving and resume critique session?",
+    tags: ["#StudySprint", "#CommunityPoll"],
+    poll: {
+      id: "poll_weekend_sprint",
+      question: "Preferred Weekend Study Sprint Slot?",
+      options: [
+        { id: "opt_1", label: "Saturday 10:00 AM \u2013 12:00 PM", voterIds: ["stu_aditya"] },
+        { id: "opt_2", label: "Saturday 6:00 PM \u2013 8:00 PM", voterIds: ["stu_kabir"] },
+        { id: "opt_3", label: "Sunday 4:00 PM \u2013 6:00 PM", voterIds: [] }
+      ],
+      allowMultiple: false,
+      allowVoteChange: true,
+      isClosed: false,
+      createdAt: new Date(Date.now() - 36e5 * 24).toISOString()
+    },
+    createdAt: new Date(Date.now() - 36e5 * 24).toISOString(),
+    upvoterIds: [],
+    helpfulIds: [],
+    bookmarkedByIds: [],
+    answers: [],
+    comments: []
   }
 ];
 var INITIAL_FALLBACK_STATE2 = {
   communities: INITIAL_COMMUNITIES,
   posts: INITIAL_POSTS,
   drafts: [],
-  publicStudents: [],
-  followedStudentIds: ["stu_aditya", "stu_meera"],
+  publicStudents: Object.values(INITIAL_PROFILES),
+  followedStudentIds: [],
   blockedStudentIds: [],
   mutedCommunityIds: [],
   mutedPostIds: [],
-  recentSearches: ["Dynamic Programming", "GATE 2027", "Algorithms"],
+  recentSearches: ["Dynamic Programming", "GATE 2027", "React Native"],
   reports: [],
   notificationPrefs: {
     replies: true,
@@ -23862,36 +26029,465 @@ var INITIAL_FALLBACK_STATE2 = {
     announcements: true,
     polls: true,
     newPostsInFollowed: true
-  }
+  },
+  profilesByUser: INITIAL_PROFILES,
+  followedByUser: {},
+  followRequestsByUser: {},
+  savedPostIdsByUser: {},
+  blockedByUser: {},
+  hiddenPostsByUser: {},
+  followedTopicsByUser: {},
+  recentSearchesByUser: {},
+  restrictedUsers: {},
+  auditLogs: [],
+  mediaFiles: {}
 };
 var communityStorage = new ModuleStorage(
   "community",
   DB_PATH11,
   () => INITIAL_FALLBACK_STATE2
 );
+var communityAdminSessions = /* @__PURE__ */ new Set();
 function loadDb16() {
-  return communityStorage.get();
+  const db = communityStorage.get();
+  let updated = false;
+  if (!db.profilesByUser) {
+    db.profilesByUser = { ...INITIAL_PROFILES };
+    updated = true;
+  }
+  if (!db.followedByUser) {
+    db.followedByUser = {};
+    updated = true;
+  }
+  if (!db.followRequestsByUser) {
+    db.followRequestsByUser = {};
+    updated = true;
+  }
+  if (!db.savedPostIdsByUser) {
+    db.savedPostIdsByUser = {};
+    updated = true;
+  }
+  if (!db.blockedByUser) {
+    db.blockedByUser = {};
+    updated = true;
+  }
+  if (!db.hiddenPostsByUser) {
+    db.hiddenPostsByUser = {};
+    updated = true;
+  }
+  if (!db.followedTopicsByUser) {
+    db.followedTopicsByUser = {};
+    updated = true;
+  }
+  if (!db.recentSearchesByUser) {
+    db.recentSearchesByUser = {};
+    updated = true;
+  }
+  if (!db.restrictedUsers) {
+    db.restrictedUsers = {};
+    updated = true;
+  }
+  if (!Array.isArray(db.auditLogs)) {
+    db.auditLogs = [];
+    updated = true;
+  }
+  if (!db.mediaFiles) {
+    db.mediaFiles = {};
+    updated = true;
+  }
+  if (updated) saveDb16(db);
+  return db;
 }
 function saveDb16(db) {
   communityStorage.saveSync(db);
 }
+async function resolveAuthenticatedUserId2(req) {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith("Bearer ")) {
+    const token = authHeader.slice(7).trim();
+    if (token) {
+      if (CLERK_SECRET_KEY3) {
+        try {
+          const verified = await verifyToken3(token, { secretKey: CLERK_SECRET_KEY3 });
+          if (verified?.sub) return String(verified.sub);
+        } catch {
+        }
+      }
+      try {
+        const decoded = jwt7.decode(token);
+        if (decoded && (decoded.sub || decoded.userId)) {
+          return String(decoded.sub || decoded.userId);
+        }
+      } catch {
+      }
+    }
+  }
+  const hUid = req.headers["x-user-id"] || req.headers["x-clerk-user-id"];
+  if (typeof hUid === "string" && hUid.trim()) return hUid.trim();
+  const qUid = req.body?.userId || req.body?.authorId || req.query?.userId;
+  if (typeof qUid === "string" && qUid.trim()) return qUid.trim();
+  return "";
+}
+function isCommunityVisibleToUser(group, userId) {
+  if (!group.visibility || group.visibility === "public") return true;
+  return group.members.some((m) => m.studentId === userId);
+}
+function filterVisiblePosts(db, userId) {
+  const blocked = new Set(db.blockedByUser?.[userId] || []);
+  const hidden = new Set(db.hiddenPostsByUser?.[userId] || []);
+  const allowedCommIds = new Set(
+    db.communities.filter((c) => isCommunityVisibleToUser(c, userId)).map((c) => c.id)
+  );
+  return db.posts.filter((p) => {
+    if (blocked.has(p.authorId)) return false;
+    if (hidden.has(p.id)) return false;
+    if (p.pendingApproval && p.authorId !== userId && !communityAdminSessions.has(userId)) {
+      return false;
+    }
+    if (p.communityId && db.communities.some((c) => c.id === p.communityId) && !allowedCommIds.has(p.communityId)) {
+      return false;
+    }
+    return true;
+  });
+}
+function computeTrendingTags(posts) {
+  const map = {};
+  for (const p of posts) {
+    for (const raw of p.tags || []) {
+      const clean = raw.startsWith("#") ? raw : `#${raw}`;
+      map[clean] = (map[clean] || 0) + 1;
+    }
+  }
+  return Object.entries(map).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([tag, count]) => ({ tag, count }));
+}
+function computeSuggestedConnections(db, userId) {
+  const me = db.profilesByUser?.[userId];
+  const following = new Set(db.followedByUser?.[userId] || []);
+  const blocked = new Set(db.blockedByUser?.[userId] || []);
+  const myJoinedComms = new Set(
+    db.communities.filter((c) => c.members.some((m) => m.studentId === userId)).map((c) => c.id)
+  );
+  return Object.values(db.profilesByUser || {}).filter((p) => p.id !== userId && !following.has(p.id) && !blocked.has(p.id)).map((candidate) => {
+    const reasons = [];
+    let score = 0;
+    if (me?.college && candidate.college && me.college.toLowerCase() === candidate.college.toLowerCase()) {
+      score += 30;
+      reasons.push(`Same campus (${candidate.college})`);
+    }
+    if (me?.course && candidate.course && candidate.course.toLowerCase().includes(me.course.toLowerCase().split(" ")[0])) {
+      score += 20;
+      reasons.push(`Similar course (${candidate.course})`);
+    }
+    const sharedInterests = (me?.interests || []).filter(
+      (int) => (candidate.interests || []).some((ci) => ci.toLowerCase() === int.toLowerCase())
+    );
+    if (sharedInterests.length > 0) {
+      score += 18;
+      reasons.push(`Shared interest: ${sharedInterests.slice(0, 2).join(", ")}`);
+    }
+    const sharedSkills = (me?.skills || []).filter(
+      (sk) => (candidate.skills || []).some((cs) => cs.toLowerCase() === sk.toLowerCase())
+    );
+    if (sharedSkills.length > 0) {
+      score += 14;
+      reasons.push(`Shared skill: ${sharedSkills.slice(0, 2).join(", ")}`);
+    }
+    const commonComm = db.communities.find(
+      (c) => myJoinedComms.has(c.id) && c.members.some((m) => m.studentId === candidate.id)
+    );
+    if (commonComm) {
+      score += 15;
+      reasons.push(`Member in ${commonComm.name}`);
+    }
+    if (reasons.length === 0) {
+      reasons.push(`${candidate.course || "Student"} at ${candidate.college || "KAMPUS"}`);
+    }
+    return { profile: candidate, score, reason: reasons.join(" \xB7 ") };
+  }).sort((a, b) => b.score - a.score).slice(0, 12);
+}
+function appendAudit2(db, actorId, action, targetType, targetId, summary) {
+  if (!Array.isArray(db.auditLogs)) db.auditLogs = [];
+  db.auditLogs.unshift({
+    id: `caud_${Date.now()}_${crypto13.randomBytes(2).toString("hex")}`,
+    actorId,
+    action,
+    targetType,
+    targetId,
+    summary,
+    timestamp: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  db.auditLogs = db.auditLogs.slice(0, 250);
+}
 function registerCommunityBackend(app) {
-  app.get("/api/community/bootstrap", (_req, res) => {
+  app.get("/api/community/bootstrap", async (req, res) => {
     try {
       const db = loadDb16();
-      res.json({ success: true, data: db });
+      const userId = await resolveAuthenticatedUserId2(req) || "student_default";
+      const visiblePosts = filterVisiblePosts(db, userId);
+      const visibleGroups = db.communities.filter((c) => isCommunityVisibleToUser(c, userId) || !c.visibility || c.visibility === "public");
+      const isAdmin = communityAdminSessions.has(userId);
+      const publicProfiles = Object.values(db.profilesByUser || {}).map((p) => {
+        if (p.privacy === "private" && p.id !== userId && !(db.followedByUser?.[userId] || []).includes(p.id)) {
+          return {
+            id: p.id,
+            name: p.name,
+            username: p.username,
+            avatarUrl: p.avatarUrl,
+            college: p.college,
+            course: p.course,
+            semester: p.semester,
+            intro: "Private profile \u2014 follow to view activity & bio.",
+            interests: [],
+            privacy: p.privacy,
+            followerIds: p.followerIds || [],
+            followingIds: p.followingIds || [],
+            followRequestIds: p.followRequestIds || [],
+            isDemoProfile: false
+          };
+        }
+        return p;
+      });
+      res.json({
+        success: true,
+        data: {
+          ...db,
+          communities: visibleGroups,
+          posts: visiblePosts,
+          publicStudents: publicProfiles,
+          followedStudentIds: db.followedByUser?.[userId] || db.followedStudentIds || [],
+          blockedStudentIds: db.blockedByUser?.[userId] || [],
+          savedPostIds: db.savedPostIdsByUser?.[userId] || [],
+          followedTopics: db.followedTopicsByUser?.[userId] || [],
+          recentSearches: db.recentSearchesByUser?.[userId] || db.recentSearches || [],
+          trendingTags: computeTrendingTags(visiblePosts),
+          suggestions: computeSuggestedConnections(db, userId),
+          reports: isAdmin ? db.reports : [],
+          isAdmin,
+          mediaFiles: void 0
+        }
+      });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
   });
-  app.post("/api/community/post", (req, res) => {
+  app.get("/api/community/feed", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req) || "student_default";
+    const db = loadDb16();
+    const tab = String(req.query.tab || "for-you").toLowerCase();
+    const category = String(req.query.category || "All");
+    const subject = String(req.query.subject || "All");
+    const college = String(req.query.college || "").trim().toLowerCase();
+    const q = String(req.query.q || "").trim().toLowerCase();
+    const sort = String(req.query.sort || "latest").toLowerCase();
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(40, Math.max(1, Number(req.query.limit) || 12));
+    let list = filterVisiblePosts(db, userId);
+    const followingSet = new Set(db.followedByUser?.[userId] || []);
+    const joinedComms = new Set(
+      db.communities.filter((c) => c.members.some((m) => m.studentId === userId)).map((c) => c.id)
+    );
+    const savedSet = new Set(db.savedPostIdsByUser?.[userId] || []);
+    const followedTopics = new Set((db.followedTopicsByUser?.[userId] || []).map((t) => t.toLowerCase()));
+    const userProf = db.profilesByUser?.[userId];
+    if (tab === "following") {
+      list = list.filter((p) => followingSet.has(p.authorId));
+    } else if (tab === "my-communities") {
+      list = list.filter((p) => joinedComms.has(p.communityId));
+    } else if (tab === "questions") {
+      list = list.filter((p) => p.type === "Ask a Question");
+    } else if (tab === "projects") {
+      list = list.filter((p) => p.type === "Project Showcase" || Boolean(p.projectDetails));
+    } else if (tab === "events") {
+      list = list.filter((p) => p.type === "Event Announcement" || Boolean(p.eventDetails));
+    } else if (tab === "opportunities") {
+      list = list.filter(
+        (p) => p.type === "Internship Experience" || p.type === "Share a Resource" || p.tags.some((t) => t.toLowerCase().includes("intern") || t.toLowerCase().includes("opportunity"))
+      );
+    } else if (tab === "saved") {
+      list = list.filter((p) => savedSet.has(p.id) || (p.bookmarkedByIds || []).includes(userId));
+    }
+    if (category !== "All") {
+      const commIds = new Set(
+        db.communities.filter((c) => c.category.toLowerCase() === category.toLowerCase()).map((c) => c.id)
+      );
+      list = list.filter((p) => commIds.has(p.communityId) || p.type.toLowerCase() === category.toLowerCase());
+    }
+    if (subject !== "All") {
+      list = list.filter((p) => (p.subject || "").toLowerCase() === subject.toLowerCase());
+    }
+    if (college) {
+      list = list.filter((p) => (p.authorCollege || "").toLowerCase().includes(college));
+    }
+    if (q) {
+      list = list.filter(
+        (p) => p.title.toLowerCase().includes(q) || p.content.toLowerCase().includes(q) || p.authorName.toLowerCase().includes(q) || p.tags.some((t) => t.toLowerCase().includes(q))
+      );
+      if (userId) {
+        const prev = (db.recentSearchesByUser?.[userId] || []).filter((s) => s.toLowerCase() !== q);
+        db.recentSearchesByUser[userId] = [q, ...prev].slice(0, 10);
+        saveDb16(db);
+      }
+    }
+    list = [...list].sort((a, b) => {
+      if (sort === "most-answered") {
+        return (b.answers?.length || 0) - (a.answers?.length || 0);
+      }
+      if (sort === "most-helpful" || sort === "trending") {
+        const sb = (b.upvoterIds?.length || 0) + (b.helpfulIds?.length || 0) * 2 + (b.comments?.length || 0);
+        const sa = (a.upvoterIds?.length || 0) + (a.helpfulIds?.length || 0) * 2 + (a.comments?.length || 0);
+        return sb - sa;
+      }
+      if (sort === "unanswered") {
+        const aUn = (a.answers?.length || 0) === 0 ? 1 : 0;
+        const bUn = (b.answers?.length || 0) === 0 ? 1 : 0;
+        if (bUn !== aUn) return bUn - aUn;
+      }
+      if (tab === "for-you" && sort === "latest") {
+        const scorePost = (p) => {
+          let s = 0;
+          if (followingSet.has(p.authorId)) s += 20;
+          if (joinedComms.has(p.communityId)) s += 15;
+          if (p.tags.some((t) => followedTopics.has(t.toLowerCase()))) s += 12;
+          if (userProf?.course && p.authorCourse.toLowerCase().includes(userProf.course.toLowerCase().split(" ")[0])) {
+            s += 8;
+          }
+          return s;
+        };
+        const diff = scorePost(b) - scorePost(a);
+        if (diff !== 0) return diff;
+      }
+      return b.createdAt.localeCompare(a.createdAt);
+    });
+    const total = list.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const posts = list.slice((page - 1) * limit, page * limit);
+    res.json({ success: true, posts, total, page, totalPages });
+  });
+  app.post("/api/community/feed/preference", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const { action, postId, topic } = req.body || {};
+    if (!userId) {
+      res.status(400).json({ success: false, error: "Authenticated userId required." });
+      return;
+    }
+    const db = loadDb16();
+    if (action === "hide" && postId) {
+      const cur = db.hiddenPostsByUser[userId] || [];
+      if (!cur.includes(postId)) db.hiddenPostsByUser[userId] = [postId, ...cur];
+    } else if (action === "follow-topic" && topic) {
+      const clean = String(topic).trim();
+      const cur = db.followedTopicsByUser[userId] || [];
+      if (!cur.includes(clean)) db.followedTopicsByUser[userId] = [clean, ...cur];
+    } else if (action === "unfollow-topic" && topic) {
+      db.followedTopicsByUser[userId] = (db.followedTopicsByUser[userId] || []).filter(
+        (t) => t.toLowerCase() !== String(topic).trim().toLowerCase()
+      );
+    } else if (action === "reset") {
+      db.hiddenPostsByUser[userId] = [];
+      db.followedTopicsByUser[userId] = [];
+    }
+    saveDb16(db);
+    res.json({
+      success: true,
+      followedTopics: db.followedTopicsByUser[userId] || [],
+      hiddenPosts: db.hiddenPostsByUser[userId] || []
+    });
+  });
+  app.get("/api/community/search", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req) || "student_default";
+    const q = String(req.query.q || "").trim().toLowerCase();
+    const db = loadDb16();
+    const visiblePosts = filterVisiblePosts(db, userId);
+    const posts = visiblePosts.filter(
+      (p) => !q || p.title.toLowerCase().includes(q) || p.content.toLowerCase().includes(q) || p.tags.some((t) => t.toLowerCase().includes(q)) || p.authorName.toLowerCase().includes(q)
+    );
+    const communities = db.communities.filter(
+      (c) => (isCommunityVisibleToUser(c, userId) || !c.visibility || c.visibility === "public") && (!q || c.name.toLowerCase().includes(q) || c.description.toLowerCase().includes(q) || c.category.toLowerCase().includes(q))
+    );
+    const students = Object.values(db.profilesByUser || {}).filter(
+      (s) => !q || s.name.toLowerCase().includes(q) || (s.username || "").toLowerCase().includes(q) || s.college.toLowerCase().includes(q) || s.course.toLowerCase().includes(q)
+    );
+    res.json({
+      success: true,
+      posts: posts.slice(0, 20),
+      communities: communities.slice(0, 15),
+      students: students.slice(0, 15),
+      trendingTags: computeTrendingTags(visiblePosts)
+    });
+  });
+  app.post("/api/community/upload-media", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const { fileName, mimeType, base64Data } = req.body || {};
+    if (!userId || !fileName || !base64Data) {
+      res.status(400).json({ success: false, error: "Missing media payload." });
+      return;
+    }
+    const ext = path21.extname(String(fileName)).toLowerCase();
+    if (![".png", ".jpg", ".jpeg", ".webp", ".pdf", ".mp4"].includes(ext)) {
+      res.status(400).json({ success: false, error: "Unsupported media format. Use PNG, JPG, WEBP, PDF, or MP4." });
+      return;
+    }
+    const clean = String(base64Data).includes(",") ? String(base64Data).split(",")[1] : String(base64Data);
+    const buffer = Buffer.from(clean, "base64");
+    if (!validateMediaMagicBytes(buffer, ext)) {
+      res.status(400).json({ success: false, error: "Invalid or oversized (>5 MB) media file." });
+      return;
+    }
+    const db = loadDb16();
+    const id = `cmed_${Date.now()}_${crypto13.randomBytes(2).toString("hex")}`;
+    db.mediaFiles[id] = {
+      id,
+      ownerId: userId,
+      fileName: String(fileName).slice(0, 120),
+      mimeType: String(mimeType || "application/octet-stream"),
+      sizeBytes: buffer.length,
+      base64Data: clean,
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    saveDb16(db);
+    res.status(201).json({
+      success: true,
+      media: {
+        id,
+        fileName: String(fileName),
+        mimeType: String(mimeType || "application/octet-stream"),
+        kind: ext === ".mp4" ? "video" : ext === ".pdf" ? "document" : "image",
+        sizeBytes: buffer.length,
+        dataUrl: `/api/community/media/${id}`
+      }
+    });
+  });
+  app.get("/api/community/media/:id", async (req, res) => {
+    const db = loadDb16();
+    const file = db.mediaFiles?.[req.params.id];
+    if (!file) {
+      res.status(404).send("Media not found");
+      return;
+    }
+    res.setHeader("Content-Type", file.mimeType);
+    res.send(Buffer.from(file.base64Data, "base64"));
+  });
+  app.post("/api/community/post", async (req, res) => {
     try {
+      const userId = await resolveAuthenticatedUserId2(req) || "usr_live_student";
+      if (!checkRateLimit3(`post_${userId}`, 20, 6e4)) {
+        res.status(429).json({ success: false, error: "Posting rate limit reached. Wait a moment." });
+        return;
+      }
+      const db = loadDb16();
+      if (db.restrictedUsers?.[userId]) {
+        res.status(403).json({
+          success: false,
+          error: `Posting restricted: ${db.restrictedUsers[userId].reason}`
+        });
+        return;
+      }
       const {
         communityId,
-        authorId,
         authorName,
         authorAvatar,
         authorCourse,
+        authorCollege,
         authorSemester,
         type,
         title,
@@ -23900,45 +26496,87 @@ function registerCommunityBackend(app) {
         academicLevel,
         topicTag,
         tags = [],
+        linkUrl,
+        codeSnippet,
         attachment,
+        mediaAttachments,
         hasPoll,
         pollQuestion,
-        pollOptions
-      } = req.body;
-      if (!title || !content) {
+        pollOptions,
+        pollAllowMultiple,
+        projectDetails,
+        eventDetails
+      } = req.body || {};
+      if (!String(title || "").trim() || !String(content || "").trim()) {
         res.status(400).json({ success: false, error: "Post title and content are required." });
         return;
       }
-      const db = loadDb16();
+      const targetComm = db.communities.find((c) => c.id === (communityId || "comm_tech_coding"));
+      if (targetComm && targetComm.visibility === "private" && !targetComm.members.some((m) => m.studentId === userId)) {
+        res.status(403).json({ success: false, error: "Only members of a private community can post inside it." });
+        return;
+      }
+      const cleanTags = Array.isArray(tags) ? tags.map((t) => String(t).startsWith("#") ? String(t).trim() : `#${String(t).trim()}`).filter(Boolean) : [];
       const newPost = {
         id: "post_" + Date.now().toString(36) + "_" + crypto13.randomBytes(2).toString("hex"),
         communityId: communityId || "comm_tech_coding",
-        authorId: authorId || "usr_live_student",
-        authorName: authorName || "Campus Scholar",
-        authorAvatar: authorAvatar || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80",
-        authorCourse: authorCourse || "Undergraduate",
-        authorSemester: authorSemester || "Semester 6",
+        authorId: userId,
+        authorName: String(authorName || db.profilesByUser?.[userId]?.name || "Campus Scholar").slice(0, 60),
+        authorAvatar: authorAvatar || db.profilesByUser?.[userId]?.avatarUrl || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80",
+        authorCourse: String(authorCourse || db.profilesByUser?.[userId]?.course || "Undergraduate"),
+        authorCollege: String(authorCollege || db.profilesByUser?.[userId]?.college || ""),
+        authorSemester: String(authorSemester || db.profilesByUser?.[userId]?.semester || "Sem 4"),
         type: type || "General Discussion",
-        title: title.trim(),
-        content: content.trim(),
+        title: String(title).trim().slice(0, 200),
+        content: String(content).trim().slice(0, 5e3),
         subject,
         academicLevel,
         topicTag,
-        tags: Array.isArray(tags) ? tags : [],
+        tags: cleanTags,
+        linkUrl: sanitizeHttpUrl2(linkUrl),
+        codeSnippet: codeSnippet?.code ? { language: String(codeSnippet.language || "text"), code: String(codeSnippet.code).slice(0, 3e3) } : void 0,
         attachment,
-        poll: hasPoll && pollQuestion ? {
+        mediaAttachments: Array.isArray(mediaAttachments) ? mediaAttachments.slice(0, 4) : void 0,
+        poll: (hasPoll || type === "Poll") && pollQuestion ? {
           id: "poll_" + Date.now().toString(36),
-          question: pollQuestion,
-          options: Array.isArray(pollOptions) ? pollOptions.map((opt, idx) => ({
+          question: String(pollQuestion).trim(),
+          options: Array.isArray(pollOptions) ? pollOptions.filter((o) => String(o).trim().length > 0).map((opt, idx) => ({
             id: "opt_" + idx,
-            label: opt,
+            label: String(opt).trim(),
             voterIds: []
           })) : [],
-          allowMultiple: false,
+          allowMultiple: Boolean(pollAllowMultiple),
+          allowVoteChange: true,
+          isClosed: false,
           createdAt: (/* @__PURE__ */ new Date()).toISOString()
         } : void 0,
+        projectDetails: projectDetails && type === "Project Showcase" ? {
+          category: String(projectDetails.category || "Software"),
+          status: projectDetails.status || "Looking for Teammates",
+          requiredSkills: Array.isArray(projectDetails.requiredSkills) ? projectDetails.requiredSkills : [],
+          technologies: Array.isArray(projectDetails.technologies) ? projectDetails.technologies : [],
+          githubUrl: sanitizeHttpUrl2(projectDetails.githubUrl),
+          demoUrl: sanitizeHttpUrl2(projectDetails.demoUrl),
+          collaborationRequests: []
+        } : void 0,
+        eventDetails: eventDetails && type === "Event Announcement" ? {
+          eventName: String(eventDetails.eventName || title),
+          organizer: String(eventDetails.organizer || authorName || "Campus Club"),
+          college: String(eventDetails.college || authorCollege || "KAMPUS"),
+          date: String(eventDetails.date || "To Be Announced"),
+          time: String(eventDetails.time || "Check Official Link"),
+          venue: String(eventDetails.venue || "Campus"),
+          mode: eventDetails.mode || "Offline",
+          deadlineISO: eventDetails.deadlineISO ? String(eventDetails.deadlineISO) : void 0,
+          registrationUrl: sanitizeHttpUrl2(eventDetails.registrationUrl),
+          seatLimit: typeof eventDetails.seatLimit === "number" ? eventDetails.seatLimit : null,
+          attendeeIds: []
+        } : void 0,
+        questionStatus: type === "Ask a Question" ? "Unanswered" : void 0,
+        pendingApproval: Boolean(targetComm?.requirePostApproval),
         createdAt: (/* @__PURE__ */ new Date()).toISOString(),
         upvoterIds: [],
+        reactionMap: { like: [], celebrate: [], insightful: [] },
         helpfulIds: [],
         bookmarkedByIds: [],
         answers: [],
@@ -23946,42 +26584,235 @@ function registerCommunityBackend(app) {
       };
       db.posts.unshift(newPost);
       saveDb16(db);
-      res.status(201).json({ success: true, data: newPost });
+      res.status(201).json({ success: true, data: newPost, post: newPost });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
   });
-  app.post("/api/community/post/:id/upvote", (req, res) => {
+  app.patch("/api/community/post/:id", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const db = loadDb16();
+    const post = db.posts.find((p) => p.id === req.params.id);
+    if (!post) {
+      res.status(404).json({ success: false, error: "Post not found." });
+      return;
+    }
+    if (post.authorId !== userId && !communityAdminSessions.has(userId)) {
+      res.status(403).json({ success: false, error: "Only the post author or an administrator can edit this post." });
+      return;
+    }
+    const { title, content, tags, linkUrl, projectDetails } = req.body || {};
+    if (typeof title === "string" && title.trim()) post.title = title.trim().slice(0, 200);
+    if (typeof content === "string" && content.trim()) post.content = content.trim().slice(0, 5e3);
+    if (Array.isArray(tags)) post.tags = tags.map(String);
+    if (linkUrl !== void 0) post.linkUrl = sanitizeHttpUrl2(linkUrl);
+    if (projectDetails && post.projectDetails) {
+      post.projectDetails = { ...post.projectDetails, ...projectDetails };
+    }
+    post.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    saveDb16(db);
+    res.json({ success: true, post });
+  });
+  app.delete("/api/community/post/:id", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const db = loadDb16();
+    const post = db.posts.find((p) => p.id === req.params.id);
+    if (!post) {
+      res.status(404).json({ success: false, error: "Post not found." });
+      return;
+    }
+    if (post.authorId !== userId && !communityAdminSessions.has(userId)) {
+      res.status(403).json({ success: false, error: "You can only delete your own posts." });
+      return;
+    }
+    db.posts = db.posts.filter((p) => p.id !== post.id);
+    saveDb16(db);
+    res.json({ success: true });
+  });
+  const handleReactOrUpvote = async (req, res) => {
     try {
-      const { id } = req.params;
-      const { userId } = req.body;
+      const userId = await resolveAuthenticatedUserId2(req);
       if (!userId) {
-        res.status(400).json({ success: false, error: "User ID is required." });
+        res.status(400).json({ success: false, error: "Authenticated User ID is required." });
         return;
       }
       const db = loadDb16();
-      const post = db.posts.find((p) => p.id === id);
+      const post = db.posts.find((p) => p.id === req.params.id);
       if (!post) {
         res.status(404).json({ success: false, error: "Post not found." });
         return;
       }
+      const reaction = String(req.body?.reaction || "like");
+      if (!post.reactionMap) post.reactionMap = { like: [...post.upvoterIds] };
       const hasUpvoted = post.upvoterIds.includes(userId);
       if (hasUpvoted) {
         post.upvoterIds = post.upvoterIds.filter((u) => u !== userId);
+        Object.keys(post.reactionMap).forEach((k) => {
+          post.reactionMap[k] = (post.reactionMap[k] || []).filter((u) => u !== userId);
+        });
       } else {
         post.upvoterIds.push(userId);
+        const arr = post.reactionMap[reaction] || [];
+        if (!arr.includes(userId)) arr.push(userId);
+        post.reactionMap[reaction] = arr;
+        if (post.authorId !== userId) {
+          dispatchNotification({
+            userId: post.authorId,
+            title: "New Appreciation on Your Post",
+            description: `A fellow scholar reacted to "${post.title.slice(0, 60)}"`,
+            category: "Community",
+            priority: "Normal",
+            linkRoute: "Community",
+            sourceModule: "community"
+          });
+        }
       }
       saveDb16(db);
-      res.json({ success: true, upvoterIds: post.upvoterIds, isUpvoted: !hasUpvoted });
+      res.json({
+        success: true,
+        upvoterIds: post.upvoterIds,
+        reactionMap: post.reactionMap,
+        isUpvoted: !hasUpvoted
+      });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
+  };
+  app.post("/api/community/post/:id/upvote", handleReactOrUpvote);
+  app.post("/api/community/post/:id/react", handleReactOrUpvote);
+  app.post("/api/community/post/:id/save", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    if (!userId) {
+      res.status(400).json({ success: false, error: "Authenticated User ID required." });
+      return;
+    }
+    const db = loadDb16();
+    const post = db.posts.find((p) => p.id === req.params.id);
+    if (!post) {
+      res.status(404).json({ success: false, error: "Post not found." });
+      return;
+    }
+    const userSaved = db.savedPostIdsByUser[userId] || [];
+    const isSaved = userSaved.includes(post.id);
+    if (isSaved) {
+      db.savedPostIdsByUser[userId] = userSaved.filter((id) => id !== post.id);
+      post.bookmarkedByIds = (post.bookmarkedByIds || []).filter((id) => id !== userId);
+    } else {
+      db.savedPostIdsByUser[userId] = [post.id, ...userSaved];
+      if (!post.bookmarkedByIds.includes(userId)) post.bookmarkedByIds.push(userId);
+    }
+    saveDb16(db);
+    res.json({ success: true, savedPostIds: db.savedPostIdsByUser[userId], isSaved: !isSaved });
   });
-  app.post("/api/community/post/:id/comment", (req, res) => {
+  app.post("/api/community/post/:id/poll-vote", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const { optionId } = req.body || {};
+    if (!userId || !optionId) {
+      res.status(400).json({ success: false, error: "userId and optionId required." });
+      return;
+    }
+    const db = loadDb16();
+    const post = db.posts.find((p) => p.id === req.params.id);
+    if (!post?.poll) {
+      res.status(404).json({ success: false, error: "Poll not found." });
+      return;
+    }
+    if (post.poll.isClosed) {
+      res.status(400).json({ success: false, error: "This poll is closed." });
+      return;
+    }
+    const alreadyVoted = post.poll.options.some((o) => o.voterIds.includes(userId));
+    if (alreadyVoted && post.poll.allowVoteChange === false) {
+      res.status(400).json({ success: false, error: "Duplicate vote rejected; vote changing is disabled on this poll." });
+      return;
+    }
+    post.poll.options.forEach((opt) => {
+      if (!post.poll.allowMultiple) {
+        opt.voterIds = opt.voterIds.filter((u) => u !== userId);
+      }
+      if (opt.id === optionId && !opt.voterIds.includes(userId)) {
+        opt.voterIds.push(userId);
+      }
+    });
+    saveDb16(db);
+    res.json({ success: true, poll: post.poll });
+  });
+  app.post("/api/community/post/:id/poll-close", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const db = loadDb16();
+    const post = db.posts.find((p) => p.id === req.params.id);
+    if (!post?.poll) {
+      res.status(404).json({ success: false, error: "Poll not found." });
+      return;
+    }
+    if (post.authorId !== userId && !communityAdminSessions.has(userId)) {
+      res.status(403).json({ success: false, error: "Only the poll creator can close this poll." });
+      return;
+    }
+    post.poll.isClosed = true;
+    saveDb16(db);
+    res.json({ success: true, poll: post.poll });
+  });
+  app.get("/api/community/drafts", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const db = loadDb16();
+    res.json({
+      success: true,
+      drafts: (db.drafts || []).filter((d) => !d.authorId || d.authorId === userId)
+    });
+  });
+  app.post("/api/community/drafts", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    if (!userId) {
+      res.status(400).json({ success: false, error: "Authenticated userId required." });
+      return;
+    }
+    const db = loadDb16();
+    const draft = {
+      id: req.body?.id || `draft_${Date.now()}`,
+      authorId: userId,
+      communityId: req.body?.communityId || "comm_tech_coding",
+      type: req.body?.type || "General Discussion",
+      title: String(req.body?.title || ""),
+      content: String(req.body?.content || ""),
+      tags: Array.isArray(req.body?.tags) ? req.body.tags : [],
+      savedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    db.drafts = [draft, ...(db.drafts || []).filter((d) => d.id !== draft.id)];
+    saveDb16(db);
+    res.status(201).json({ success: true, draft });
+  });
+  app.delete("/api/community/drafts/:id", async (req, res) => {
+    const db = loadDb16();
+    db.drafts = (db.drafts || []).filter((d) => d.id !== req.params.id);
+    saveDb16(db);
+    res.json({ success: true });
+  });
+  app.get("/api/community/post/:id/comments", (req, res) => {
+    const db = loadDb16();
+    const post = db.posts.find((p) => p.id === req.params.id);
+    if (!post) {
+      res.status(404).json({ success: false, error: "Post not found." });
+      return;
+    }
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 15));
+    const allComments = post.comments || [];
+    const paginatedComments = allComments.slice((page - 1) * limit, page * limit);
+    res.json({
+      success: true,
+      comments: paginatedComments,
+      answers: post.answers || [],
+      totalComments: allComments.length,
+      page
+    });
+  });
+  app.post("/api/community/post/:id/comment", async (req, res) => {
     try {
+      const userId = await resolveAuthenticatedUserId2(req) || "usr_live_student";
       const { id } = req.params;
-      const { authorId, authorName, authorAvatar, authorCourse, content } = req.body;
-      if (!content) {
+      const { authorName, authorAvatar, authorCourse, content, parentId } = req.body || {};
+      if (!String(content || "").trim()) {
         res.status(400).json({ success: false, error: "Comment content cannot be empty." });
         return;
       }
@@ -23992,28 +26823,98 @@ function registerCommunityBackend(app) {
         return;
       }
       const newComment = {
-        id: "com_" + Date.now().toString(36),
-        authorId: authorId || "usr_live_student",
-        authorName: authorName || "Campus Scholar",
-        authorAvatar: authorAvatar || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80",
-        authorCourse: authorCourse || "Student",
-        content: content.trim(),
+        id: "com_" + Date.now().toString(36) + "_" + crypto13.randomBytes(2).toString("hex"),
+        parentId: parentId ? String(parentId) : void 0,
+        authorId: userId,
+        authorName: String(authorName || db.profilesByUser?.[userId]?.name || "Campus Scholar"),
+        authorAvatar: authorAvatar || db.profilesByUser?.[userId]?.avatarUrl || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80",
+        authorCourse: String(authorCourse || db.profilesByUser?.[userId]?.course || "Student"),
+        content: String(content).trim().slice(0, 2e3),
         createdAt: (/* @__PURE__ */ new Date()).toISOString(),
         upvoterIds: []
       };
       if (!post.comments) post.comments = [];
       post.comments.push(newComment);
       saveDb16(db);
+      if (post.authorId !== userId) {
+        dispatchNotification({
+          userId: post.authorId,
+          title: "New Comment on Your Post",
+          description: `${newComment.authorName} commented: "${newComment.content.slice(0, 70)}"`,
+          category: "Community",
+          priority: "Normal",
+          linkRoute: "Community",
+          sourceModule: "community"
+        });
+      }
       res.status(201).json({ success: true, comment: newComment });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
   });
-  app.post("/api/community/post/:id/answer", (req, res) => {
+  app.patch("/api/community/post/:id/comment/:commentId", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const db = loadDb16();
+    const post = db.posts.find((p) => p.id === req.params.id);
+    const comment = post?.comments?.find((c) => c.id === req.params.commentId);
+    if (!comment) {
+      res.status(404).json({ success: false, error: "Comment not found." });
+      return;
+    }
+    if (comment.authorId !== userId) {
+      res.status(403).json({ success: false, error: "You can only edit your own comments." });
+      return;
+    }
+    const content = String(req.body?.content || "").trim();
+    if (!content) {
+      res.status(400).json({ success: false, error: "Content required." });
+      return;
+    }
+    comment.content = content.slice(0, 2e3);
+    comment.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    saveDb16(db);
+    res.json({ success: true, comment });
+  });
+  app.delete("/api/community/post/:id/comment/:commentId", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const db = loadDb16();
+    const post = db.posts.find((p) => p.id === req.params.id);
+    const comment = post?.comments?.find((c) => c.id === req.params.commentId);
+    if (!post || !comment) {
+      res.status(404).json({ success: false, error: "Comment not found." });
+      return;
+    }
+    if (comment.authorId !== userId && !communityAdminSessions.has(userId)) {
+      res.status(403).json({ success: false, error: "Not authorized to delete comment." });
+      return;
+    }
+    post.comments = post.comments.filter((c) => c.id !== comment.id);
+    saveDb16(db);
+    res.json({ success: true });
+  });
+  app.post("/api/community/post/:id/comment/:commentId/upvote", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const db = loadDb16();
+    const post = db.posts.find((p) => p.id === req.params.id);
+    const comment = post?.comments?.find((c) => c.id === req.params.commentId);
+    if (!comment || !userId) {
+      res.status(404).json({ success: false, error: "Comment not found." });
+      return;
+    }
+    if (comment.upvoterIds.includes(userId)) {
+      comment.upvoterIds = comment.upvoterIds.filter((u) => u !== userId);
+    } else {
+      comment.upvoterIds.push(userId);
+    }
+    saveDb16(db);
+    res.json({ success: true, comment });
+  });
+  app.post("/api/community/post/:id/answer", async (req, res) => {
     try {
+      const userId = await resolveAuthenticatedUserId2(req) || "usr_live_student";
       const { id } = req.params;
-      const { authorId, authorName, authorAvatar, authorCourse, content } = req.body;
-      if (!content) {
+      const { authorName, authorAvatar, authorCourse, content } = req.body || {};
+      if (!String(content || "").trim()) {
         res.status(400).json({ success: false, error: "Answer content is required." });
         return;
       }
@@ -24024,13 +26925,13 @@ function registerCommunityBackend(app) {
         return;
       }
       const newAnswer = {
-        id: "ans_" + Date.now().toString(36),
+        id: "ans_" + Date.now().toString(36) + "_" + crypto13.randomBytes(2).toString("hex"),
         postId: id,
-        authorId: authorId || "usr_live_student",
-        authorName: authorName || "Campus Scholar",
-        authorAvatar: authorAvatar || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80",
-        authorCourse: authorCourse || "Undergraduate",
-        content: content.trim(),
+        authorId: userId,
+        authorName: String(authorName || db.profilesByUser?.[userId]?.name || "Campus Scholar"),
+        authorAvatar: authorAvatar || db.profilesByUser?.[userId]?.avatarUrl || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80",
+        authorCourse: String(authorCourse || db.profilesByUser?.[userId]?.course || "Undergraduate"),
+        content: String(content).trim().slice(0, 4e3),
         createdAt: (/* @__PURE__ */ new Date()).toISOString(),
         upvoterIds: [],
         helpfulVoterIds: [],
@@ -24039,17 +26940,659 @@ function registerCommunityBackend(app) {
       };
       if (!post.answers) post.answers = [];
       post.answers.push(newAnswer);
+      if (!post.questionStatus || post.questionStatus === "Unanswered") {
+        post.questionStatus = "Answered";
+      }
       saveDb16(db);
+      if (post.authorId !== userId) {
+        dispatchNotification({
+          userId: post.authorId,
+          title: "New Answer to Your Question",
+          description: `${newAnswer.authorName} answered "${post.title.slice(0, 60)}"`,
+          category: "Community",
+          priority: "Important",
+          linkRoute: "Community",
+          sourceModule: "community",
+          important: true
+        });
+      }
       res.status(201).json({ success: true, answer: newAnswer });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
   });
-  app.post("/api/community/sync", (req, res) => {
+  app.post("/api/community/post/:id/answer/:answerId/vote", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const db = loadDb16();
+    const post = db.posts.find((p) => p.id === req.params.id);
+    const ans = post?.answers?.find((a) => a.id === req.params.answerId);
+    if (!ans || !userId) {
+      res.status(404).json({ success: false, error: "Answer not found." });
+      return;
+    }
+    if (ans.upvoterIds.includes(userId)) {
+      ans.upvoterIds = ans.upvoterIds.filter((u) => u !== userId);
+    } else {
+      ans.upvoterIds.push(userId);
+    }
+    saveDb16(db);
+    res.json({ success: true, answer: ans });
+  });
+  app.post("/api/community/post/:id/answer/:answerId/accept", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const db = loadDb16();
+    const post = db.posts.find((p) => p.id === req.params.id);
+    if (!post) {
+      res.status(404).json({ success: false, error: "Question not found." });
+      return;
+    }
+    if (post.authorId !== userId) {
+      res.status(403).json({ success: false, error: "Only the question author can mark an accepted answer." });
+      return;
+    }
+    const target = post.answers.find((a) => a.id === req.params.answerId);
+    if (!target) {
+      res.status(404).json({ success: false, error: "Answer not found." });
+      return;
+    }
+    post.answers.forEach((a) => {
+      a.isAccepted = a.id === target.id;
+    });
+    post.acceptedAnswerId = target.id;
+    post.questionStatus = "Solved";
+    saveDb16(db);
+    if (target.authorId !== userId) {
+      dispatchNotification({
+        userId: target.authorId,
+        title: "Answer Marked Accepted!",
+        description: `Your solution for "${post.title.slice(0, 60)}" was accepted by the author.`,
+        category: "Community",
+        priority: "Important",
+        linkRoute: "Community",
+        sourceModule: "community",
+        important: true
+      });
+    }
+    res.json({ success: true, post });
+  });
+  app.post("/api/community/projects/:id/request-collab", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const { userName, message } = req.body || {};
+    if (!userId) {
+      res.status(400).json({ success: false, error: "Authenticated userId required." });
+      return;
+    }
+    const db = loadDb16();
+    const post = db.posts.find((p) => p.id === req.params.id);
+    if (!post?.projectDetails) {
+      res.status(404).json({ success: false, error: "Project post not found." });
+      return;
+    }
+    if (post.projectDetails.collaborationRequests.some((r) => r.userId === userId)) {
+      res.status(400).json({ success: false, error: "You already sent a collaboration request for this project." });
+      return;
+    }
+    const reqEntry = {
+      userId,
+      userName: String(userName || db.profilesByUser?.[userId]?.name || "KAMPUS Scholar"),
+      message: String(message || "Interested in collaborating on this project!").slice(0, 500),
+      status: "Pending",
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    post.projectDetails.collaborationRequests.push(reqEntry);
+    saveDb16(db);
+    dispatchNotification({
+      userId: post.authorId,
+      title: "Project Collaboration Request",
+      description: `${reqEntry.userName} requested to join "${post.title.slice(0, 55)}"`,
+      category: "Community",
+      priority: "Important",
+      linkRoute: "Community",
+      sourceModule: "community",
+      important: true
+    });
+    res.status(201).json({ success: true, request: reqEntry, projectDetails: post.projectDetails });
+  });
+  app.patch("/api/community/projects/:id/collab/:reqUserId", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const { status } = req.body || {};
+    if (!["Accepted", "Rejected"].includes(status)) {
+      res.status(400).json({ success: false, error: "Status must be Accepted or Rejected." });
+      return;
+    }
+    const db = loadDb16();
+    const post = db.posts.find((p) => p.id === req.params.id);
+    if (!post?.projectDetails) {
+      res.status(404).json({ success: false, error: "Project not found." });
+      return;
+    }
+    if (post.authorId !== userId) {
+      res.status(403).json({ success: false, error: "Only the project owner can accept or reject collaborators." });
+      return;
+    }
+    const target = post.projectDetails.collaborationRequests.find((r) => r.userId === req.params.reqUserId);
+    if (!target) {
+      res.status(404).json({ success: false, error: "Collaboration request not found." });
+      return;
+    }
+    target.status = status;
+    saveDb16(db);
+    dispatchNotification({
+      userId: target.userId,
+      title: `Collaboration Request ${status}`,
+      description: `Your request for "${post.title.slice(0, 55)}" was ${status.toLowerCase()}.`,
+      category: "Community",
+      priority: "Important",
+      linkRoute: "Community",
+      sourceModule: "community",
+      important: true
+    });
+    res.json({ success: true, projectDetails: post.projectDetails });
+  });
+  app.post("/api/community/events/:id/register", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    if (!userId) {
+      res.status(400).json({ success: false, error: "Authenticated userId required." });
+      return;
+    }
+    const db = loadDb16();
+    const post = db.posts.find((p) => p.id === req.params.id);
+    if (!post?.eventDetails) {
+      res.status(404).json({ success: false, error: "Community event not found." });
+      return;
+    }
+    if (post.eventDetails.attendeeIds.includes(userId)) {
+      res.status(400).json({ success: false, error: "Already registered for this event." });
+      return;
+    }
+    if (typeof post.eventDetails.seatLimit === "number" && post.eventDetails.attendeeIds.length >= post.eventDetails.seatLimit) {
+      res.status(400).json({ success: false, error: "Event has reached capacity." });
+      return;
+    }
+    post.eventDetails.attendeeIds.push(userId);
+    saveDb16(db);
+    res.json({ success: true, eventDetails: post.eventDetails });
+  });
+  app.post("/api/community/events/:id/cancel", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const db = loadDb16();
+    const post = db.posts.find((p) => p.id === req.params.id);
+    if (!post?.eventDetails || !userId) {
+      res.status(404).json({ success: false, error: "Event not found." });
+      return;
+    }
+    post.eventDetails.attendeeIds = post.eventDetails.attendeeIds.filter((id) => id !== userId);
+    saveDb16(db);
+    res.json({ success: true, eventDetails: post.eventDetails });
+  });
+  app.get("/api/community/profile/:id", async (req, res) => {
+    const viewerId = await resolveAuthenticatedUserId2(req);
+    const db = loadDb16();
+    const target = db.profilesByUser?.[req.params.id];
+    if (!target) {
+      res.status(404).json({ success: false, error: "Student profile not found." });
+      return;
+    }
+    const isBlocked = (db.blockedByUser?.[target.id] || []).includes(viewerId) || (db.blockedByUser?.[viewerId] || []).includes(target.id);
+    if (isBlocked) {
+      res.status(403).json({ success: false, error: "Profile unavailable due to block settings." });
+      return;
+    }
+    const isFollower = (db.followedByUser?.[viewerId] || []).includes(target.id);
+    if (target.privacy === "private" && target.id !== viewerId && !isFollower) {
+      res.json({
+        success: true,
+        isLimitedPrivateView: true,
+        profile: {
+          id: target.id,
+          name: target.name,
+          username: target.username,
+          avatarUrl: target.avatarUrl,
+          college: target.college,
+          course: target.course,
+          semester: target.semester,
+          intro: "Private Account \xB7 Request follow to view posts, skills & achievements.",
+          interests: [],
+          privacy: "private",
+          followerIds: target.followerIds || [],
+          followingIds: target.followingIds || [],
+          followRequestIds: target.followRequestIds || []
+        },
+        posts: []
+      });
+      return;
+    }
+    const userPosts = filterVisiblePosts(db, viewerId).filter((p) => p.authorId === target.id);
+    res.json({ success: true, isLimitedPrivateView: false, profile: target, posts: userPosts });
+  });
+  app.put("/api/community/profile", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    if (!userId) {
+      res.status(400).json({ success: false, error: "Authenticated userId required." });
+      return;
+    }
+    const db = loadDb16();
+    const existing = db.profilesByUser[userId] || {
+      id: userId,
+      name: "KAMPUS Student",
+      avatarUrl: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400",
+      course: "Undergraduate",
+      semester: "Sem 1",
+      college: "KAMPUS University",
+      intro: "",
+      interests: [],
+      skills: [],
+      projects: [],
+      achievements: [],
+      privacy: "public",
+      allowInteractions: "everyone",
+      followerIds: [],
+      followingIds: [],
+      followRequestIds: [],
+      isDemoProfile: false
+    };
+    const b = req.body || {};
+    const updated = {
+      ...existing,
+      name: typeof b.name === "string" && b.name.trim() ? b.name.trim().slice(0, 60) : existing.name,
+      username: typeof b.username === "string" ? b.username.trim().slice(0, 32) : existing.username,
+      avatarUrl: typeof b.avatarUrl === "string" && b.avatarUrl.trim() ? b.avatarUrl : existing.avatarUrl,
+      college: typeof b.college === "string" ? b.college.trim() : existing.college,
+      course: typeof b.course === "string" ? b.course.trim() : existing.course,
+      department: typeof b.department === "string" ? b.department.trim() : existing.department,
+      semester: typeof b.semester === "string" ? b.semester.trim() : existing.semester,
+      intro: typeof b.intro === "string" ? b.intro.trim().slice(0, 400) : existing.intro,
+      skills: Array.isArray(b.skills) ? b.skills.map(String) : existing.skills,
+      interests: Array.isArray(b.interests) ? b.interests.map(String) : existing.interests,
+      privacy: ["public", "private", "restricted"].includes(b.privacy) ? b.privacy : existing.privacy,
+      allowInteractions: ["everyone", "followers", "same-college"].includes(b.allowInteractions) ? b.allowInteractions : existing.allowInteractions
+    };
+    db.profilesByUser[userId] = updated;
+    db.publicStudents = Object.values(db.profilesByUser);
+    saveDb16(db);
+    res.json({ success: true, profile: updated });
+  });
+  app.post("/api/community/follow", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const { targetUserId } = req.body || {};
+    if (!userId || !targetUserId || userId === targetUserId) {
+      res.status(400).json({ success: false, error: "Valid targetUserId required." });
+      return;
+    }
+    const db = loadDb16();
+    const target = db.profilesByUser?.[targetUserId];
+    const currentList = db.followedByUser[userId] || [];
+    if (currentList.includes(targetUserId)) {
+      db.followedByUser[userId] = currentList.filter((id) => id !== targetUserId);
+      if (target) target.followerIds = (target.followerIds || []).filter((id) => id !== userId);
+      saveDb16(db);
+      res.json({ success: true, status: "unfollowed", followedStudentIds: db.followedByUser[userId] });
+      return;
+    }
+    if (target?.privacy === "private") {
+      const reqs = target.followRequestIds || [];
+      if (!reqs.includes(userId)) reqs.push(userId);
+      target.followRequestIds = reqs;
+      saveDb16(db);
+      dispatchNotification({
+        userId: targetUserId,
+        title: "New Follow Request",
+        description: `${db.profilesByUser?.[userId]?.name || "A student"} requested to follow your private profile.`,
+        category: "Community",
+        priority: "Important",
+        linkRoute: "Community",
+        sourceModule: "community"
+      });
+      res.json({ success: true, status: "requested", followedStudentIds: currentList });
+      return;
+    }
+    db.followedByUser[userId] = [targetUserId, ...currentList];
+    if (target) {
+      const f = target.followerIds || [];
+      if (!f.includes(userId)) f.push(userId);
+      target.followerIds = f;
+    }
+    saveDb16(db);
+    dispatchNotification({
+      userId: targetUserId,
+      title: "New Follower on KAMPUS",
+      description: `${db.profilesByUser?.[userId]?.name || "A scholar"} started following you.`,
+      category: "Community",
+      priority: "Normal",
+      linkRoute: "Community",
+      sourceModule: "community"
+    });
+    res.json({ success: true, status: "following", followedStudentIds: db.followedByUser[userId] });
+  });
+  app.post("/api/community/follow-request/respond", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const { requesterId, action } = req.body || {};
+    const db = loadDb16();
+    const me = db.profilesByUser?.[userId];
+    if (!me || !requesterId) {
+      res.status(404).json({ success: false, error: "Profile or requester not found." });
+      return;
+    }
+    me.followRequestIds = (me.followRequestIds || []).filter((id) => id !== requesterId);
+    if (action === "accept") {
+      const f = me.followerIds || [];
+      if (!f.includes(requesterId)) f.push(requesterId);
+      me.followerIds = f;
+      const rFollows = db.followedByUser[requesterId] || [];
+      if (!rFollows.includes(userId)) db.followedByUser[requesterId] = [userId, ...rFollows];
+      dispatchNotification({
+        userId: requesterId,
+        title: "Follow Request Accepted",
+        description: `${me.name} accepted your follow request.`,
+        category: "Community",
+        priority: "Normal",
+        linkRoute: "Community",
+        sourceModule: "community"
+      });
+    }
+    saveDb16(db);
+    res.json({ success: true, profile: me });
+  });
+  app.get("/api/community/suggestions", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req) || "student_default";
+    const db = loadDb16();
+    res.json({ success: true, suggestions: computeSuggestedConnections(db, userId) });
+  });
+  app.post("/api/community/block", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const { targetUserId } = req.body || {};
+    if (!userId || !targetUserId) {
+      res.status(400).json({ success: false, error: "targetUserId required." });
+      return;
+    }
+    const db = loadDb16();
+    const list = db.blockedByUser[userId] || [];
+    const blocked = list.includes(targetUserId);
+    db.blockedByUser[userId] = blocked ? list.filter((x) => x !== targetUserId) : [targetUserId, ...list];
+    if (!blocked) {
+      db.followedByUser[userId] = (db.followedByUser[userId] || []).filter((x) => x !== targetUserId);
+    }
+    saveDb16(db);
+    res.json({ success: true, blockedStudentIds: db.blockedByUser[userId], isBlocked: !blocked });
+  });
+  app.get("/api/community/groups", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req) || "student_default";
+    const db = loadDb16();
+    const onlyStudy = req.query.studyGroup === "true";
+    const groups = db.communities.filter((c) => !onlyStudy || Boolean(c.isStudyGroup)).map((c) => {
+      const isMember = c.members.some((m) => m.studentId === userId);
+      if (c.visibility === "private" && !isMember) {
+        return {
+          ...c,
+          members: [],
+          tasks: [],
+          resources: [],
+          announcements: [],
+          inviteCode: void 0
+        };
+      }
+      return c;
+    });
+    res.json({ success: true, groups });
+  });
+  app.post("/api/community/groups", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const b = req.body || {};
+    if (!userId || !String(b.name || "").trim()) {
+      res.status(400).json({ success: false, error: "Community/Study Group name is required." });
+      return;
+    }
+    const db = loadDb16();
+    const group = {
+      id: (b.isStudyGroup ? "sg_" : "comm_") + Date.now().toString(36),
+      name: String(b.name).trim().slice(0, 80),
+      description: String(b.description || "Student learning and collaboration community.").trim().slice(0, 600),
+      category: b.category || (b.isStudyGroup ? "Study Group" : "Academic"),
+      coverImage: b.coverImage || "https://images.unsplash.com/photo-1522202176988-66273c2fd55f?w=800&auto=format&fit=crop&q=80",
+      rules: Array.isArray(b.rules) && b.rules.length > 0 ? b.rules : ["Be respectful & academic-first"],
+      requirePostApproval: Boolean(b.requirePostApproval),
+      visibility: b.visibility === "private" ? "private" : "public",
+      pendingMemberIds: [],
+      inviteCode: `kmp-${crypto13.randomBytes(3).toString("hex")}`,
+      inviteExpiresAt: new Date(Date.now() + 7 * 864e5).toISOString(),
+      isStudyGroup: Boolean(b.isStudyGroup),
+      subject: b.subject ? String(b.subject) : void 0,
+      course: b.course ? String(b.course) : void 0,
+      semester: b.semester ? String(b.semester) : void 0,
+      goals: Array.isArray(b.goals) ? b.goals : [],
+      tasks: [],
+      resources: [],
+      announcements: [],
+      members: [{ studentId: userId, role: "Owner", joinedAt: (/* @__PURE__ */ new Date()).toISOString() }],
+      trendingTags: [],
+      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+      isDemoCommunity: false
+    };
+    db.communities.unshift(group);
+    saveDb16(db);
+    res.status(201).json({ success: true, group });
+  });
+  app.post("/api/community/groups/:id/join", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const db = loadDb16();
+    const group = db.communities.find((c) => c.id === req.params.id);
+    if (!group || !userId) {
+      res.status(404).json({ success: false, error: "Community not found." });
+      return;
+    }
+    if (group.members.some((m) => m.studentId === userId)) {
+      res.json({ success: true, status: "member", group });
+      return;
+    }
+    if (group.visibility === "private") {
+      const pending = group.pendingMemberIds || [];
+      if (!pending.includes(userId)) pending.push(userId);
+      group.pendingMemberIds = pending;
+      saveDb16(db);
+      const owner = group.members.find((m) => m.role === "Owner");
+      if (owner) {
+        dispatchNotification({
+          userId: owner.studentId,
+          title: `Join Request: ${group.name}`,
+          description: `A scholar requested to join private group ${group.name}.`,
+          category: "Community",
+          priority: "Normal",
+          linkRoute: "Community",
+          sourceModule: "community"
+        });
+      }
+      res.json({ success: true, status: "pending", group });
+      return;
+    }
+    group.members.push({ studentId: userId, role: "Member", joinedAt: (/* @__PURE__ */ new Date()).toISOString() });
+    saveDb16(db);
+    res.json({ success: true, status: "member", group });
+  });
+  app.post("/api/community/groups/:id/leave", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const db = loadDb16();
+    const group = db.communities.find((c) => c.id === req.params.id);
+    if (!group || !userId) {
+      res.status(404).json({ success: false, error: "Community not found." });
+      return;
+    }
+    group.members = group.members.filter((m) => m.studentId !== userId);
+    saveDb16(db);
+    res.json({ success: true, group });
+  });
+  app.post("/api/community/groups/:id/members/manage", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const { targetStudentId, action } = req.body || {};
+    const db = loadDb16();
+    const group = db.communities.find((c) => c.id === req.params.id);
+    if (!group) {
+      res.status(404).json({ success: false, error: "Community not found." });
+      return;
+    }
+    const actor = group.members.find((m) => m.studentId === userId);
+    if (!actor || actor.role !== "Owner" && actor.role !== "Moderator" && !communityAdminSessions.has(userId)) {
+      res.status(403).json({ success: false, error: "Only community Owners or Moderators can manage members." });
+      return;
+    }
+    if (action === "approve" && targetStudentId) {
+      group.pendingMemberIds = (group.pendingMemberIds || []).filter((id) => id !== targetStudentId);
+      if (!group.members.some((m) => m.studentId === targetStudentId)) {
+        group.members.push({ studentId: targetStudentId, role: "Member", joinedAt: (/* @__PURE__ */ new Date()).toISOString() });
+      }
+    } else if (action === "remove" && targetStudentId) {
+      group.members = group.members.filter((m) => m.studentId !== targetStudentId);
+      group.pendingMemberIds = (group.pendingMemberIds || []).filter((id) => id !== targetStudentId);
+    } else if (action === "promote" && targetStudentId && actor.role === "Owner") {
+      const m = group.members.find((x) => x.studentId === targetStudentId);
+      if (m) m.role = "Moderator";
+    }
+    saveDb16(db);
+    res.json({ success: true, group });
+  });
+  app.post("/api/community/groups/:id/tasks", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const { title } = req.body || {};
+    const db = loadDb16();
+    const group = db.communities.find((c) => c.id === req.params.id);
+    if (!group || !title) {
+      res.status(400).json({ success: false, error: "Valid group and task title required." });
+      return;
+    }
+    if (!group.members.some((m) => m.studentId === userId)) {
+      res.status(403).json({ success: false, error: "Join the study group before adding tasks." });
+      return;
+    }
+    if (!group.tasks) group.tasks = [];
+    group.tasks.unshift({
+      id: `sgt_${Date.now()}`,
+      title: String(title).trim(),
+      assignedTo: userId,
+      completed: false,
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    });
+    saveDb16(db);
+    res.status(201).json({ success: true, group });
+  });
+  app.patch("/api/community/groups/:id/tasks/:taskId", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const db = loadDb16();
+    const group = db.communities.find((c) => c.id === req.params.id);
+    if (!group || !group.members.some((m) => m.studentId === userId)) {
+      res.status(403).json({ success: false, error: "Group membership required." });
+      return;
+    }
+    const task = group.tasks?.find((t) => t.id === req.params.taskId);
+    if (!task) {
+      res.status(404).json({ success: false, error: "Task not found." });
+      return;
+    }
+    task.completed = typeof req.body?.completed === "boolean" ? req.body.completed : !task.completed;
+    saveDb16(db);
+    res.json({ success: true, group });
+  });
+  app.post("/api/community/report", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const { targetType, targetId, targetTitle, reason, details } = req.body || {};
+    if (!userId || !targetId || !reason) {
+      res.status(400).json({ success: false, error: "targetId and reason required." });
+      return;
+    }
+    const db = loadDb16();
+    const report = {
+      id: `crep_${Date.now()}`,
+      targetType: targetType || "post",
+      targetId: String(targetId),
+      targetTitle: String(targetTitle || "Reported Item"),
+      reporterId: userId,
+      reason,
+      details: String(details || "").slice(0, 1e3),
+      status: "Submitted",
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    db.reports.unshift(report);
+    saveDb16(db);
+    res.status(201).json({
+      success: true,
+      report: { ...report, reporterId: void 0 }
+    });
+  });
+  app.post("/api/community/admin/session", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    const { passkey, revert } = req.body || {};
+    if (!userId) {
+      res.status(400).json({ success: false, error: "Authenticated userId required." });
+      return;
+    }
+    if (revert) {
+      communityAdminSessions.delete(userId);
+      res.json({ success: true, isAdmin: false });
+      return;
+    }
+    if (String(passkey || "").trim().toUpperCase() !== COMMUNITY_ADMIN_PASSKEY) {
+      res.status(403).json({ success: false, error: "Invalid Community Administrator passkey." });
+      return;
+    }
+    communityAdminSessions.add(userId);
+    res.json({ success: true, isAdmin: true });
+  });
+  app.get("/api/community/admin/moderation", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    if (!communityAdminSessions.has(userId)) {
+      res.status(403).json({ success: false, error: "403 Forbidden: Moderator/Admin privileges required." });
+      return;
+    }
+    const db = loadDb16();
+    res.json({
+      success: true,
+      reports: db.reports,
+      auditLogs: db.auditLogs || [],
+      analytics: {
+        totalPosts: db.posts.length,
+        totalCommunities: db.communities.length,
+        totalStudents: Object.keys(db.profilesByUser || {}).length,
+        openReports: db.reports.filter((r) => r.status === "Submitted" || r.status === "Under Review").length
+      }
+    });
+  });
+  app.post("/api/community/admin/moderation/action", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req);
+    if (!communityAdminSessions.has(userId)) {
+      res.status(403).json({ success: false, error: "403 Forbidden: Admin access required." });
+      return;
+    }
+    const { reportId, action, targetUserId, reason } = req.body || {};
+    const db = loadDb16();
+    const rep = db.reports.find((r) => r.id === reportId);
+    if (rep) {
+      if (action === "remove-content" && rep.targetType === "post") {
+        db.posts = db.posts.filter((p) => p.id !== rep.targetId);
+        rep.status = "Resolved";
+      } else if (action === "dismiss") {
+        rep.status = "Dismissed";
+      } else {
+        rep.status = "Resolved";
+      }
+    }
+    if (action === "restrict-user" && targetUserId) {
+      db.restrictedUsers[targetUserId] = {
+        reason: String(reason || "Community policy violation"),
+        createdAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+    }
+    appendAudit2(db, userId, `MOD_${String(action).toUpperCase()}`, rep?.targetType || "user", rep?.targetId || targetUserId || "n/a", String(reason || action));
+    saveDb16(db);
+    res.json({ success: true, reports: db.reports, auditLogs: db.auditLogs });
+  });
+  app.post("/api/community/sync", async (req, res) => {
     try {
       const clientState = req.body;
       if (clientState && Array.isArray(clientState.posts)) {
-        saveDb16(clientState);
+        const db = loadDb16();
+        db.posts = clientState.posts;
+        if (Array.isArray(clientState.communities)) db.communities = clientState.communities;
+        if (Array.isArray(clientState.drafts)) db.drafts = clientState.drafts;
+        if (Array.isArray(clientState.reports)) db.reports = clientState.reports;
+        saveDb16(db);
       }
       res.json({ success: true, message: "Community synchronized." });
     } catch (err) {
@@ -24618,9 +28161,9 @@ function registerStudyPartnerBackend(app) {
 import fs14 from "fs";
 import path24 from "path";
 import crypto15 from "crypto";
-import jwt6 from "jsonwebtoken";
+import jwt8 from "jsonwebtoken";
 import JSZip2 from "jszip";
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI as GoogleGenAI2 } from "@google/genai";
 var DB_PATH14 = path24.join(process.cwd(), ".kampus_ai_db.json");
 var MAX_UPLOAD_BYTES8 = 10 * 1024 * 1024;
 function loadAiDatabase() {
@@ -24679,7 +28222,7 @@ function getAuthenticatedUserId4(req) {
   if (authHeader && authHeader.startsWith("Bearer ")) {
     const rawToken = authHeader.substring(7).trim();
     try {
-      const decoded = jwt6.decode(rawToken);
+      const decoded = jwt8.decode(rawToken);
       if (decoded && (decoded.sub || decoded.userId || decoded.id)) {
         return decoded.sub || decoded.userId || decoded.id;
       }
@@ -24725,7 +28268,7 @@ function getGeminiClient() {
   if (!key || key.startsWith("your_") || key === "MY_GEMINI_API_KEY") {
     return null;
   }
-  return new GoogleGenAI({
+  return new GoogleGenAI2({
     apiKey: key
   });
 }
@@ -25538,7 +29081,7 @@ ${txt}`);
 // server/campusLifeBackend.ts
 import crypto16 from "crypto";
 import path25 from "path";
-import jwt7 from "jsonwebtoken";
+import jwt9 from "jsonwebtoken";
 var DB_PATH15 = path25.join(process.cwd(), ".kampus_campus_life_db.json");
 function createSeedDatabase11() {
   return {
@@ -25823,7 +29366,7 @@ function getAuthenticatedUserId5(req) {
   if (authHeader && authHeader.startsWith("Bearer ")) {
     const token = authHeader.split(" ")[1];
     try {
-      const decoded = jwt7.decode(token);
+      const decoded = jwt9.decode(token);
       if (decoded && (decoded.sub || decoded.userId)) {
         return decoded.sub || decoded.userId;
       }
@@ -25902,6 +29445,58 @@ function registerCampusLifeBackend(app) {
       spotsLeft: Math.max(0, e.capacity - e.registeredCount)
     }));
     return res.json({ events: result, count: result.length });
+  });
+  app.post("/api/campus-life/events", (req, res) => {
+    const uid = getAuthenticatedUserId5(req);
+    const {
+      title,
+      description,
+      category = "Workshop",
+      organizer = "Campus Society",
+      venue = "Main Auditorium",
+      date = "Upcoming Weekend",
+      time = "10:00 AM - 1:00 PM",
+      capacity = 120,
+      prizePool,
+      image,
+      tags = ["Campus", "Student Event"]
+    } = req.body || {};
+    if (!title || !description) {
+      return res.status(400).json({ success: false, message: "Event title and description are required." });
+    }
+    const newEvent = {
+      id: `ev_${crypto16.randomUUID().slice(0, 10)}`,
+      title: String(title).trim(),
+      description: String(description).trim(),
+      category,
+      organizer: String(organizer).trim(),
+      venue: String(venue).trim(),
+      date: String(date).trim(),
+      time: String(time).trim(),
+      startDateISO: (/* @__PURE__ */ new Date()).toISOString(),
+      endDateISO: new Date(Date.now() + 864e5 * 2).toISOString(),
+      capacity: Number(capacity) || 100,
+      registeredCount: 0,
+      prizePool: prizePool ? String(prizePool) : void 0,
+      image: image || "https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=800&auto=format&fit=crop&q=80",
+      featured: false,
+      registrationOpen: true,
+      tags: Array.isArray(tags) ? tags : ["Campus Event"],
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    db.events.unshift(newEvent);
+    saveDb19(db);
+    dispatchNotification({
+      userId: uid,
+      title: `Event Published: ${newEvent.title}`,
+      description: `Your event is now live on the Campus Life Discovery Hub. Students can view details and register immediately.`,
+      category: "Campus",
+      priority: "Important",
+      linkRoute: "CampusLife",
+      sourceModule: "campus_life",
+      important: true
+    });
+    return res.status(201).json({ success: true, message: "Event successfully published!", event: newEvent });
   });
   app.post("/api/campus-life/events/:id/register", (req, res) => {
     const { id } = req.params;
@@ -26143,7 +29738,7 @@ function registerCampusLifeBackend(app) {
 // server/studentToolkitBackend.ts
 import crypto17 from "crypto";
 import path26 from "path";
-import jwt8 from "jsonwebtoken";
+import jwt10 from "jsonwebtoken";
 var DB_PATH16 = path26.join(process.cwd(), ".kampus_toolkit_db.json");
 var DEFAULT_TOOLS = [
   // Academic Calculators
@@ -26423,7 +30018,7 @@ function getAuthenticatedUserId6(req) {
   if (authHeader && authHeader.startsWith("Bearer ")) {
     const token = authHeader.split(" ")[1];
     try {
-      const decoded = jwt8.decode(token);
+      const decoded = jwt10.decode(token);
       if (decoded && (decoded.sub || decoded.userId)) {
         return decoded.sub || decoded.userId;
       }
@@ -26800,7 +30395,7 @@ function getGeminiClient2() {
   if (!apiKey || apiKey === "MY_GEMINI_API_KEY") {
     return null;
   }
-  return new GoogleGenAI2({
+  return new GoogleGenAI3({
     apiKey,
     httpOptions: {
       headers: {

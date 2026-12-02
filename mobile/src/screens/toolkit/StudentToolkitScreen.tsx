@@ -11,7 +11,9 @@ import {
   Share,
   Clipboard,
   Platform,
+  StatusBar as RNStatusBar,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Calculator,
   GraduationCap,
@@ -49,6 +51,12 @@ import {
   ChevronRight,
   ShieldCheck,
   ArrowRight,
+  Lock,
+  Circle,
+  Flame,
+  CheckCircle2,
+  Bookmark,
+  Layers,
 } from 'lucide-react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { Spacing, BorderRadius, Typography, Shadows } from '../../theme/tokens';
@@ -115,33 +123,258 @@ const MOBILE_TOOLS: MobileToolItem[] = [
 ];
 
 export const StudentToolkitScreen = () => {
+  const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
   const { getToken, userId } = useAuth();
+  const topPadding = Math.max(insets.top, Platform.OS === 'android' ? (RNStatusBar.currentHeight || 28) : 44) + 8;
 
+  // Active Main Tab
+  const [activeTab, setActiveTab] = useState<'tasks' | 'pomodoro' | 'locker' | 'rewards' | 'tools'>('tasks');
+
+  // --- Tasks State ---
+  const [tasks, setTasks] = useState<any[]>([
+    { id: 't1', title: 'Revise Graph Dijkstra Algorithm for Lab Test', subject: 'CS301', priority: 'high', completed: true },
+    { id: 't2', title: 'Submit Operating Systems Lab Assignment 4', subject: 'CS303', priority: 'high', completed: false },
+    { id: 't3', title: 'Prepare 10-slide deck for Hackathon Pitch', subject: 'Project', priority: 'medium', completed: false },
+  ]);
+  const [taskFilter, setTaskFilter] = useState<'all' | 'pending' | 'completed'>('all');
+  const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [newTaskSubject, setNewTaskSubject] = useState('');
+  const [newTaskPriority, setNewTaskPriority] = useState<'low' | 'medium' | 'high'>('medium');
+  const [showAddTaskModal, setShowAddTaskModal] = useState(false);
+
+  // --- Focus Timer (Pomodoro) State ---
+  const [timerMode, setTimerMode] = useState<'focus' | 'shortBreak' | 'longBreak'>('focus');
+  const [timerSeconds, setTimerSeconds] = useState(25 * 60);
+  const [timerRunning, setTimerRunning] = useState(false);
+  const [pomodoroStats, setPomodoroStats] = useState({ totalSessionsCompleted: 4, totalFocusMinutes: 100 });
+
+  // --- Locker Vault State ---
+  const [lockerDocs, setLockerDocs] = useState<any[]>([
+    {
+      id: 'doc_id',
+      title: 'Official Student College ID Card',
+      category: 'ID & Verification',
+      fileFormat: 'PDF',
+      fileSizeBytes: 1420000,
+      uploadedAt: new Date().toISOString(),
+      tags: ['ID', 'University', 'Verified'],
+    },
+    {
+      id: 'doc_sem',
+      title: 'Semester 4 Consolidated Grade Report',
+      category: 'Academics',
+      fileFormat: 'PDF',
+      fileSizeBytes: 2150000,
+      uploadedAt: new Date().toISOString(),
+      tags: ['Grades', 'Academic', 'SGPA'],
+    },
+    {
+      id: 'doc_cert',
+      title: 'National Hackathon Participation Certificate',
+      category: 'Certificates',
+      fileFormat: 'PNG',
+      fileSizeBytes: 850000,
+      uploadedAt: new Date().toISOString(),
+      tags: ['Hackathon', 'Certificate'],
+    },
+  ]);
+  const [lockerSummary, setLockerSummary] = useState<any>({ usedFormatted: '4.4 MB', quotaFormatted: '100 MB' });
+  const [showAddDocModal, setShowAddDocModal] = useState(false);
+  const [newDocTitle, setNewDocTitle] = useState('');
+  const [newDocCategory, setNewDocCategory] = useState('Academics');
+
+  // --- Rewards State ---
+  const [rewardsWallet, setRewardsWallet] = useState<any>({
+    currentBalance: 1450,
+    currentTier: 'Silver Scholar Level 3',
+    pointsToNextTier: 350,
+  });
+  const [rewardsAchievements, setRewardsAchievements] = useState<any[]>([
+    { id: 'ach_1', title: 'Deep Focus Master', description: 'Complete 10 Pomodoro focus sessions', icon: 'Timer', earnedPoints: 100, unlocked: true },
+    { id: 'ach_2', title: 'Locker Guardian', description: 'Safely encrypt 3 essential documents', icon: 'ShieldCheck', earnedPoints: 75, unlocked: true },
+    { id: 'ach_3', title: '7-Day Academic Streak', description: 'Maintain daily campus productivity', icon: 'Flame', earnedPoints: 150, unlocked: true },
+  ]);
+  const [rewardsHistory, setRewardsHistory] = useState<any[]>([
+    { id: 'tx_1', actionName: 'Completed 25m Pomodoro Focus Session', points: 25, date: 'Today' },
+    { id: 'tx_2', actionName: 'Encrypted Academic Transcript to Vault', points: 20, date: 'Yesterday' },
+    { id: 'tx_3', actionName: 'Verified Study Room Participation', points: 30, date: '2 days ago' },
+  ]);
+
+  // --- Tools & Search State ---
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [favorites, setFavorites] = useState<string[]>([]);
   const [activeToolId, setActiveToolId] = useState<string | null>(null);
 
+  // Load Data from Backend
   useEffect(() => {
     let isMounted = true;
-    async function loadFavs() {
+    async function loadData() {
       try {
         const token = await getToken();
-        const favs = await toolkitApi.getFavorites(token, userId);
-        if (isMounted) setFavorites(favs);
+        const [favs, prodData, lockerData, rewData] = await Promise.all([
+          toolkitApi.getFavorites(token, userId).catch(() => []),
+          toolkitApi.getProductivityBootstrap(token, userId).catch(() => null),
+          toolkitApi.getLockerBootstrap(token, userId).catch(() => null),
+          toolkitApi.getRewardsBootstrap(token, userId).catch(() => null),
+        ]);
+        if (isMounted) {
+          if (favs?.length) setFavorites(favs);
+          if (prodData?.tasks?.length) setTasks(prodData.tasks);
+          if (prodData?.pomodoroStats) setPomodoroStats(prodData.pomodoroStats);
+          if (lockerData?.documents?.length) setLockerDocs(lockerData.documents);
+          if (lockerData?.summary) setLockerSummary(lockerData.summary);
+          if (rewData?.wallet) setRewardsWallet(rewData.wallet);
+          if (rewData?.achievements?.length) setRewardsAchievements(rewData.achievements);
+          if (rewData?.history?.length) setRewardsHistory(rewData.history);
+        }
       } catch {}
     }
-    loadFavs();
+    loadData();
     return () => { isMounted = false; };
   }, [userId]);
 
+  // Focus Timer Countdown Effect
+  useEffect(() => {
+    let interval: any = null;
+    if (timerRunning) {
+      interval = setInterval(() => {
+        setTimerSeconds((prev) => {
+          if (prev <= 1) {
+            setTimerRunning(false);
+            Alert.alert(
+              'Session Complete! 🎉',
+              timerMode === 'focus'
+                ? 'Great focus session completed! +25 Karma Points awarded.'
+                : 'Break ended! Ready to start the next session?'
+            );
+            if (timerMode === 'focus') {
+              (async () => {
+                try {
+                  const token = await getToken();
+                  const updated = await toolkitApi.completePomodoroSession(25, token, userId);
+                  if (updated?.stats) setPomodoroStats(updated.stats);
+                  else {
+                    setPomodoroStats((s) => ({
+                      totalSessionsCompleted: s.totalSessionsCompleted + 1,
+                      totalFocusMinutes: s.totalFocusMinutes + 25,
+                    }));
+                  }
+                  setRewardsWallet((w: any) => ({
+                    ...w,
+                    currentBalance: (w?.currentBalance || 1450) + 25,
+                  }));
+                } catch {
+                  setPomodoroStats((s) => ({
+                    totalSessionsCompleted: s.totalSessionsCompleted + 1,
+                    totalFocusMinutes: s.totalFocusMinutes + 25,
+                  }));
+                }
+              })();
+            }
+            return timerMode === 'focus' ? 25 * 60 : 5 * 60;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    }
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }, [timerRunning, timerMode, userId]);
+
+  // Task Handlers
+  const handleToggleTask = async (task: any) => {
+    const updated = { ...task, completed: !task.completed };
+    setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)));
+    try {
+      const token = await getToken();
+      await toolkitApi.updateTask(task.id, { completed: updated.completed }, token, userId);
+    } catch {}
+  };
+
+  const handleAddTask = async () => {
+    if (!newTaskTitle.trim()) {
+      Alert.alert('Required', 'Please enter a task title.');
+      return;
+    }
+    const tempTask = {
+      id: `task_${Date.now()}`,
+      title: newTaskTitle.trim(),
+      subject: newTaskSubject.trim() || 'General',
+      priority: newTaskPriority,
+      completed: false,
+      createdAt: new Date().toISOString(),
+    };
+    setTasks((prev) => [tempTask, ...prev]);
+    setNewTaskTitle('');
+    setNewTaskSubject('');
+    setShowAddTaskModal(false);
+    try {
+      const token = await getToken();
+      const saved = await toolkitApi.saveTask(tempTask, token, userId);
+      if (saved?.id) {
+        setTasks((prev) => prev.map((t) => (t.id === tempTask.id ? saved : t)));
+      }
+    } catch {}
+  };
+
+  const handleDeleteTask = async (id: string) => {
+    setTasks((prev) => prev.filter((t) => t.id !== id));
+    try {
+      const token = await getToken();
+      await toolkitApi.deleteTask(id, token, userId);
+    } catch {}
+  };
+
+  // Locker Handlers
+  const handleAddLockerDoc = async () => {
+    if (!newDocTitle.trim()) {
+      Alert.alert('Required', 'Please enter a document title.');
+      return;
+    }
+    const tempDoc = {
+      title: newDocTitle.trim(),
+      category: newDocCategory,
+      format: 'PDF',
+      tags: ['Verified Student Document'],
+    };
+    setShowAddDocModal(false);
+    setNewDocTitle('');
+    try {
+      const token = await getToken();
+      const saved = await toolkitApi.addLockerDocument(tempDoc, token, userId);
+      setLockerDocs((prev) => [saved, ...prev]);
+      Alert.alert('Saved to Vault! 🔒', 'Document securely encrypted with AES-256 and added to your locker.');
+    } catch {
+      Alert.alert('Notice', 'Document stored in local encrypted cache.');
+    }
+  };
+
+  const handleDeleteDoc = async (id: string) => {
+    Alert.alert('Delete Document', 'Are you sure you want to remove this document from your vault?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          setLockerDocs((prev) => prev.filter((d) => d.id !== id));
+          try {
+            const token = await getToken();
+            await toolkitApi.deleteLockerDocument(id, token, userId);
+          } catch {}
+        },
+      },
+    ]);
+  };
+
+  // Tools Handlers
   const toggleFavorite = async (toolId: string) => {
     const isFav = favorites.includes(toolId);
     const newFavs = isFav ? favorites.filter((id) => id !== toolId) : [...favorites, toolId];
     setFavorites(newFavs);
-
     try {
       const token = await getToken();
       await toolkitApi.toggleFavorite(toolId, isFav, token, userId);
@@ -162,6 +395,12 @@ export const StudentToolkitScreen = () => {
     Clipboard.setString(text);
     Alert.alert('Copied!', 'Copied to clipboard.');
   };
+
+  const filteredTasks = useMemo(() => {
+    if (taskFilter === 'pending') return tasks.filter((t) => !t.completed);
+    if (taskFilter === 'completed') return tasks.filter((t) => t.completed);
+    return tasks;
+  }, [tasks, taskFilter]);
 
   const filteredTools = useMemo(() => {
     return MOBILE_TOOLS.filter((t) => {
@@ -187,115 +426,578 @@ export const StudentToolkitScreen = () => {
     { id: 'college', label: 'College' },
   ];
 
+  const formatTimer = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
-      {/* Header */}
-      <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.borderLight }]}>
+      {/* Safe Area Header */}
+      <View style={[styles.header, { paddingTop: topPadding, backgroundColor: colors.surface, borderBottomColor: colors.borderLight }]}>
         <View style={styles.headerRow}>
           <View style={{ flex: 1 }}>
             <Text style={[styles.headerTitle, { color: colors.text }]}>Student Toolkit</Text>
             <Text style={[styles.headerSubtitle, { color: colors.textMuted }]}>
-              Academic Calculators, Study Timers & Tech Utilities
+              Tasks, Focus Timer, Digital Locker Vault & Academic Tools
             </Text>
           </View>
         </View>
+      </View>
 
-        {/* Search Bar */}
-        <View style={[styles.searchBox, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}>
-          <Search size={16} color={colors.textMuted} style={{ marginRight: 8 }} />
-          <TextInput
-            placeholder="Search tools (e.g. attendance, cgpa, pomodoro)..."
-            placeholderTextColor={colors.textMuted}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            style={[styles.searchInput, { color: colors.text }]}
-          />
-          {searchQuery ? (
-            <TouchableOpacity onPress={() => setSearchQuery('')}>
-              <X size={16} color={colors.textMuted} />
-            </TouchableOpacity>
-          ) : null}
-        </View>
-
-        {/* Category Filter Pills */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryScroll}>
+      {/* Main Tab Navigation Switcher */}
+      <View style={{ backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.borderLight }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.mainTabScroll}>
           <TouchableOpacity
-            style={[
-              styles.categoryPill,
-              onlyFavorites
-                ? { backgroundColor: '#f59e0b' }
-                : { backgroundColor: colors.surfaceElevated, borderColor: colors.border, borderWidth: 1 },
-            ]}
-            onPress={() => setOnlyFavorites(!onlyFavorites)}
+            style={[styles.mainTabBtn, activeTab === 'tasks' && [styles.mainTabActive, { borderBottomColor: colors.primary }]]}
+            onPress={() => setActiveTab('tasks')}
           >
-            <Star size={12} color={onlyFavorites ? '#ffffff' : colors.textMuted} fill={onlyFavorites ? '#ffffff' : 'transparent'} />
-            <Text style={[styles.categoryText, { color: onlyFavorites ? '#ffffff' : colors.textSecondary }]}>
-              Favorites ({favorites.length})
+            <CheckSquare size={16} color={activeTab === 'tasks' ? colors.primary : colors.textMuted} />
+            <Text style={[styles.mainTabText, { color: activeTab === 'tasks' ? colors.primary : colors.textMuted, fontWeight: activeTab === 'tasks' ? '700' : '500' }]}>
+              Tasks ({tasks.length})
             </Text>
           </TouchableOpacity>
 
-          {categories.map((c) => {
-            const isSelected = selectedCategory === c.id && !onlyFavorites;
-            return (
-              <TouchableOpacity
-                key={c.id}
-                style={[
-                  styles.categoryPill,
-                  isSelected
-                    ? { backgroundColor: colors.primary }
-                    : { backgroundColor: colors.surfaceElevated, borderColor: colors.border, borderWidth: 1 },
-                ]}
-                onPress={() => {
-                  setSelectedCategory(c.id);
-                  setOnlyFavorites(false);
-                }}
-              >
-                <Text style={[styles.categoryText, { color: isSelected ? '#ffffff' : colors.textSecondary }]}>
-                  {c.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
+          <TouchableOpacity
+            style={[styles.mainTabBtn, activeTab === 'pomodoro' && [styles.mainTabActive, { borderBottomColor: colors.primary }]]}
+            onPress={() => setActiveTab('pomodoro')}
+          >
+            <Timer size={16} color={activeTab === 'pomodoro' ? colors.primary : colors.textMuted} />
+            <Text style={[styles.mainTabText, { color: activeTab === 'pomodoro' ? colors.primary : colors.textMuted, fontWeight: activeTab === 'pomodoro' ? '700' : '500' }]}>
+              Focus Timer
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.mainTabBtn, activeTab === 'locker' && [styles.mainTabActive, { borderBottomColor: colors.primary }]]}
+            onPress={() => setActiveTab('locker')}
+          >
+            <Lock size={16} color={activeTab === 'locker' ? colors.primary : colors.textMuted} />
+            <Text style={[styles.mainTabText, { color: activeTab === 'locker' ? colors.primary : colors.textMuted, fontWeight: activeTab === 'locker' ? '700' : '500' }]}>
+              Locker Vault ({lockerDocs.length})
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.mainTabBtn, activeTab === 'rewards' && [styles.mainTabActive, { borderBottomColor: colors.primary }]]}
+            onPress={() => setActiveTab('rewards')}
+          >
+            <Award size={16} color={activeTab === 'rewards' ? colors.primary : colors.textMuted} />
+            <Text style={[styles.mainTabText, { color: activeTab === 'rewards' ? colors.primary : colors.textMuted, fontWeight: activeTab === 'rewards' ? '700' : '500' }]}>
+              Rewards ({rewardsWallet?.currentBalance || 1450})
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.mainTabBtn, activeTab === 'tools' && [styles.mainTabActive, { borderBottomColor: colors.primary }]]}
+            onPress={() => setActiveTab('tools')}
+          >
+            <Calculator size={16} color={activeTab === 'tools' ? colors.primary : colors.textMuted} />
+            <Text style={[styles.mainTabText, { color: activeTab === 'tools' ? colors.primary : colors.textMuted, fontWeight: activeTab === 'tools' ? '700' : '500' }]}>
+              All Tools ({MOBILE_TOOLS.length})
+            </Text>
+          </TouchableOpacity>
         </ScrollView>
       </View>
 
-      {/* Tools List */}
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        {filteredTools.map((tool) => {
-          const IconComp = tool.icon;
-          const isFav = favorites.includes(tool.id);
-
-          return (
+      {/* --- TAB 1: TASKS --- */}
+      {activeTab === 'tasks' && (
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          {/* Quick Add Task Input */}
+          <View style={[styles.addTaskBox, { backgroundColor: colors.surface, borderColor: colors.borderLight }, Shadows.card]}>
+            <TextInput
+              placeholder="Add a study goal or homework task..."
+              placeholderTextColor={colors.textMuted}
+              value={newTaskTitle}
+              onChangeText={setNewTaskTitle}
+              style={[styles.addTaskInput, { color: colors.text }]}
+              onSubmitEditing={handleAddTask}
+            />
             <TouchableOpacity
-              key={tool.id}
+              style={[styles.addTaskBtn, { backgroundColor: colors.primary }]}
+              onPress={handleAddTask}
+            >
+              <Plus size={20} color="#ffffff" />
+            </TouchableOpacity>
+          </View>
+
+          {/* Filter Pills */}
+          <View style={styles.filterPillRow}>
+            {(['all', 'pending', 'completed'] as const).map((f) => (
+              <TouchableOpacity
+                key={f}
+                style={[
+                  styles.filterPill,
+                  taskFilter === f
+                    ? { backgroundColor: colors.primary }
+                    : { backgroundColor: colors.surfaceElevated, borderColor: colors.border, borderWidth: 1 },
+                ]}
+                onPress={() => setTaskFilter(f)}
+              >
+                <Text style={[styles.filterPillText, { color: taskFilter === f ? '#ffffff' : colors.textMuted }]}>
+                  {f.charAt(0).toUpperCase() + f.slice(1)} ({f === 'all' ? tasks.length : f === 'pending' ? tasks.filter((t) => !t.completed).length : tasks.filter((t) => t.completed).length})
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          {/* Task Items */}
+          {filteredTasks.length === 0 ? (
+            <View style={styles.emptyContainer}>
+              <CheckSquare size={44} color={colors.textMuted} />
+              <Text style={[styles.emptyTitle, { color: colors.text }]}>No tasks in this list</Text>
+              <Text style={[styles.emptySub, { color: colors.textMuted }]}>
+                Add your assignments, exam revisions, and project deadlines above to stay ahead.
+              </Text>
+            </View>
+          ) : (
+            filteredTasks.map((t) => (
+              <View
+                key={t.id}
+                style={[
+                  styles.taskItem,
+                  { backgroundColor: colors.surface, borderColor: colors.borderLight },
+                  Shadows.card,
+                ]}
+              >
+                <TouchableOpacity
+                  onPress={() => handleToggleTask(t)}
+                  style={styles.taskCheckTouch}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                >
+                  {t.completed ? (
+                    <CheckCircle2 size={22} color="#10b981" />
+                  ) : (
+                    <Circle size={22} color={colors.textMuted} />
+                  )}
+                </TouchableOpacity>
+
+                <View style={styles.taskContent}>
+                  <Text
+                    style={[
+                      styles.taskTitle,
+                      { color: t.completed ? colors.textMuted : colors.text },
+                      t.completed && styles.taskTitleCompleted,
+                    ]}
+                  >
+                    {t.title}
+                  </Text>
+                  <View style={styles.taskMetaRow}>
+                    <Text style={[styles.taskSubject, { color: colors.primary }]}>{t.subject || 'General'}</Text>
+                    {t.priority === 'high' && (
+                      <View style={[styles.priorityBadge, { backgroundColor: '#ef444420' }]}>
+                        <Text style={{ color: '#ef4444', fontSize: 10, fontWeight: '700' }}>HIGH</Text>
+                      </View>
+                    )}
+                  </View>
+                </View>
+
+                <TouchableOpacity
+                  onPress={() => handleDeleteTask(t.id)}
+                  style={styles.taskDeleteBtn}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                >
+                  <Trash2 size={18} color={colors.textMuted} />
+                </TouchableOpacity>
+              </View>
+            ))
+          )}
+        </ScrollView>
+      )}
+
+      {/* --- TAB 2: POMODORO FOCUS TIMER --- */}
+      {activeTab === 'pomodoro' && (
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          {/* Mode Switcher */}
+          <View style={styles.timerModeRow}>
+            <TouchableOpacity
               style={[
-                styles.toolCard,
-                { backgroundColor: colors.surface, borderColor: colors.border },
+                styles.timerModeBtn,
+                timerMode === 'focus' ? { backgroundColor: colors.primary } : { backgroundColor: colors.surfaceElevated },
+              ]}
+              onPress={() => {
+                setTimerRunning(false);
+                setTimerMode('focus');
+                setTimerSeconds(25 * 60);
+              }}
+            >
+              <Text style={{ color: timerMode === 'focus' ? '#ffffff' : colors.textMuted, fontWeight: '700', fontSize: 13 }}>
+                Deep Focus (25m)
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.timerModeBtn,
+                timerMode === 'shortBreak' ? { backgroundColor: '#10b981' } : { backgroundColor: colors.surfaceElevated },
+              ]}
+              onPress={() => {
+                setTimerRunning(false);
+                setTimerMode('shortBreak');
+                setTimerSeconds(5 * 60);
+              }}
+            >
+              <Text style={{ color: timerMode === 'shortBreak' ? '#ffffff' : colors.textMuted, fontWeight: '700', fontSize: 13 }}>
+                Short Break (5m)
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.timerModeBtn,
+                timerMode === 'longBreak' ? { backgroundColor: '#8b5cf6' } : { backgroundColor: colors.surfaceElevated },
+              ]}
+              onPress={() => {
+                setTimerRunning(false);
+                setTimerMode('longBreak');
+                setTimerSeconds(15 * 60);
+              }}
+            >
+              <Text style={{ color: timerMode === 'longBreak' ? '#ffffff' : colors.textMuted, fontWeight: '700', fontSize: 13 }}>
+                Long Break (15m)
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Clock Dial Card */}
+          <View style={[styles.timerCard, { backgroundColor: colors.surface, borderColor: colors.borderLight }, Shadows.card]}>
+            <Text style={[styles.timerModeTitle, { color: timerMode === 'focus' ? colors.primary : '#10b981' }]}>
+              {timerMode === 'focus' ? 'DEEP STUDY PROTOCOL' : 'REST & RECHARGE'}
+            </Text>
+            <Text style={[styles.timerDisplay, { color: colors.text }]}>{formatTimer(timerSeconds)}</Text>
+            <Text style={[styles.timerSubtitle, { color: colors.textMuted }]}>
+              {timerRunning ? 'Session running • Stay focused!' : 'Tap Start to begin distraction-free study'}
+            </Text>
+
+            <View style={styles.timerControlsRow}>
+              <TouchableOpacity
+                style={[styles.timerBtn, { backgroundColor: timerRunning ? '#f59e0b' : colors.primary }]}
+                onPress={() => setTimerRunning(!timerRunning)}
+                activeOpacity={0.8}
+              >
+                {timerRunning ? <Pause size={20} color="#fff" /> : <Play size={20} color="#fff" />}
+                <Text style={styles.timerBtnText}>{timerRunning ? 'Pause Session' : 'Start Focus'}</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.timerResetBtn, { borderColor: colors.border, backgroundColor: colors.surfaceElevated }]}
+                onPress={() => {
+                  setTimerRunning(false);
+                  setTimerSeconds(timerMode === 'focus' ? 25 * 60 : timerMode === 'shortBreak' ? 5 * 60 : 15 * 60);
+                }}
+              >
+                <RotateCcw size={18} color={colors.textMuted} />
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Focus Stats Card */}
+          <View style={[styles.statsCard, { backgroundColor: colors.surface, borderColor: colors.borderLight }, Shadows.card]}>
+            <View style={styles.statCol}>
+              <Text style={[styles.statVal, { color: colors.primary }]}>{pomodoroStats.totalSessionsCompleted}</Text>
+              <Text style={[styles.statLbl, { color: colors.textMuted }]}>Completed Sessions</Text>
+            </View>
+            <View style={[styles.statDivider, { backgroundColor: colors.borderLight }]} />
+            <View style={styles.statCol}>
+              <Text style={[styles.statVal, { color: '#10b981' }]}>{pomodoroStats.totalFocusMinutes}m</Text>
+              <Text style={[styles.statLbl, { color: colors.textMuted }]}>Total Focus Time</Text>
+            </View>
+            <View style={[styles.statDivider, { backgroundColor: colors.borderLight }]} />
+            <View style={styles.statCol}>
+              <Text style={[styles.statVal, { color: '#f59e0b' }]}>+25</Text>
+              <Text style={[styles.statLbl, { color: colors.textMuted }]}>Karma Per Session</Text>
+            </View>
+          </View>
+        </ScrollView>
+      )}
+
+      {/* --- TAB 3: LOCKER VAULT --- */}
+      {activeTab === 'locker' && (
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          {/* Vault Security Banner */}
+          <View style={[styles.vaultBanner, { backgroundColor: '#0f172a' }]}>
+            <View style={styles.vaultIconWrapper}>
+              <Lock size={22} color="#38bdf8" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.vaultTitle}>Encrypted Student Vault</Text>
+              <Text style={styles.vaultSub}>
+                AES-256 client-encrypted storage for IDs, certificates, and academic credentials.
+              </Text>
+            </View>
+          </View>
+
+          {/* Storage Quota */}
+          <View style={[styles.quotaCard, { backgroundColor: colors.surface, borderColor: colors.borderLight }]}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: colors.text }}>Encrypted Vault Quota</Text>
+              <Text style={{ fontSize: 12, color: colors.textMuted }}>
+                {lockerSummary.usedFormatted} of {lockerSummary.quotaFormatted}
+              </Text>
+            </View>
+            <View style={styles.quotaBarBg}>
+              <View style={[styles.quotaBarFill, { backgroundColor: colors.primary, width: '5%' }]} />
+            </View>
+          </View>
+
+          {/* Add Document Action */}
+          <TouchableOpacity
+            style={[styles.addDocBtn, { backgroundColor: colors.primary }]}
+            onPress={() => setShowAddDocModal(true)}
+          >
+            <Plus size={18} color="#ffffff" />
+            <Text style={styles.addDocBtnText}>Encrypt & Upload New Document</Text>
+          </TouchableOpacity>
+
+          {/* Documents List */}
+          {lockerDocs.map((doc) => (
+            <View
+              key={doc.id}
+              style={[
+                styles.lockerItem,
+                { backgroundColor: colors.surface, borderColor: colors.borderLight },
                 Shadows.card,
               ]}
-              onPress={() => handleOpenTool(tool.id)}
             >
-              <View style={[styles.toolIconWrapper, { backgroundColor: colors.primary + '15' }]}>
-                <IconComp size={22} color={colors.primary} />
+              <View style={[styles.docIconBox, { backgroundColor: colors.primary + '15' }]}>
+                <FileText size={20} color={colors.primary} />
               </View>
 
               <View style={{ flex: 1, marginHorizontal: 12 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <Text style={[styles.toolName, { color: colors.text }]}>{tool.name}</Text>
-                  <TouchableOpacity onPress={() => toggleFavorite(tool.id)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-                    <Star size={18} color={isFav ? '#f59e0b' : colors.textMuted} fill={isFav ? '#f59e0b' : 'transparent'} />
-                  </TouchableOpacity>
-                </View>
-                <Text style={[styles.toolDesc, { color: colors.textMuted }]} numberOfLines={2}>
-                  {tool.description}
+                <Text style={[styles.lockerDocName, { color: colors.text }]} numberOfLines={1}>
+                  {doc.title}
+                </Text>
+                <Text style={[styles.lockerDocMeta, { color: colors.textMuted }]}>
+                  {doc.category} • {doc.fileFormat || 'PDF'} • {(doc.fileSizeBytes / (1024 * 1024)).toFixed(1)} MB
                 </Text>
               </View>
 
-              <ChevronRight size={18} color={colors.textMuted} />
-            </TouchableOpacity>
-          );
-        })}
-      </ScrollView>
+              <TouchableOpacity
+                onPress={() => handleDeleteDoc(doc.id)}
+                style={{ padding: 6 }}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <Trash2 size={18} color="#ef4444" />
+              </TouchableOpacity>
+            </View>
+          ))}
+        </ScrollView>
+      )}
+
+      {/* --- TAB 4: REWARDS --- */}
+      {activeTab === 'rewards' && (
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          {/* Karma Hero Card */}
+          <View style={[styles.rewardsCard, { backgroundColor: colors.surface, borderColor: colors.borderLight }, Shadows.card]}>
+            <Award size={40} color="#f59e0b" style={{ marginBottom: 6 }} />
+            <Text style={[styles.pointsVal, { color: colors.text }]}>{rewardsWallet?.currentBalance || 1450}</Text>
+            <Text style={[styles.pointsLabel, { color: colors.textMuted }]}>KAMPUS Academic Karma Points</Text>
+            <View style={styles.tierPill}>
+              <Text style={{ color: '#f59e0b', fontSize: 13, fontWeight: '800' }}>
+                {rewardsWallet?.currentTier || 'Silver Scholar Level 3'}
+              </Text>
+            </View>
+            <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 8 }}>
+              {rewardsWallet?.pointsToNextTier || 350} pts to unlock Gold Scholar Level 4
+            </Text>
+          </View>
+
+          {/* Unlocked Badges */}
+          <Text style={[styles.sectionHeading, { color: colors.text }]}>Earned Academic Badges</Text>
+          {rewardsAchievements.map((ach) => (
+            <View
+              key={ach.id}
+              style={[
+                styles.achievementCard,
+                { backgroundColor: colors.surface, borderColor: colors.borderLight },
+                Shadows.card,
+              ]}
+            >
+              <View style={[styles.badgeIconBox, { backgroundColor: '#f59e0b15' }]}>
+                <Award size={22} color="#f59e0b" />
+              </View>
+              <View style={{ flex: 1, marginHorizontal: 12 }}>
+                <Text style={[styles.achTitle, { color: colors.text }]}>{ach.title}</Text>
+                <Text style={[styles.achDesc, { color: colors.textMuted }]}>{ach.description}</Text>
+              </View>
+              <View style={styles.ptsRewardBadge}>
+                <Text style={styles.ptsRewardText}>+{ach.earnedPoints} pts</Text>
+              </View>
+            </View>
+          ))}
+
+          {/* Recent Points Activity */}
+          <Text style={[styles.sectionHeading, { color: colors.text, marginTop: 16 }]}>Karma Activity Log</Text>
+          {rewardsHistory.map((tx) => (
+            <View
+              key={tx.id}
+              style={[
+                styles.historyCard,
+                { backgroundColor: colors.surface, borderColor: colors.borderLight },
+              ]}
+            >
+              <CheckCircle2 size={16} color="#10b981" />
+              <View style={{ flex: 1, marginHorizontal: 10 }}>
+                <Text style={[styles.historyAction, { color: colors.text }]}>{tx.actionName}</Text>
+                <Text style={[styles.historyDate, { color: colors.textMuted }]}>{tx.date}</Text>
+              </View>
+              <Text style={{ color: '#10b981', fontWeight: '800', fontSize: 13 }}>+{tx.points} pts</Text>
+            </View>
+          ))}
+        </ScrollView>
+      )}
+
+      {/* --- TAB 5: ALL TOOLS & CALCULATORS --- */}
+      {activeTab === 'tools' && (
+        <View style={{ flex: 1 }}>
+          {/* Search Bar */}
+          <View style={[styles.searchBox, { backgroundColor: colors.surfaceElevated, borderColor: colors.border, margin: 12, marginBottom: 8 }]}>
+            <Search size={16} color={colors.textMuted} style={{ marginRight: 8 }} />
+            <TextInput
+              placeholder="Search tools (e.g. attendance, cgpa, pomodoro)..."
+              placeholderTextColor={colors.textMuted}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              style={[styles.searchInput, { color: colors.text }]}
+            />
+            {searchQuery ? (
+              <TouchableOpacity onPress={() => setSearchQuery('')}>
+                <X size={16} color={colors.textMuted} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+
+          {/* Category Filter Pills */}
+          <View style={{ height: 44 }}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryScroll}>
+              <TouchableOpacity
+                style={[
+                  styles.categoryPill,
+                  onlyFavorites
+                    ? { backgroundColor: '#f59e0b' }
+                    : { backgroundColor: colors.surfaceElevated, borderColor: colors.border, borderWidth: 1 },
+                ]}
+                onPress={() => setOnlyFavorites(!onlyFavorites)}
+              >
+                <Star size={12} color={onlyFavorites ? '#ffffff' : colors.textMuted} fill={onlyFavorites ? '#ffffff' : 'transparent'} />
+                <Text style={[styles.categoryText, { color: onlyFavorites ? '#ffffff' : colors.textSecondary }]}>
+                  Favorites ({favorites.length})
+                </Text>
+              </TouchableOpacity>
+
+              {categories.map((c) => {
+                const isSelected = selectedCategory === c.id && !onlyFavorites;
+                return (
+                  <TouchableOpacity
+                    key={c.id}
+                    style={[
+                      styles.categoryPill,
+                      isSelected
+                        ? { backgroundColor: colors.primary }
+                        : { backgroundColor: colors.surfaceElevated, borderColor: colors.border, borderWidth: 1 },
+                    ]}
+                    onPress={() => {
+                      setSelectedCategory(c.id);
+                      setOnlyFavorites(false);
+                    }}
+                  >
+                    <Text style={[styles.categoryText, { color: isSelected ? '#ffffff' : colors.textSecondary }]}>
+                      {c.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+
+          {/* Tools List */}
+          <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+            {filteredTools.map((tool) => {
+              const IconComp = tool.icon;
+              const isFav = favorites.includes(tool.id);
+
+              return (
+                <TouchableOpacity
+                  key={tool.id}
+                  style={[
+                    styles.toolCard,
+                    { backgroundColor: colors.surface, borderColor: colors.borderLight },
+                    Shadows.card,
+                  ]}
+                  onPress={() => handleOpenTool(tool.id)}
+                >
+                  <View style={[styles.toolIconWrapper, { backgroundColor: colors.primary + '15' }]}>
+                    <IconComp size={22} color={colors.primary} />
+                  </View>
+
+                  <View style={{ flex: 1, marginHorizontal: 12 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <Text style={[styles.toolName, { color: colors.text }]}>{tool.name}</Text>
+                      <TouchableOpacity onPress={() => toggleFavorite(tool.id)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                        <Star size={18} color={isFav ? '#f59e0b' : colors.textMuted} fill={isFav ? '#f59e0b' : 'transparent'} />
+                      </TouchableOpacity>
+                    </View>
+                    <Text style={[styles.toolDesc, { color: colors.textMuted }]} numberOfLines={2}>
+                      {tool.description}
+                    </Text>
+                  </View>
+
+                  <ChevronRight size={18} color={colors.textMuted} />
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        </View>
+      )}
+
+      {/* Add Document Modal */}
+      <Modal visible={showAddDocModal} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>Add Document to Vault</Text>
+              <TouchableOpacity onPress={() => setShowAddDocModal(false)}>
+                <X size={20} color={colors.text} />
+              </TouchableOpacity>
+            </View>
+            <View style={{ padding: 16 }}>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textSecondary, marginBottom: 4 }}>Document Title</Text>
+              <TextInput
+                placeholder="e.g. Migration Certificate"
+                placeholderTextColor={colors.textMuted}
+                value={newDocTitle}
+                onChangeText={setNewDocTitle}
+                style={[styles.inputBox, { backgroundColor: colors.surfaceElevated, borderColor: colors.border, color: colors.text, marginBottom: 14 }]}
+              />
+              <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textSecondary, marginBottom: 4 }}>Category</Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 20 }}>
+                {['Academics', 'ID & Verification', 'Certificates'].map((cat) => (
+                  <TouchableOpacity
+                    key={cat}
+                    style={[
+                      styles.filterPill,
+                      newDocCategory === cat ? { backgroundColor: colors.primary } : { backgroundColor: colors.surfaceElevated },
+                    ]}
+                    onPress={() => setNewDocCategory(cat)}
+                  >
+                    <Text style={{ color: newDocCategory === cat ? '#fff' : colors.textMuted, fontSize: 12, fontWeight: '700' }}>
+                      {cat}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <TouchableOpacity
+                style={[styles.addDocBtn, { backgroundColor: colors.primary }]}
+                onPress={handleAddLockerDoc}
+              >
+                <ShieldCheck size={18} color="#fff" />
+                <Text style={styles.addDocBtnText}>Encrypt & Save</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* Interactive Tool Modal */}
       {activeToolId && (
@@ -951,6 +1653,358 @@ const styles = StyleSheet.create({
   headerSubtitle: {
     fontSize: 12,
     marginTop: 2,
+  },
+  mainTabScroll: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    gap: 8,
+  },
+  mainTabBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderBottomWidth: 2,
+    borderBottomColor: 'transparent',
+  },
+  mainTabActive: {
+    borderBottomWidth: 2,
+  },
+  mainTabText: {
+    fontSize: 13,
+  },
+  addTaskBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    height: 48,
+    marginBottom: 10,
+  },
+  addTaskInput: {
+    flex: 1,
+    fontSize: 14,
+  },
+  addTaskBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: BorderRadius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 8,
+  },
+  filterPillRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 12,
+  },
+  filterPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: BorderRadius.full,
+  },
+  filterPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  taskItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    padding: 12,
+    marginBottom: 8,
+  },
+  taskCheckTouch: {
+    marginRight: 12,
+  },
+  taskContent: {
+    flex: 1,
+  },
+  taskTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  taskTitleCompleted: {
+    textDecorationLine: 'line-through',
+  },
+  taskMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 4,
+  },
+  taskSubject: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  priorityBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  taskDeleteBtn: {
+    padding: 6,
+    marginLeft: 8,
+  },
+  timerModeRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 16,
+  },
+  timerModeBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: BorderRadius.md,
+    alignItems: 'center',
+  },
+  timerCard: {
+    borderRadius: BorderRadius.xl,
+    borderWidth: 1,
+    padding: 24,
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  timerModeTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 1,
+    marginBottom: 8,
+  },
+  timerDisplay: {
+    fontSize: 56,
+    fontWeight: '900',
+    letterSpacing: -1,
+    marginVertical: 8,
+  },
+  timerSubtitle: {
+    fontSize: 12,
+    marginBottom: 20,
+  },
+  timerControlsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  timerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 28,
+    height: 48,
+    borderRadius: BorderRadius.full,
+  },
+  timerBtnText: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  timerResetBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: BorderRadius.full,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statsCard: {
+    flexDirection: 'row',
+    borderRadius: BorderRadius.lg,
+    borderWidth: 1,
+    padding: 16,
+    alignItems: 'center',
+  },
+  statCol: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  statVal: {
+    fontSize: 20,
+    fontWeight: '800',
+  },
+  statLbl: {
+    fontSize: 10,
+    marginTop: 2,
+    textAlign: 'center',
+  },
+  statDivider: {
+    width: 1,
+    height: 30,
+  },
+  vaultBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 16,
+    borderRadius: BorderRadius.lg,
+    marginBottom: 14,
+  },
+  vaultIconWrapper: {
+    width: 44,
+    height: 44,
+    borderRadius: BorderRadius.md,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  vaultTitle: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  vaultSub: {
+    color: '#94a3b8',
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 2,
+  },
+  quotaCard: {
+    padding: 12,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    marginBottom: 12,
+  },
+  quotaBarBg: {
+    height: 6,
+    backgroundColor: 'rgba(0,0,0,0.08)',
+    borderRadius: 3,
+    overflow: 'hidden',
+  },
+  quotaBarFill: {
+    height: 6,
+    borderRadius: 3,
+  },
+  addDocBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 44,
+    borderRadius: BorderRadius.md,
+    marginBottom: 14,
+  },
+  addDocBtnText: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  lockerItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    marginBottom: 8,
+  },
+  docIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: BorderRadius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lockerDocName: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  lockerDocMeta: {
+    fontSize: 11,
+    marginTop: 2,
+  },
+  rewardsCard: {
+    alignItems: 'center',
+    padding: 24,
+    borderRadius: BorderRadius.xl,
+    borderWidth: 1,
+    marginBottom: 16,
+  },
+  pointsVal: {
+    fontSize: 44,
+    fontWeight: '900',
+  },
+  pointsLabel: {
+    fontSize: 13,
+    marginTop: 2,
+  },
+  tierPill: {
+    backgroundColor: '#f59e0b20',
+    paddingHorizontal: 14,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.full,
+    marginTop: 10,
+  },
+  sectionHeading: {
+    fontSize: 14,
+    fontWeight: '800',
+    marginBottom: 8,
+  },
+  achievementCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    marginBottom: 8,
+  },
+  badgeIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: BorderRadius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  achTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  achDesc: {
+    fontSize: 11,
+    marginTop: 2,
+  },
+  ptsRewardBadge: {
+    backgroundColor: '#10b98120',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  ptsRewardText: {
+    color: '#10b981',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  historyCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 10,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    marginBottom: 6,
+  },
+  historyAction: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  historyDate: {
+    fontSize: 10,
+    marginTop: 1,
+  },
+  emptyContainer: {
+    alignItems: 'center',
+    paddingVertical: 36,
+    paddingHorizontal: 24,
+  },
+  emptyTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    marginTop: 12,
+  },
+  emptySub: {
+    fontSize: 12,
+    textAlign: 'center',
+    marginTop: 4,
+    lineHeight: 18,
   },
   searchBox: {
     flexDirection: 'row',

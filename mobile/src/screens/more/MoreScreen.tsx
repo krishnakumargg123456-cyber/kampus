@@ -5,7 +5,10 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Platform,
+  StatusBar as RNStatusBar,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Compass,
   Briefcase,
@@ -25,8 +28,10 @@ import { useAuth } from '../../context/AuthContext';
 import { Spacing, BorderRadius, Typography, Shadows } from '../../theme/tokens';
 
 export const MoreScreen = ({ navigation }: any) => {
+  const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
   const { user } = useAuth();
+  const topPadding = Math.max(insets.top, Platform.OS === 'android' ? (RNStatusBar.currentHeight || 28) : 44) + 8;
 
   const MORE_ITEMS = [
     {
@@ -97,7 +102,7 @@ export const MoreScreen = ({ navigation }: any) => {
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       {/* Header */}
-      <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.borderLight }]}>
+      <View style={[styles.header, { paddingTop: topPadding, backgroundColor: colors.surface, borderBottomColor: colors.borderLight }]}>
         <View>
           <Text style={[styles.headerTitle, { color: colors.text }]}>More Features</Text>
           <Text style={[styles.headerSubtitle, { color: colors.textMuted }]}>

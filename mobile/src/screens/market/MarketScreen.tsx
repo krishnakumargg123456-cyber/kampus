@@ -15,6 +15,7 @@ import {
   Platform,
   Dimensions,
   Share,
+  StatusBar as RNStatusBar,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
@@ -109,6 +110,7 @@ export const MarketScreen = ({ navigation }: any) => {
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
   const { user } = useAuth();
+  const topPadding = Math.max(insets.top, Platform.OS === 'android' ? (RNStatusBar.currentHeight || 28) : 44) + 8;
 
   const currentUserId = (user as any)?.userId || (user as any)?.id || 'stu_guest';
   const currentUserName = user?.fullName || (user?.email ? user.email.split('@')[0] : 'Campus Student');
@@ -518,7 +520,7 @@ export const MarketScreen = ({ navigation }: any) => {
   const myListings = useMemo(() => listings.filter((l) => l.sellerId === currentUserId), [listings, currentUserId]);
 
   return (
-    <View style={[styles.container, { backgroundColor: isDark ? '#050a18' : '#f8fafc', paddingTop: insets.top }]}>
+    <View style={[styles.container, { backgroundColor: isDark ? '#050a18' : '#f8fafc', paddingTop: topPadding }]}>
       {/* HEADER */}
       <View style={[styles.header, { borderBottomColor: isDark ? 'rgba(255,255,255,0.08)' : '#e2e8f0' }]}>
         <View style={styles.headerTop}>
@@ -928,7 +930,7 @@ export const MarketScreen = ({ navigation }: any) => {
           <View
             style={[
               styles.pdpContainer,
-              { backgroundColor: isDark ? '#050a18' : '#f8fafc', paddingTop: insets.top },
+              { backgroundColor: isDark ? '#050a18' : '#f8fafc', paddingTop: topPadding },
             ]}
           >
             {/* PDP Top Bar */}
@@ -1224,7 +1226,7 @@ export const MarketScreen = ({ navigation }: any) => {
         <View
           style={[
             styles.modalContainer,
-            { backgroundColor: isDark ? '#050a18' : '#f8fafc', paddingTop: insets.top },
+            { backgroundColor: isDark ? '#050a18' : '#f8fafc', paddingTop: topPadding },
           ]}
         >
           {/* Header */}
@@ -1405,7 +1407,7 @@ export const MarketScreen = ({ navigation }: any) => {
         <View
           style={[
             styles.modalContainer,
-            { backgroundColor: isDark ? '#050a18' : '#f8fafc', paddingTop: insets.top },
+            { backgroundColor: isDark ? '#050a18' : '#f8fafc', paddingTop: topPadding },
           ]}
         >
           {/* Header */}
@@ -1626,7 +1628,7 @@ export const MarketScreen = ({ navigation }: any) => {
         <View
           style={[
             styles.modalContainer,
-            { backgroundColor: isDark ? '#050a18' : '#f8fafc', paddingTop: insets.top },
+            { backgroundColor: isDark ? '#050a18' : '#f8fafc', paddingTop: topPadding },
           ]}
         >
           {/* Header */}
@@ -1968,7 +1970,7 @@ export const MarketScreen = ({ navigation }: any) => {
         <View
           style={[
             styles.modalContainer,
-            { backgroundColor: isDark ? '#050a18' : '#f8fafc', paddingTop: insets.top },
+            { backgroundColor: isDark ? '#050a18' : '#f8fafc', paddingTop: topPadding },
           ]}
         >
           {/* Header */}

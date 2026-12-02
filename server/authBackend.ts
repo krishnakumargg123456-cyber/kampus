@@ -1012,6 +1012,7 @@ export function registerAuthBackend(app: Express): void {
         interests,
         mobile,
         skills,
+        hasCompletedOnboarding,
       } = req.body;
 
       // If Authorization header present, derive verified Clerk ID
@@ -1129,7 +1130,10 @@ export function registerAuthBackend(app: Express): void {
         skills: skills || ['Problem Solving', 'Teamwork'],
         avatarUrl: avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80',
         verifiedBadge: true,
-        hasCompletedOnboarding: !!(college && course && semester),
+        hasCompletedOnboarding:
+          typeof hasCompletedOnboarding === 'boolean'
+            ? hasCompletedOnboarding
+            : !!(college && course && semester),
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
