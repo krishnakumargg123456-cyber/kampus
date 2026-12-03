@@ -7,7 +7,11 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
-    "platforms": ["ios", "android", "web"],
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
     "newArchEnabled": false,
     "splash": {
       "image": "./assets/splash-icon.png",
@@ -20,6 +24,9 @@
       "infoPlist": {
         "NSCameraUsageDescription": "KAMPUS needs camera access for document scanning and QR code verification.",
         "NSPhotoLibraryUsageDescription": "KAMPUS needs photo library access to upload study notes and profile avatars."
+      },
+      "runtimeVersion": {
+        "policy": "appVersion"
       }
     },
     "android": {
@@ -48,7 +55,8 @@
             "BROWSABLE"
           ]
         }
-      ]
+      ],
+      "runtimeVersion": "1.0.0"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -63,6 +71,12 @@
         "projectId": "13acd386-0e49-44ab-aed0-6e93a334e132"
       }
     },
-    "owner": "kampusstudent2026s-team"
+    "owner": "kampusstudent2026s-team",
+    "updates": {
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "url": "https://u.expo.dev/13acd386-0e49-44ab-aed0-6e93a334e132"
+    }
   }
 }

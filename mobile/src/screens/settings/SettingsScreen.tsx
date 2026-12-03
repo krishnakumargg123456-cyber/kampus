@@ -42,7 +42,13 @@ import {
   ExternalLink,
   BookOpen,
   Sparkles,
+  RefreshCw,
 } from 'lucide-react-native';
+import {
+  getOtaDiagnostics,
+  checkAndDownloadUpdateSafely,
+  applyPendingUpdateNow,
+} from '../../services/otaUpdates';
 import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { Spacing, BorderRadius, Typography, Shadows } from '../../theme/tokens';
@@ -97,6 +103,8 @@ export const SettingsScreen = ({ navigation }: any) => {
   const [isSubmittingSupport, setIsSubmittingSupport] = useState(false);
 
   const [isExporting, setIsExporting] = useState(false);
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
+  const otaInfo = getOtaDiagnostics();
 
   // Load Settings from Backend
   const loadSettings = useCallback(async () => {
@@ -217,6 +225,42 @@ export const SettingsScreen = ({ navigation }: any) => {
       Alert.alert('Export Failed', err.message || 'Could not export account data.');
     } finally {
       setIsExporting(false);
+    }
+  };
+
+  const handleCheckUpdates = async () => {
+    if (isCheckingUpdate) return;
+    setIsCheckingUpdate(true);
+    try {
+      const result = await checkAndDownloadUpdateSafely();
+      if (result.status === 'downloaded') {
+        Alert.alert(
+          'Update Downloaded',
+          'A new KAMPUS update is ready. Restart now or apply automatically on your next launch.',
+          [
+            { text: 'Next Launch', style: 'cancel' },
+            {
+              text: 'Restart Now',
+              onPress: () => {
+                void applyPendingUpdateNow().catch(() => {});
+              },
+            },
+          ]
+        );
+      } else if (result.status === 'up-to-date') {
+        Alert.alert(
+          'KAMPUS is Up to Date',
+          `Version ${otaInfo.appVersion} (Runtime ${otaInfo.runtimeVersion} • Channel: ${otaInfo.channel})`
+        );
+      } else if (result.status === 'timeout') {
+        Alert.alert('Network Timeout', 'Could not reach the update server right now. Try again on stable Wi-Fi or mobile data.');
+      } else if (result.status === 'unsupported') {
+        Alert.alert('Development Runtime', result.reason || 'OTA updates are enabled in preview/production APK builds.');
+      } else {
+        Alert.alert('Update Check', result.reason || 'Unable to check for updates right now.');
+      }
+    } finally {
+      setIsCheckingUpdate(false);
     }
   };
 
@@ -754,13 +798,44 @@ export const SettingsScreen = ({ navigation }: any) => {
 
           <View style={styles.settingRow}>
             <View style={styles.rowLeft}>
-              <Shield size={20} color="#94a3b8" />
+              <Shield size={20} color="#F7941D" />
               <View style={styles.rowTexts}>
                 <Text style={[styles.rowTitle, { color: colors.text }]}>KAMPUS Application</Text>
-                <Text style={[styles.rowDesc, { color: colors.textMuted }]}>Version 2.4.0 (Build 2026.11)</Text>
+                <Text style={[styles.rowDesc, { color: colors.textMuted }]}>
+                  v{otaInfo.appVersion} • Runtime {otaInfo.runtimeVersion} • Channel: {otaInfo.channel}
+                  {otaInfo.updateId ? ` • OTA ${otaInfo.updateId.slice(0, 8)}` : ' • Embedded'}
+                </Text>
               </View>
             </View>
           </View>
+
+          <View style={[styles.rowDivider, { backgroundColor: colors.borderLight }]} />
+
+          <TouchableOpacity
+            style={styles.settingRow}
+            onPress={handleCheckUpdates}
+            disabled={isCheckingUpdate}
+            activeOpacity={0.7}
+          >
+            <View style={styles.rowLeft}>
+              <RefreshCw size={20} color={colors.primary} />
+              <View style={styles.rowTexts}>
+                <Text style={[styles.rowTitle, { color: colors.text }]}>Check for Updates</Text>
+                <Text style={[styles.rowDesc, { color: colors.textMuted }]}>
+                  {isCheckingUpdate
+                    ? 'Updating KAMPUS...'
+                    : otaInfo.isEmergencyLaunch
+                    ? 'Recovered to safe embedded version'
+                    : 'Automatic OTA updates enabled'}
+                </Text>
+              </View>
+            </View>
+            {isCheckingUpdate ? (
+              <ActivityIndicator size="small" color="#F7941D" />
+            ) : (
+              <ChevronRight size={18} color={colors.textMuted} />
+            )}
+          </TouchableOpacity>
         </View>
 
         {/* 8. Data Export & Danger Zone */}

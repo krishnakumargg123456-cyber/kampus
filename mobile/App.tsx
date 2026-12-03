@@ -13,6 +13,7 @@ import { RootNavigator } from './src/navigation/RootNavigator';
 import { ErrorBoundary } from './src/components/common/ErrorBoundary';
 import { KampusLaunchScreen } from './src/components/auth/KampusLaunchScreen';
 import { KAMPUS_BRAND } from './src/components/auth/KampusBrandSystem';
+import { KampusOtaUpdater } from './src/components/common/KampusOtaUpdater';
 
 // Handle OAuth browser redirects cleanly at module entry
 WebBrowser.maybeCompleteAuthSession();
@@ -72,6 +73,7 @@ function MainApp() {
           <RootNavigator />
         </NavigationContainer>
       )}
+      <KampusOtaUpdater ready={!showLaunchScreen} />
     </>
   );
 }
