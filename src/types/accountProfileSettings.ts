@@ -238,6 +238,14 @@ export interface UserSettingsRecord {
     enhancedFocusIndicators: boolean;
     screenReaderHints: boolean;
   };
+  notifications?: {
+    studyReminders: boolean;
+    assignmentDeadlines: boolean;
+    campusEvents: boolean;
+    communityAlerts: boolean;
+    announcements: boolean;
+    general: boolean;
+  };
   updatedAt: string;
 }
 

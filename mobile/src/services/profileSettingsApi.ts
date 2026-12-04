@@ -121,7 +121,26 @@ export interface UserSettings {
     highContrast: boolean;
     reduceMotion: boolean;
   };
+  notifications?: NotificationPreferences;
   updatedAt: string;
+}
+
+export interface SupportTicketPayload {
+  userId?: string | null;
+  category: string;
+  subject: string;
+  description: string;
+  attachmentName?: string;
+}
+
+export interface SupportTicketResponse {
+  id: string;
+  userId: string;
+  category: string;
+  subject: string;
+  description: string;
+  status: string;
+  createdAt: string;
 }
 
 export interface NotificationPreferences {
@@ -158,6 +177,25 @@ function getHeaders(token?: string | null, userId?: string | null): Record<strin
     headers['x-user-id'] = userId;
   }
   return headers;
+}
+
+async function parseApiJson(res: Response, fallbackError: string): Promise<any> {
+  const text = await res.text();
+  let json: any = null;
+  try {
+    json = text ? JSON.parse(text) : {};
+  } catch {
+    json = null;
+  }
+  if (!res.ok) {
+    const err = new Error(json?.message || json?.error || `${fallbackError} (HTTP ${res.status})`);
+    (err as any).status = res.status;
+    throw err;
+  }
+  if (json === null) {
+    throw new Error(fallbackError);
+  }
+  return json;
 }
 
 // ----------------------------------------------------------------------
@@ -240,7 +278,7 @@ export const settingsApi = {
     const res = await fetch(`${API_BASE_URL}/api/settings`, {
       headers: getHeaders(token, userId),
     });
-    const json = await res.json();
+    const json = await parseApiJson(res, 'Failed to fetch settings.');
     if (!json.success && !json.settings) {
       throw new Error(json.message || 'Failed to fetch settings.');
     }
@@ -253,7 +291,7 @@ export const settingsApi = {
       headers: getHeaders(token, userId),
       body: JSON.stringify(patch),
     });
-    const json = await res.json();
+    const json = await parseApiJson(res, 'Failed to update settings.');
     if (!json.success && !json.settings) {
       throw new Error(json.message || 'Failed to update settings.');
     }
@@ -264,7 +302,7 @@ export const settingsApi = {
     const res = await fetch(`${API_BASE_URL}/api/settings/privacy`, {
       headers: getHeaders(token, userId),
     });
-    const json = await res.json();
+    const json = await parseApiJson(res, 'Failed to load privacy settings.');
     return {
       privacy: json.privacy,
       profilePrivacy: json.profilePrivacy,
@@ -277,7 +315,7 @@ export const settingsApi = {
       headers: getHeaders(token, userId),
       body: JSON.stringify(patch),
     });
-    const json = await res.json();
+    const json = await parseApiJson(res, 'Failed to update privacy settings.');
     if (!json.success) throw new Error(json.message || 'Failed to update privacy settings.');
     return json;
   },
@@ -286,7 +324,7 @@ export const settingsApi = {
     const res = await fetch(`${API_BASE_URL}/api/settings/notifications`, {
       headers: getHeaders(token, userId),
     });
-    const json = await res.json();
+    const json = await parseApiJson(res, 'Failed to load notification settings.');
     if (!json.success && !json.preferences) {
       throw new Error(json.message || 'Failed to load notification settings.');
     }
@@ -299,11 +337,35 @@ export const settingsApi = {
       headers: getHeaders(token, userId),
       body: JSON.stringify(patch),
     });
-    const json = await res.json();
+    const json = await parseApiJson(res, 'Failed to update notification settings.');
     if (!json.success && !json.preferences) {
       throw new Error(json.message || 'Failed to update notification settings.');
     }
     return json.preferences as NotificationPreferences;
+  },
+
+  async submitSupportTicket(
+    payload: SupportTicketPayload,
+    token?: string | null,
+    userId?: string | null
+  ) {
+    const effectiveUserId = payload.userId || userId || undefined;
+    const res = await fetch(`${API_BASE_URL}/api/settings/support-tickets`, {
+      method: 'POST',
+      headers: getHeaders(token, effectiveUserId),
+      body: JSON.stringify({
+        userId: effectiveUserId,
+        category: payload.category,
+        subject: payload.subject,
+        description: payload.description,
+        attachmentName: payload.attachmentName,
+      }),
+    });
+    const json = await parseApiJson(res, 'Failed to submit support ticket.');
+    if (!json.ticket) {
+      throw new Error(json.message || 'Failed to submit support ticket.');
+    }
+    return json.ticket as SupportTicketResponse;
   },
 };
 
@@ -315,7 +377,7 @@ export const accountApi = {
     const res = await fetch(`${API_BASE_URL}/api/account`, {
       headers: getHeaders(token, userId),
     });
-    const json = await res.json();
+    const json = await parseApiJson(res, 'Failed to load account details.');
     if (!json.success && !json.account) {
       throw new Error(json.message || 'Failed to load account details.');
     }
@@ -327,7 +389,7 @@ export const accountApi = {
       method: 'POST',
       headers: getHeaders(token, userId),
     });
-    const json = await res.json();
+    const json = await parseApiJson(res, 'Failed to export account data.');
     if (!json.success && !json.data) {
       throw new Error(json.message || 'Failed to export account data.');
     }
@@ -340,7 +402,7 @@ export const accountApi = {
       headers: getHeaders(token, userId),
       body: JSON.stringify({ confirmationPhrase, reason }),
     });
-    const json = await res.json();
+    const json = await parseApiJson(res, 'Failed to delete account.');
     if (!json.success) {
       throw new Error(json.message || 'Failed to delete account.');
     }

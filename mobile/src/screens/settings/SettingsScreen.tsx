@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
+  RefreshControl,
   TouchableOpacity,
   Switch,
   Alert,
@@ -14,11 +15,16 @@ import {
   Platform,
   StatusBar as RNStatusBar,
   Image,
+  KeyboardAvoidingView,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  Settings,
+  ArrowLeft,
+  Award,
+  Calendar,
+  Check,
   Shield,
   Moon,
   Sun,
@@ -39,7 +45,6 @@ import {
   X,
   Send,
   FileText,
-  ExternalLink,
   BookOpen,
   Sparkles,
   RefreshCw,
@@ -49,17 +54,37 @@ import {
   checkAndDownloadUpdateSafely,
   applyPendingUpdateNow,
 } from '../../services/otaUpdates';
-import { useTheme } from '../../theme/ThemeContext';
+import { useTheme, ThemePreference } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
-import { Spacing, BorderRadius, Typography, Shadows } from '../../theme/tokens';
 import {
   settingsApi,
   accountApi,
-  profileApi,
-  UserSettings,
+  AccountSummary,
   NotificationPreferences,
   ProfileVisibility,
 } from '../../services/profileSettingsApi';
+
+interface CachedSettingsSnapshot {
+  notifications?: NotificationPreferences;
+  profileVisibility?: ProfileVisibility;
+  showNotes?: boolean;
+  showAchievements?: boolean;
+  showEvents?: boolean;
+  searchableByStudents?: boolean;
+  language?: 'en' | 'hi';
+  reduceMotion?: boolean;
+}
+
+const SUPPORT_CATEGORIES = ['General Help', 'Bug Report', 'Account & Login', 'Feature Request'] as const;
+
+const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
+  studyReminders: true,
+  assignmentDeadlines: true,
+  campusEvents: true,
+  communityAlerts: true,
+  announcements: true,
+  general: true,
+};
 
 export const SettingsScreen = ({ navigation }: any) => {
   const insets = useSafeAreaInsets();
@@ -68,17 +93,13 @@ export const SettingsScreen = ({ navigation }: any) => {
 
   // Settings State
   const [loading, setLoading] = useState(true);
-  const [savingField, setSavingField] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [syncState, setSyncState] = useState<'idle' | 'saving' | 'saved' | 'local'>('idle');
+  const [accountSummary, setAccountSummary] = useState<AccountSummary | null>(null);
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Notifications
-  const [notifications, setNotifications] = useState<NotificationPreferences>({
-    studyReminders: true,
-    assignmentDeadlines: true,
-    campusEvents: true,
-    communityAlerts: true,
-    announcements: true,
-    general: true,
-  });
+  const [notifications, setNotifications] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFS);
 
   // Privacy
   const [profileVisibility, setProfileVisibility] = useState<ProfileVisibility>('KAMPUS Members');
@@ -98,6 +119,7 @@ export const SettingsScreen = ({ navigation }: any) => {
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
 
   const [supportModalVisible, setSupportModalVisible] = useState(false);
+  const [supportCategory, setSupportCategory] = useState<string>('General Help');
   const [supportSubject, setSupportSubject] = useState('');
   const [supportMessage, setSupportMessage] = useState('');
   const [isSubmittingSupport, setIsSubmittingSupport] = useState(false);
@@ -106,107 +128,336 @@ export const SettingsScreen = ({ navigation }: any) => {
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
   const otaInfo = getOtaDiagnostics();
 
-  // Load Settings from Backend
-  const loadSettings = useCallback(async () => {
-    try {
-      const [data, notifs] = await Promise.all([
-        settingsApi.getSettings(token, user?.userId).catch(() => null),
-        settingsApi.getNotifications(token, user?.userId).catch(() => null),
-      ]);
-      if (notifs) {
-        setNotifications((prev) => ({ ...prev, ...notifs }));
-      }
-      if (data) {
-        if (data.privacy?.profileVisibility) {
-          setProfileVisibility(data.privacy.profileVisibility);
-        }
-        if (data.privacy?.activityVisibility) {
-          setShowNotes(Boolean(data.privacy.activityVisibility.notes));
-          setShowAchievements(Boolean(data.privacy.activityVisibility.achievements));
-          setShowEvents(Boolean(data.privacy.activityVisibility.events));
-        }
-        if (data.privacy?.discovery) {
-          setSearchableByStudents(Boolean(data.privacy.discovery.searchableByStudents));
-        }
-        if (data.appearance?.reduceMotion !== undefined) {
-          setReduceMotion(Boolean(data.appearance.reduceMotion));
-        }
-      }
-    } catch (err: any) {
-      console.warn('Failed to load settings:', err.message);
-    } finally {
-      setLoading(false);
+  const cacheKey = `@kampus_settings_cache_${user?.userId || 'default'}`;
+
+  const markSyncStatus = useCallback((status: 'saved' | 'local') => {
+    if (syncTimerRef.current) {
+      clearTimeout(syncTimerRef.current);
     }
-  }, [token, user?.userId]);
+    setSyncState(status);
+    syncTimerRef.current = setTimeout(() => {
+      setSyncState('idle');
+    }, 2200);
+  }, []);
 
   useEffect(() => {
-    loadSettings();
+    return () => {
+      if (syncTimerRef.current) {
+        clearTimeout(syncTimerRef.current);
+      }
+    };
+  }, []);
+
+  const persistLocalCache = useCallback(
+    async (partial: Partial<CachedSettingsSnapshot>) => {
+      try {
+        const raw = await AsyncStorage.getItem(cacheKey);
+        const existing: CachedSettingsSnapshot = raw ? JSON.parse(raw) : {};
+        const merged: CachedSettingsSnapshot = {
+          ...existing,
+          ...partial,
+          notifications: partial.notifications
+            ? { ...(existing.notifications || {}), ...partial.notifications } as NotificationPreferences
+            : existing.notifications,
+        };
+        await AsyncStorage.setItem(cacheKey, JSON.stringify(merged));
+      } catch {
+        // non-fatal local storage fallback
+      }
+    },
+    [cacheKey]
+  );
+
+  // Load Settings from Local Cache first, then Sync from Backend
+  const loadSettings = useCallback(
+    async (isPullRefresh = false) => {
+      if (isPullRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+
+      try {
+        // 1. Hydrate fast from AsyncStorage cache
+        let cached: CachedSettingsSnapshot | null = null;
+        try {
+          const rawCache = await AsyncStorage.getItem(cacheKey);
+          if (rawCache) {
+            cached = JSON.parse(rawCache) as CachedSettingsSnapshot;
+            if (cached.notifications) {
+              setNotifications((prev) => ({ ...prev, ...cached!.notifications }));
+            }
+            if (cached.profileVisibility) {
+              setProfileVisibility(cached.profileVisibility);
+            }
+            if (typeof cached.showNotes === 'boolean') setShowNotes(cached.showNotes);
+            if (typeof cached.showAchievements === 'boolean') setShowAchievements(cached.showAchievements);
+            if (typeof cached.showEvents === 'boolean') setShowEvents(cached.showEvents);
+            if (typeof cached.searchableByStudents === 'boolean') {
+              setSearchableByStudents(cached.searchableByStudents);
+            }
+            if (cached.language === 'en' || cached.language === 'hi') {
+              setLanguage(cached.language);
+            }
+            if (typeof cached.reduceMotion === 'boolean') {
+              setReduceMotion(cached.reduceMotion);
+            }
+          }
+        } catch {
+          // ignore corrupted cache
+        }
+
+        // 2. Fetch live state from backend
+        const [data, notifs, account] = await Promise.all([
+          settingsApi.getSettings(token, user?.userId).catch(() => null),
+          settingsApi.getNotifications(token, user?.userId).catch(() => null),
+          accountApi.getAccount(token, user?.userId).catch(() => null),
+        ]);
+
+        if (account) {
+          setAccountSummary(account);
+        }
+
+        const mergedSnapshot: CachedSettingsSnapshot = { ...(cached || {}) };
+
+        const resolvedNotifs = notifs || data?.notifications;
+        if (resolvedNotifs) {
+          const mergedNotifs: NotificationPreferences = {
+            ...DEFAULT_NOTIFICATION_PREFS,
+            ...(cached?.notifications || {}),
+            ...resolvedNotifs,
+          };
+          setNotifications(mergedNotifs);
+          mergedSnapshot.notifications = mergedNotifs;
+        }
+
+        if (data) {
+          if (data.privacy?.profileVisibility) {
+            setProfileVisibility(data.privacy.profileVisibility);
+            mergedSnapshot.profileVisibility = data.privacy.profileVisibility;
+          }
+          if (data.privacy?.activityVisibility) {
+            const notesVal = Boolean(data.privacy.activityVisibility.notes);
+            const achVal = Boolean(data.privacy.activityVisibility.achievements);
+            const eventsVal = Boolean(data.privacy.activityVisibility.events);
+            setShowNotes(notesVal);
+            setShowAchievements(achVal);
+            setShowEvents(eventsVal);
+            mergedSnapshot.showNotes = notesVal;
+            mergedSnapshot.showAchievements = achVal;
+            mergedSnapshot.showEvents = eventsVal;
+          }
+          if (data.privacy?.discovery) {
+            const discVal = Boolean(data.privacy.discovery.searchableByStudents);
+            setSearchableByStudents(discVal);
+            mergedSnapshot.searchableByStudents = discVal;
+          }
+          if (data.appearance?.reduceMotion !== undefined) {
+            const rmVal = Boolean(data.appearance.reduceMotion);
+            setReduceMotion(rmVal);
+            mergedSnapshot.reduceMotion = rmVal;
+          }
+          if (data.languageRegion?.language === 'en' || data.languageRegion?.language === 'hi') {
+            setLanguage(data.languageRegion.language);
+            mergedSnapshot.language = data.languageRegion.language;
+          }
+        }
+
+        await persistLocalCache(mergedSnapshot);
+      } catch (err: any) {
+        console.warn('Failed to load settings:', err?.message || err);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [token, user?.userId, cacheKey, persistLocalCache]
+  );
+
+  useEffect(() => {
+    void loadSettings(false);
   }, [loadSettings]);
+
+  const handleBack = () => {
+    if (navigation?.canGoBack?.()) {
+      navigation.goBack();
+    } else {
+      navigation?.navigate?.('MainTabs');
+    }
+  };
+
+  // Appearance Handlers
+  const handleSelectTheme = async (pref: ThemePreference) => {
+    setThemePreference(pref);
+    setSyncState('saving');
+    try {
+      await settingsApi.updateSettings(
+        { appearance: { theme: pref } as any },
+        token,
+        user?.userId
+      );
+      markSyncStatus('saved');
+    } catch {
+      markSyncStatus('local');
+    }
+  };
+
+  const handleToggleReduceMotion = async (nextVal: boolean) => {
+    setReduceMotion(nextVal);
+    await persistLocalCache({ reduceMotion: nextVal });
+    setSyncState('saving');
+    try {
+      await settingsApi.updateSettings(
+        {
+          appearance: { reduceMotion: nextVal } as any,
+          accessibility: { reduceMotion: nextVal } as any,
+        },
+        token,
+        user?.userId
+      );
+      markSyncStatus('saved');
+    } catch {
+      markSyncStatus('local');
+    }
+  };
 
   // Handle Notification Toggle
   const handleToggleNotification = async (key: keyof NotificationPreferences) => {
+    const previous = notifications;
     const updated = !notifications[key];
     const newPrefs = { ...notifications, [key]: updated };
     setNotifications(newPrefs);
+    await persistLocalCache({ notifications: newPrefs });
 
     try {
-      setSavingField(key);
+      setSyncState('saving');
       await settingsApi.updateNotifications({ [key]: updated }, token, user?.userId);
+      markSyncStatus('saved');
     } catch (err: any) {
-      Alert.alert('Error', 'Failed to update notification preference.');
-      setNotifications(notifications); // revert
-    } finally {
-      setSavingField(null);
+      const httpStatus = Number(err?.status || 0);
+      if (httpStatus >= 400 && httpStatus < 500) {
+        setNotifications(previous);
+        await persistLocalCache({ notifications: previous });
+        setSyncState('idle');
+        Alert.alert('Update Failed', err?.message || 'Failed to update notification preference.');
+        return;
+      }
+      // Resilient fallback: also sync via /api/settings and keep saved locally
+      try {
+        await settingsApi.updateSettings({ notifications: newPrefs } as any, token, user?.userId);
+        markSyncStatus('saved');
+      } catch {
+        markSyncStatus('local');
+      }
     }
   };
 
   // Handle Privacy Change
   const handleChangeVisibility = async (val: ProfileVisibility) => {
+    const prev = profileVisibility;
     setProfileVisibility(val);
+    await persistLocalCache({ profileVisibility: val });
     try {
-      setSavingField('visibility');
+      setSyncState('saving');
       await settingsApi.updatePrivacy({ profileVisibility: val }, token, user?.userId);
-    } catch (err) {
-      Alert.alert('Error', 'Failed to update profile visibility.');
-    } finally {
-      setSavingField(null);
+      markSyncStatus('saved');
+    } catch (err: any) {
+      const httpStatus = Number(err?.status || 0);
+      if (httpStatus >= 400 && httpStatus < 500) {
+        setProfileVisibility(prev);
+        await persistLocalCache({ profileVisibility: prev });
+        setSyncState('idle');
+        Alert.alert('Error', err?.message || 'Failed to update profile visibility.');
+      } else {
+        markSyncStatus('local');
+      }
     }
   };
 
   const handleToggleActivity = async (key: 'notes' | 'achievements' | 'events', currentVal: boolean) => {
     const nextVal = !currentVal;
+    const cachePatch: Partial<CachedSettingsSnapshot> =
+      key === 'notes'
+        ? { showNotes: nextVal }
+        : key === 'achievements'
+        ? { showAchievements: nextVal }
+        : { showEvents: nextVal };
+
     if (key === 'notes') setShowNotes(nextVal);
     if (key === 'achievements') setShowAchievements(nextVal);
     if (key === 'events') setShowEvents(nextVal);
+    await persistLocalCache(cachePatch);
 
     try {
-      setSavingField(key);
+      setSyncState('saving');
       await settingsApi.updatePrivacy(
         { activityVisibility: { [key]: nextVal } as any },
         token,
         user?.userId
       );
-    } catch (err) {
-      Alert.alert('Error', 'Failed to update activity visibility.');
-    } finally {
-      setSavingField(null);
+      markSyncStatus('saved');
+    } catch (err: any) {
+      const httpStatus = Number(err?.status || 0);
+      if (httpStatus >= 400 && httpStatus < 500) {
+        if (key === 'notes') setShowNotes(currentVal);
+        if (key === 'achievements') setShowAchievements(currentVal);
+        if (key === 'events') setShowEvents(currentVal);
+        await persistLocalCache(
+          key === 'notes'
+            ? { showNotes: currentVal }
+            : key === 'achievements'
+            ? { showAchievements: currentVal }
+            : { showEvents: currentVal }
+        );
+        setSyncState('idle');
+        Alert.alert('Error', err?.message || 'Failed to update activity visibility.');
+      } else {
+        markSyncStatus('local');
+      }
     }
   };
 
   const handleToggleSearchable = async () => {
-    const nextVal = !searchableByStudents;
+    const prevVal = searchableByStudents;
+    const nextVal = !prevVal;
     setSearchableByStudents(nextVal);
+    await persistLocalCache({ searchableByStudents: nextVal });
     try {
-      setSavingField('discovery');
+      setSyncState('saving');
       await settingsApi.updatePrivacy(
         { discovery: { searchableByStudents: nextVal } as any },
         token,
         user?.userId
       );
-    } catch (err) {
-      Alert.alert('Error', 'Failed to update discovery settings.');
-    } finally {
-      setSavingField(null);
+      markSyncStatus('saved');
+    } catch (err: any) {
+      const httpStatus = Number(err?.status || 0);
+      if (httpStatus >= 400 && httpStatus < 500) {
+        setSearchableByStudents(prevVal);
+        await persistLocalCache({ searchableByStudents: prevVal });
+        setSyncState('idle');
+        Alert.alert('Error', err?.message || 'Failed to update discovery settings.');
+      } else {
+        markSyncStatus('local');
+      }
+    }
+  };
+
+  // Language Handler
+  const handleChangeLanguage = async (nextLang: 'en' | 'hi') => {
+    if (language === nextLang) return;
+    setLanguage(nextLang);
+    await persistLocalCache({ language: nextLang });
+    setSyncState('saving');
+    try {
+      await settingsApi.updateSettings(
+        { languageRegion: { language: nextLang } as any },
+        token,
+        user?.userId
+      );
+      markSyncStatus('saved');
+    } catch {
+      markSyncStatus('local');
     }
   };
 
@@ -294,21 +545,38 @@ export const SettingsScreen = ({ navigation }: any) => {
     }
   };
 
-  // Support Submission
+  // Support Submission (Real Backend Endpoint)
   const handleSubmitSupport = async () => {
     if (!supportSubject.trim() || !supportMessage.trim()) {
-      Alert.alert('Error', 'Please provide a subject and description.');
+      Alert.alert('Required Fields', 'Please provide both a subject and a detailed message.');
       return;
     }
 
-    setIsSubmittingSupport(true);
-    setTimeout(() => {
-      setIsSubmittingSupport(false);
+    try {
+      setIsSubmittingSupport(true);
+      const ticket = await settingsApi.submitSupportTicket(
+        {
+          userId: user?.userId || 'student_default',
+          category: supportCategory,
+          subject: supportSubject.trim(),
+          description: supportMessage.trim(),
+        },
+        token,
+        user?.userId
+      );
       setSupportModalVisible(false);
       setSupportSubject('');
       setSupportMessage('');
-      Alert.alert('Ticket Submitted', 'Our student support team will review your query within 24 hours.');
-    }, 1000);
+      setSupportCategory('General Help');
+      Alert.alert(
+        'Support Ticket Created',
+        `Ticket ${ticket.id} has been logged under "${ticket.category}". Our student support team will review your query within 24 hours.`
+      );
+    } catch (err: any) {
+      Alert.alert('Submission Failed', err?.message || 'Unable to submit support ticket right now. Please try again.');
+    } finally {
+      setIsSubmittingSupport(false);
+    }
   };
 
   // Logout
@@ -330,8 +598,9 @@ export const SettingsScreen = ({ navigation }: any) => {
     ? Math.max(insets.top, 44)
     : Math.max(insets.top, statusBarHeight, 38) + 8;
 
-  const displayName = user?.fullName || 'KAMPUS Student';
-  const displayEmail = user?.email || 'student@kampus.edu';
+  const displayName = accountSummary?.fullName || user?.fullName || 'KAMPUS Student';
+  const displayEmail = accountSummary?.email || user?.email || 'student@kampus.edu';
+  const isVerifiedAccount = Boolean(accountSummary?.emailVerified || user?.verifiedBadge);
   const initials = displayName
     .split(' ')
     .filter(Boolean)
@@ -355,17 +624,80 @@ export const SettingsScreen = ({ navigation }: any) => {
           },
         ]}
       >
-        <View>
-          <Text style={[styles.headerTitle, { color: colors.text }]}>Settings & Privacy</Text>
-          <Text style={[styles.headerSubtitle, { color: colors.textMuted }]}>
-            Account Security, Display Preferences & Data Controls
-          </Text>
+        <View style={styles.headerRow}>
+          <TouchableOpacity
+            style={[
+              styles.headerBackBtn,
+              { backgroundColor: colors.surfaceElevated, borderColor: colors.borderLight },
+            ]}
+            onPress={handleBack}
+            activeOpacity={0.7}
+            accessibilityLabel="Go back"
+          >
+            <ArrowLeft size={20} color={colors.text} />
+          </TouchableOpacity>
+
+          <View style={styles.headerTextWrap}>
+            <Text style={[styles.headerTitle, { color: colors.text }]}>Settings & Privacy</Text>
+            <Text style={[styles.headerSubtitle, { color: colors.textMuted }]} numberOfLines={1}>
+              Account Security, Preferences & Data Controls
+            </Text>
+          </View>
+
+          {(loading || syncState !== 'idle') && (
+            <View
+              style={[
+                styles.syncStatusPill,
+                {
+                  backgroundColor:
+                    syncState === 'local'
+                      ? 'rgba(247, 148, 29, 0.14)'
+                      : 'rgba(16, 185, 129, 0.12)',
+                },
+              ]}
+            >
+              {loading || syncState === 'saving' ? (
+                <ActivityIndicator size="small" color={colors.primary} />
+              ) : (
+                <Check size={12} color={syncState === 'local' ? '#F7941D' : '#10b981'} />
+              )}
+              <Text
+                style={[
+                  styles.syncStatusText,
+                  {
+                    color:
+                      loading || syncState === 'saving'
+                        ? colors.primary
+                        : syncState === 'local'
+                        ? '#D97706'
+                        : '#10b981',
+                  },
+                ]}
+              >
+                {loading
+                  ? 'Syncing'
+                  : syncState === 'saving'
+                  ? 'Saving'
+                  : syncState === 'local'
+                  ? 'On Device'
+                  : 'Saved'}
+              </Text>
+            </View>
+          )}
         </View>
       </View>
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void loadSettings(true)}
+            tintColor="#F7941D"
+            colors={['#F7941D', '#092653']}
+          />
+        }
       >
         {/* 1. User Identity Header Card */}
         <View style={[styles.identityCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -383,13 +715,25 @@ export const SettingsScreen = ({ navigation }: any) => {
                 <Text style={[styles.identityName, { color: colors.text }]} numberOfLines={1}>
                   {displayName}
                 </Text>
-                <ShieldCheck size={16} color="#10b981" />
+                <ShieldCheck size={16} color={isVerifiedAccount ? '#10b981' : '#F7941D'} />
               </View>
               <Text style={[styles.identityEmail, { color: colors.textMuted }]} numberOfLines={1}>
                 {displayEmail}
               </Text>
-              <View style={styles.identityVerifiedPill}>
-                <Text style={styles.identityVerifiedPillText}>Verified Student Account</Text>
+              <View
+                style={[
+                  styles.identityVerifiedPill,
+                  !isVerifiedAccount && { backgroundColor: 'rgba(247, 148, 29, 0.14)' },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.identityVerifiedPillText,
+                    !isVerifiedAccount && { color: '#D97706' },
+                  ]}
+                >
+                  {isVerifiedAccount ? 'Verified Student Account' : 'Standard Student Account'}
+                </Text>
               </View>
             </View>
           </View>
@@ -417,7 +761,7 @@ export const SettingsScreen = ({ navigation }: any) => {
                 { backgroundColor: colors.surfaceElevated, borderColor: colors.borderLight },
                 themePreference === 'system' && [styles.themeOptionBtnActive, { borderColor: colors.primary }],
               ]}
-              onPress={() => setThemePreference('system')}
+              onPress={() => void handleSelectTheme('system')}
               activeOpacity={0.7}
             >
               <Smartphone size={20} color={themePreference === 'system' ? colors.primary : colors.textMuted} />
@@ -438,7 +782,7 @@ export const SettingsScreen = ({ navigation }: any) => {
                 { backgroundColor: colors.surfaceElevated, borderColor: colors.borderLight },
                 themePreference === 'dark' && [styles.themeOptionBtnActive, { borderColor: colors.primary }],
               ]}
-              onPress={() => setThemePreference('dark')}
+              onPress={() => void handleSelectTheme('dark')}
               activeOpacity={0.7}
             >
               <Moon size={20} color={themePreference === 'dark' ? colors.primary : colors.textMuted} />
@@ -459,7 +803,7 @@ export const SettingsScreen = ({ navigation }: any) => {
                 { backgroundColor: colors.surfaceElevated, borderColor: colors.borderLight },
                 themePreference === 'light' && [styles.themeOptionBtnActive, { borderColor: colors.primary }],
               ]}
-              onPress={() => setThemePreference('light')}
+              onPress={() => void handleSelectTheme('light')}
               activeOpacity={0.7}
             >
               <Sun size={20} color={themePreference === 'light' ? colors.primary : colors.textMuted} />
@@ -488,7 +832,7 @@ export const SettingsScreen = ({ navigation }: any) => {
             </View>
             <Switch
               value={reduceMotion}
-              onValueChange={setReduceMotion}
+              onValueChange={(val) => void handleToggleReduceMotion(val)}
               trackColor={{ false: colors.borderLight, true: colors.primary }}
               thumbColor="#ffffff"
             />
@@ -500,15 +844,15 @@ export const SettingsScreen = ({ navigation }: any) => {
         <View style={[styles.cardGroup, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={styles.settingRow}>
             <View style={styles.rowLeft}>
-              <ShieldCheck size={20} color="#10b981" />
+              <ShieldCheck size={20} color={isVerifiedAccount ? '#10b981' : '#F7941D'} />
               <View style={styles.rowTexts}>
                 <Text style={[styles.rowTitle, { color: colors.text }]}>Email Verification</Text>
                 <Text style={[styles.rowDesc, { color: colors.textMuted }]}>
-                  {displayEmail} (Verified)
+                  {displayEmail} ({isVerifiedAccount ? 'Verified' : 'Active Session'})
                 </Text>
               </View>
             </View>
-            <CheckCircle2 size={18} color="#10b981" />
+            <CheckCircle2 size={18} color={isVerifiedAccount ? '#10b981' : '#F7941D'} />
           </View>
 
           <View style={[styles.rowDivider, { backgroundColor: colors.borderLight }]} />
@@ -686,7 +1030,47 @@ export const SettingsScreen = ({ navigation }: any) => {
             </View>
             <Switch
               value={showNotes}
-              onValueChange={() => handleToggleActivity('notes', showNotes)}
+              onValueChange={() => void handleToggleActivity('notes', showNotes)}
+              trackColor={{ false: colors.borderLight, true: colors.primary }}
+              thumbColor="#ffffff"
+            />
+          </View>
+
+          <View style={[styles.rowDivider, { backgroundColor: colors.borderLight }]} />
+
+          <View style={styles.settingRow}>
+            <View style={styles.rowLeft}>
+              <Award size={20} color="#F7941D" />
+              <View style={styles.rowTexts}>
+                <Text style={[styles.rowTitle, { color: colors.text }]}>Share Achievements</Text>
+                <Text style={[styles.rowDesc, { color: colors.textMuted }]}>
+                  Show verified badges & certificates on profile
+                </Text>
+              </View>
+            </View>
+            <Switch
+              value={showAchievements}
+              onValueChange={() => void handleToggleActivity('achievements', showAchievements)}
+              trackColor={{ false: colors.borderLight, true: colors.primary }}
+              thumbColor="#ffffff"
+            />
+          </View>
+
+          <View style={[styles.rowDivider, { backgroundColor: colors.borderLight }]} />
+
+          <View style={styles.settingRow}>
+            <View style={styles.rowLeft}>
+              <Calendar size={20} color="#10b981" />
+              <View style={styles.rowTexts}>
+                <Text style={[styles.rowTitle, { color: colors.text }]}>Show Event Activity</Text>
+                <Text style={[styles.rowDesc, { color: colors.textMuted }]}>
+                  Display campus events & hackathons attended
+                </Text>
+              </View>
+            </View>
+            <Switch
+              value={showEvents}
+              onValueChange={() => void handleToggleActivity('events', showEvents)}
               trackColor={{ false: colors.borderLight, true: colors.primary }}
               thumbColor="#ffffff"
             />
@@ -706,7 +1090,7 @@ export const SettingsScreen = ({ navigation }: any) => {
             </View>
             <Switch
               value={searchableByStudents}
-              onValueChange={handleToggleSearchable}
+              onValueChange={() => void handleToggleSearchable()}
               trackColor={{ false: colors.borderLight, true: colors.primary }}
               thumbColor="#ffffff"
             />
@@ -730,22 +1114,30 @@ export const SettingsScreen = ({ navigation }: any) => {
               <TouchableOpacity
                 style={[
                   styles.langBtn,
-                  language === 'en' && [styles.langBtnActive, { backgroundColor: colors.primary }],
+                  { backgroundColor: colors.surfaceElevated, borderColor: colors.borderLight },
+                  language === 'en' && [
+                    styles.langBtnActive,
+                    { backgroundColor: colors.primary, borderColor: colors.primary },
+                  ],
                 ]}
-                onPress={() => setLanguage('en')}
+                onPress={() => void handleChangeLanguage('en')}
               >
-                <Text style={[styles.langBtnText, { color: language === 'en' ? '#fff' : colors.textMuted }]}>
+                <Text style={[styles.langBtnText, { color: language === 'en' ? '#fff' : colors.text }]}>
                   EN
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[
                   styles.langBtn,
-                  language === 'hi' && [styles.langBtnActive, { backgroundColor: colors.primary }],
+                  { backgroundColor: colors.surfaceElevated, borderColor: colors.borderLight },
+                  language === 'hi' && [
+                    styles.langBtnActive,
+                    { backgroundColor: colors.primary, borderColor: colors.primary },
+                  ],
                 ]}
-                onPress={() => setLanguage('hi')}
+                onPress={() => void handleChangeLanguage('hi')}
               >
-                <Text style={[styles.langBtnText, { color: language === 'hi' ? '#fff' : colors.textMuted }]}>
+                <Text style={[styles.langBtnText, { color: language === 'hi' ? '#fff' : colors.text }]}>
                   HI
                 </Text>
               </TouchableOpacity>
@@ -914,7 +1306,10 @@ export const SettingsScreen = ({ navigation }: any) => {
         animationType="fade"
         onRequestClose={() => setDeleteModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
           <View style={[styles.modalContent, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={styles.modalHeader}>
               <View style={styles.dangerIconBadge}>
@@ -968,7 +1363,7 @@ export const SettingsScreen = ({ navigation }: any) => {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Support Ticket Modal */}
@@ -978,7 +1373,10 @@ export const SettingsScreen = ({ navigation }: any) => {
         animationType="slide"
         onRequestClose={() => setSupportModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
           <View style={[styles.modalContent, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={styles.modalHeaderRow}>
               <Text style={[styles.modalTitle, { color: colors.text }]}>Help & Support</Text>
@@ -988,7 +1386,37 @@ export const SettingsScreen = ({ navigation }: any) => {
             </View>
 
             <View style={styles.modalBody}>
-              <Text style={[styles.inputLabel, { color: colors.textMuted }]}>SUBJECT</Text>
+              <Text style={[styles.inputLabel, { color: colors.textMuted }]}>CATEGORY</Text>
+              <View style={styles.categoryChipsRow}>
+                {SUPPORT_CATEGORIES.map((cat) => {
+                  const selected = supportCategory === cat;
+                  return (
+                    <TouchableOpacity
+                      key={cat}
+                      style={[
+                        styles.categoryChip,
+                        {
+                          backgroundColor: selected ? colors.primary : colors.surfaceElevated,
+                          borderColor: selected ? colors.primary : colors.borderLight,
+                        },
+                      ]}
+                      onPress={() => setSupportCategory(cat)}
+                      activeOpacity={0.75}
+                    >
+                      <Text
+                        style={[
+                          styles.categoryChipText,
+                          { color: selected ? '#ffffff' : colors.textSecondary },
+                        ]}
+                      >
+                        {cat}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              <Text style={[styles.inputLabel, { color: colors.textMuted, marginTop: 12 }]}>SUBJECT</Text>
               <TextInput
                 style={[
                   styles.modalInput,
@@ -1018,7 +1446,7 @@ export const SettingsScreen = ({ navigation }: any) => {
             <View style={styles.modalActions}>
               <TouchableOpacity
                 style={[styles.modalSubmitBtn, { backgroundColor: colors.primary }]}
-                onPress={handleSubmitSupport}
+                onPress={() => void handleSubmitSupport()}
                 disabled={isSubmittingSupport}
               >
                 {isSubmittingSupport ? (
@@ -1032,7 +1460,7 @@ export const SettingsScreen = ({ navigation }: any) => {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -1043,9 +1471,25 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     paddingBottom: 14,
     borderBottomWidth: 1,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  headerBackBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTextWrap: {
+    flex: 1,
   },
   headerTitle: {
     fontSize: 20,
@@ -1057,6 +1501,18 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#667085',
     marginTop: 2,
+  },
+  syncStatusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  syncStatusText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   scrollContent: {
     paddingHorizontal: 20,
@@ -1230,10 +1686,10 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   langBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: 'rgba(9, 38, 83, 0.06)',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 9,
+    borderWidth: 1,
   },
   langBtnActive: {
     backgroundColor: '#092653',
@@ -1241,6 +1697,21 @@ const styles = StyleSheet.create({
   langBtnText: {
     fontSize: 12,
     fontWeight: '700',
+  },
+  categoryChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  categoryChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  categoryChipText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   modalOverlay: {
     flex: 1,

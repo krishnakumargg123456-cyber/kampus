@@ -277,7 +277,25 @@ function ensureSettings(db: AccountDatabase, userId: string, profile: StudentPro
         enhancedFocusIndicators: true,
         screenReaderHints: true,
       },
+      notifications: {
+        studyReminders: true,
+        assignmentDeadlines: true,
+        campusEvents: true,
+        communityAlerts: true,
+        announcements: true,
+        general: true,
+      },
       updatedAt: now,
+    };
+  }
+  if (!db.settings[userId].notifications) {
+    db.settings[userId].notifications = {
+      studyReminders: true,
+      assignmentDeadlines: true,
+      campusEvents: true,
+      communityAlerts: true,
+      announcements: true,
+      general: true,
     };
   }
   return db.settings[userId];
@@ -709,18 +727,48 @@ export function registerAccountProfileSettingsBackend(app: Express): void {
     const profile = ensureProfile(db, { userId });
     const current = ensureSettings(db, userId, profile);
 
+    const nextPrivacy = patch.privacy
+      ? {
+          ...current.privacy,
+          ...patch.privacy,
+          activityVisibility: patch.privacy.activityVisibility
+            ? { ...current.privacy.activityVisibility, ...patch.privacy.activityVisibility }
+            : current.privacy.activityVisibility,
+          discovery: patch.privacy.discovery
+            ? { ...current.privacy.discovery, ...patch.privacy.discovery }
+            : current.privacy.discovery,
+          messaging: patch.privacy.messaging
+            ? { ...current.privacy.messaging, ...patch.privacy.messaging }
+            : current.privacy.messaging,
+        }
+      : current.privacy;
+
     const updated: UserSettingsRecord = {
       ...current,
-      privacy: patch.privacy ? { ...current.privacy, ...patch.privacy } : current.privacy,
+      privacy: nextPrivacy,
       appearance: patch.appearance ? { ...current.appearance, ...patch.appearance } : current.appearance,
       languageRegion: patch.languageRegion ? { ...current.languageRegion, ...patch.languageRegion } : current.languageRegion,
       accessibility: patch.accessibility ? { ...current.accessibility, ...patch.accessibility } : current.accessibility,
+      notifications: patch.notifications
+        ? { ...(current.notifications || {
+            studyReminders: true,
+            assignmentDeadlines: true,
+            campusEvents: true,
+            communityAlerts: true,
+            announcements: true,
+            general: true,
+          }), ...patch.notifications }
+        : current.notifications,
       updatedAt: new Date().toISOString(),
     };
 
     db.settings[userId] = updated;
     if (patch.privacy?.profileVisibility) {
       profile.privacy.visibility = patch.privacy.profileVisibility;
+      profile.updatedAt = updated.updatedAt;
+    }
+    if (patch.languageRegion?.language) {
+      profile.preferredLanguage = patch.languageRegion.language === 'hi' ? 'Hindi' : 'English';
       profile.updatedAt = updated.updatedAt;
     }
     saveDb(db);
@@ -778,15 +826,38 @@ export function registerAccountProfileSettingsBackend(app: Express): void {
   // 9. Notification Settings Endpoints
   app.get('/api/settings/notifications', (req: Request, res: Response) => {
     const userId = getAuthenticatedUserId(req);
+    const profile = ensureProfile(db, { userId });
+    const settings = ensureSettings(db, userId, profile);
     const notifDb = safeReadJson<{ preferencesByUser?: Record<string, any> }>(NOTIF_DB_PATH);
     const userPrefs = notifDb?.preferencesByUser?.[userId];
+    const savedNotifs = settings.notifications;
+
     const cleanPrefs = {
-      studyReminders: userPrefs?.modules?.study?.reminders ?? true,
-      assignmentDeadlines: userPrefs?.modules?.study?.assignmentDue ?? true,
-      campusEvents: userPrefs?.modules?.events?.reminders ?? true,
-      communityAlerts: userPrefs?.modules?.community?.replies ?? true,
-      announcements: userPrefs?.modules?.system?.announcements ?? true,
-      general: true,
+      studyReminders:
+        userPrefs?.modules?.study?.reminders ??
+        userPrefs?.modules?.academic?.studyReminders ??
+        savedNotifs?.studyReminders ??
+        true,
+      assignmentDeadlines:
+        userPrefs?.modules?.study?.assignmentDue ??
+        userPrefs?.modules?.academic?.assignmentUpdates ??
+        savedNotifs?.assignmentDeadlines ??
+        true,
+      campusEvents:
+        userPrefs?.modules?.events?.reminders ??
+        userPrefs?.modules?.events?.eventReminders ??
+        savedNotifs?.campusEvents ??
+        true,
+      communityAlerts:
+        userPrefs?.modules?.community?.replies ??
+        savedNotifs?.communityAlerts ??
+        true,
+      announcements:
+        userPrefs?.modules?.system?.announcements ??
+        userPrefs?.modules?.community?.announcements ??
+        savedNotifs?.announcements ??
+        true,
+      general: savedNotifs?.general ?? true,
     };
     return res.json({ success: true, preferences: cleanPrefs });
   });
@@ -794,42 +865,107 @@ export function registerAccountProfileSettingsBackend(app: Express): void {
   app.patch('/api/settings/notifications', (req: Request, res: Response) => {
     const userId = getAuthenticatedUserId(req);
     const patch = req.body || {};
+    const profile = ensureProfile(db, { userId });
+    const settings = ensureSettings(db, userId, profile);
+
     let notifDb = safeReadJson<{ preferencesByUser?: Record<string, any> }>(NOTIF_DB_PATH);
     if (!notifDb) notifDb = { preferencesByUser: {} };
     if (!notifDb.preferencesByUser) notifDb.preferencesByUser = {};
 
     let userPrefs = notifDb.preferencesByUser[userId];
-    if (!userPrefs) {
-      userPrefs = {
-        userId,
-        modules: {
-          study: { reminders: true, assignmentDue: true },
-          events: { reminders: true },
-          community: { replies: true },
-          system: { announcements: true, securityAlerts: true },
-        },
+    if (!userPrefs || typeof userPrefs !== 'object') {
+      userPrefs = { userId, modules: {} };
+    }
+    if (!userPrefs.modules || typeof userPrefs.modules !== 'object') {
+      userPrefs.modules = {};
+    }
+
+    // Safely ensure nested module namespaces exist (notificationsBackend.ts initializes academic/events/community without study/system)
+    if (!userPrefs.modules.study || typeof userPrefs.modules.study !== 'object') {
+      userPrefs.modules.study = {
+        reminders: userPrefs.modules.academic?.studyReminders ?? settings.notifications?.studyReminders ?? true,
+        assignmentDue: userPrefs.modules.academic?.assignmentUpdates ?? settings.notifications?.assignmentDeadlines ?? true,
+      };
+    }
+    if (!userPrefs.modules.academic || typeof userPrefs.modules.academic !== 'object') {
+      userPrefs.modules.academic = {
+        studyReminders: userPrefs.modules.study.reminders ?? true,
+        examAlerts: true,
+        assignmentUpdates: userPrefs.modules.study.assignmentDue ?? true,
+        goalReminders: true,
+      };
+    }
+    if (!userPrefs.modules.events || typeof userPrefs.modules.events !== 'object') {
+      userPrefs.modules.events = {
+        reminders: settings.notifications?.campusEvents ?? true,
+        eventReminders: settings.notifications?.campusEvents ?? true,
+        registrationUpdates: true,
+        clubAnnouncements: true,
+      };
+    } else if (userPrefs.modules.events.reminders === undefined) {
+      userPrefs.modules.events.reminders =
+        userPrefs.modules.events.eventReminders ?? settings.notifications?.campusEvents ?? true;
+    }
+    if (!userPrefs.modules.community || typeof userPrefs.modules.community !== 'object') {
+      userPrefs.modules.community = {
+        mentions: true,
+        replies: settings.notifications?.communityAlerts ?? true,
+        comments: true,
+        announcements: settings.notifications?.announcements ?? true,
+      };
+    }
+    if (!userPrefs.modules.system || typeof userPrefs.modules.system !== 'object') {
+      userPrefs.modules.system = {
+        announcements: userPrefs.modules.community?.announcements ?? settings.notifications?.announcements ?? true,
+        securityAlerts: true,
       };
     }
 
-    if (patch.studyReminders !== undefined) userPrefs.modules.study.reminders = Boolean(patch.studyReminders);
-    if (patch.assignmentDeadlines !== undefined) userPrefs.modules.study.assignmentDue = Boolean(patch.assignmentDeadlines);
-    if (patch.campusEvents !== undefined) userPrefs.modules.events.reminders = Boolean(patch.campusEvents);
-    if (patch.communityAlerts !== undefined) userPrefs.modules.community.replies = Boolean(patch.communityAlerts);
-    if (patch.announcements !== undefined) userPrefs.modules.system.announcements = Boolean(patch.announcements);
+    if (patch.studyReminders !== undefined) {
+      const val = Boolean(patch.studyReminders);
+      userPrefs.modules.study.reminders = val;
+      userPrefs.modules.academic.studyReminders = val;
+    }
+    if (patch.assignmentDeadlines !== undefined) {
+      const val = Boolean(patch.assignmentDeadlines);
+      userPrefs.modules.study.assignmentDue = val;
+      userPrefs.modules.academic.assignmentUpdates = val;
+    }
+    if (patch.campusEvents !== undefined) {
+      const val = Boolean(patch.campusEvents);
+      userPrefs.modules.events.reminders = val;
+      userPrefs.modules.events.eventReminders = val;
+    }
+    if (patch.communityAlerts !== undefined) {
+      userPrefs.modules.community.replies = Boolean(patch.communityAlerts);
+    }
+    if (patch.announcements !== undefined) {
+      const val = Boolean(patch.announcements);
+      userPrefs.modules.system.announcements = val;
+      userPrefs.modules.community.announcements = val;
+    }
+
+    const updatedPreferences = {
+      studyReminders: Boolean(userPrefs.modules.study.reminders),
+      assignmentDeadlines: Boolean(userPrefs.modules.study.assignmentDue),
+      campusEvents: Boolean(userPrefs.modules.events.reminders),
+      communityAlerts: Boolean(userPrefs.modules.community.replies),
+      announcements: Boolean(userPrefs.modules.system.announcements),
+      general: patch.general !== undefined ? Boolean(patch.general) : (settings.notifications?.general ?? true),
+    };
+
+    settings.notifications = updatedPreferences;
+    settings.updatedAt = new Date().toISOString();
+    saveDb(db);
 
     notifDb.preferencesByUser[userId] = userPrefs;
-    fs.writeFileSync(NOTIF_DB_PATH, JSON.stringify(notifDb, null, 2), 'utf8');
+    try {
+      fs.writeFileSync(NOTIF_DB_PATH, JSON.stringify(notifDb, null, 2), 'utf8');
+    } catch {}
 
     return res.json({
       success: true,
-      preferences: {
-        studyReminders: userPrefs.modules.study.reminders,
-        assignmentDeadlines: userPrefs.modules.study.assignmentDue,
-        campusEvents: userPrefs.modules.events.reminders,
-        communityAlerts: userPrefs.modules.community.replies,
-        announcements: userPrefs.modules.system.announcements,
-        general: true,
-      },
+      preferences: updatedPreferences,
     });
   });
 
@@ -1485,9 +1621,9 @@ export function registerAccountProfileSettingsBackend(app: Express): void {
 
   app.post('/api/settings/support-tickets', (req: Request, res: Response) => {
     const { userId, category, subject, description, attachmentName } = req.body || {};
-    const uid = String(userId || '').trim();
-    if (!uid || !subject || !description) {
-      return res.status(400).json({ message: 'userId, subject, and description are required.' });
+    const uid = String(userId || '').trim() || getAuthenticatedUserId(req);
+    if (!uid || !String(subject || '').trim() || !String(description || '').trim()) {
+      return res.status(400).json({ success: false, message: 'Subject and description are required.' });
     }
     const ticket: SupportTicketRecord = {
       id: `TKT-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
@@ -1500,7 +1636,8 @@ export function registerAccountProfileSettingsBackend(app: Express): void {
       createdAt: new Date().toISOString(),
     };
     db.supportTickets.unshift(ticket);
+    recordAudit(db, uid, 'Support Ticket Submitted', `Submitted ticket ${ticket.id} (${ticket.category}).`);
     saveDb(db);
-    return res.status(201).json({ ticket });
+    return res.status(201).json({ success: true, ticket });
   });
 }
