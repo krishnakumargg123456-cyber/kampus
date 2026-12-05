@@ -187,9 +187,9 @@ function defaultWebsiteConfig(): WebsiteConfig {
     allowRegistration: true,
     allowLogin: true,
     publicAccess: true,
-    primaryColor: '#2563EB',
-    navyColor: '#172554',
-    accentColor: '#F97316',
+    primaryColor: '#A78332',
+    navyColor: '#092653',
+    accentColor: '#C9A44C',
     fontFamily: 'Plus Jakarta Sans',
     buttonStyle: 'rounded',
     borderRadiusScale: 'standard',
@@ -1145,7 +1145,23 @@ const superAdminStorage = new ModuleStorage<SuperAdminDatabase>(
 );
 
 function loadDb(): SuperAdminDatabase {
-  return superAdminStorage.get();
+  const db = superAdminStorage.get();
+  const seededWebsiteConfig = db.websiteConfig?.updatedBy === 'System Seed';
+  const hasLegacySeedPalette =
+    db.websiteConfig?.primaryColor === '#2563EB' &&
+    db.websiteConfig?.navyColor === '#172554' &&
+    db.websiteConfig?.accentColor === '#F97316';
+
+  // Update only the untouched seeded palette; preserve any colors chosen by an admin.
+  if (seededWebsiteConfig && hasLegacySeedPalette) {
+    db.websiteConfig.primaryColor = '#A78332';
+    db.websiteConfig.navyColor = '#092653';
+    db.websiteConfig.accentColor = '#C9A44C';
+    db.websiteConfig.updatedAt = new Date().toISOString();
+    saveDb(db);
+  }
+
+  return db;
 }
 
 function saveDb(db: SuperAdminDatabase): void {

@@ -22,26 +22,26 @@ export interface ColorTokens {
 }
 
 export const LightColors: ColorTokens = {
-  primary: '#092653', // Official KAMPUS Deep Navy
-  primaryDark: '#061B3B',
-  primaryLight: '#FFF7ED', // Warm Golden-Ivory Highlight
+  primary: '#A78332',
+  primaryDark: '#80631F',
+  primaryLight: '#FAF5E9',
   secondary: '#092653',
-  accent: '#F7941D', // Official KAMPUS Gold
-  background: '#FFFFFF', // Pure Crisp White
+  accent: '#C9A44C',
+  background: '#FFFFFF',
   surface: '#FFFFFF',
-  surfaceElevated: '#F8FAFC',
-  border: '#E2E8F0',
-  borderLight: '#F1F5F9',
-  text: '#092653',
-  textSecondary: '#667085',
-  textMuted: '#94A3B8',
+  surfaceElevated: '#FAFAF8',
+  border: '#EAE6DC',
+  borderLight: '#F4F0E7',
+  text: '#202124',
+  textSecondary: '#777777',
+  textMuted: '#8B8B8B',
   textInverse: '#FFFFFF',
   success: '#10B981',
-  warning: '#F7941D',
+  warning: '#A78332',
   error: '#EF4444',
   info: '#2864CE',
   card: '#FFFFFF',
-  cardBorder: '#E2E8F0',
+  cardBorder: '#EAE6DC',
 };
 
 export const DarkColors: ColorTokens = {

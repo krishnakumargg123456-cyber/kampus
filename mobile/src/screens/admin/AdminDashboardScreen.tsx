@@ -21,6 +21,7 @@ import {
   Lock,
 } from 'lucide-react-native';
 import { useTheme } from '../../theme/ThemeContext';
+import { usePlatformConfig } from '../../context/PlatformConfigContext';
 import { Spacing, BorderRadius, Shadows } from '../../theme/tokens';
 import API_BASE_URL from '../../config/api';
 
@@ -28,6 +29,7 @@ const ADMIN_TOKEN_KEY = 'kampus_admin_session_token_v1';
 
 export const AdminDashboardScreen = () => {
   const { colors, updateAdminColors } = useTheme();
+  const { refreshPlatformConfig } = usePlatformConfig();
 
   const [activeAdminTab, setActiveAdminTab] = useState<'overview' | 'features' | 'branding' | 'users' | 'security'>('overview');
   const [adminToken, setAdminToken] = useState<string | null>(null);
@@ -52,7 +54,7 @@ export const AdminDashboardScreen = () => {
   const [auditLogs, setAuditLogs] = useState<Array<{ id: string; timestamp: string; actorEmail: string; action: string; target: string; status: string }>>([]);
 
   // Dynamic branding state synced with website config
-  const [primaryBrandHex, setPrimaryBrandHex] = useState('#092653');
+  const [primaryBrandHex, setPrimaryBrandHex] = useState('#A78332');
   const [appNameText, setAppNameText] = useState('KAMPUS');
   const [broadcastTitle, setBroadcastTitle] = useState('');
   const [broadcastBody, setBroadcastBody] = useState('');
@@ -169,6 +171,7 @@ export const AdminDashboardScreen = () => {
         method: 'PUT',
         body: JSON.stringify({ enabled: nextEnabled }),
       });
+      await refreshPlatformConfig();
     } catch (err: any) {
       setFeaturesState(prevList);
       Alert.alert('Update Failed', err?.message || 'Could not update feature state.');
@@ -188,6 +191,7 @@ export const AdminDashboardScreen = () => {
           }),
         });
         updateAdminColors({ primary: primaryBrandHex });
+        await refreshPlatformConfig();
         Alert.alert('Branding Saved', `Global theme color set to ${primaryBrandHex}.`);
       } catch (err: any) {
         Alert.alert('Save Failed', err?.message || 'Unable to save branding.');
@@ -275,18 +279,18 @@ export const AdminDashboardScreen = () => {
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       {/* Admin Top Header */}
-      <View style={[styles.header, { backgroundColor: colors.secondary, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }]}>
+      <View style={[styles.header, { backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.accent, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }]}>
         <View style={styles.headerLeft}>
-          <ShieldAlert size={24} color="#ffffff" />
+          <ShieldAlert size={24} color={colors.primary} />
           <View>
-            <Text style={styles.headerTitle}>SUPER ADMIN CENTER</Text>
-            <Text style={styles.headerSubtitle}>
+            <Text style={[styles.headerTitle, { color: colors.text }]}>SUPER ADMIN CENTER</Text>
+            <Text style={[styles.headerSubtitle, { color: colors.textMuted }]}>
               {adminProfile ? `${adminProfile.name} • ${adminProfile.roleName}` : 'Authenticated Admin Session'}
             </Text>
           </View>
         </View>
         <TouchableOpacity onPress={() => void handleAdminLogout()}>
-          <Text style={{ color: '#FCA5A5', fontSize: 12, fontWeight: '700' }}>Log Out</Text>
+          <Text style={{ color: colors.primaryDark, fontSize: 12, fontWeight: '700' }}>Log Out</Text>
         </TouchableOpacity>
       </View>
 

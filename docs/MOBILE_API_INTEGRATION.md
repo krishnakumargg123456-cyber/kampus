@@ -11,6 +11,10 @@
   - Avatar picking (`expo-document-picker` + `expo-file-system`) uploads validated base64 image to `POST /api/profile/photo` and removes via `DELETE /api/profile/photo`.
 - **Home Dashboard (`HomeScreen.tsx`):**
   - Fetches live cross-module counters and upcoming events from `GET /api/home/dashboard` with fallback to individual endpoints (`campusLifeApi`, `toolkitApi`, `studyHubApi`) and an offline Retry banner (`syncError`).
+  - Loads published homepage sections, branding, and module availability from `GET /api/public/site-config` through [PlatformConfigContext.tsx](../mobile/src/context/PlatformConfigContext.tsx). Admin-published hero copy/images, section visibility, feature switches, and brand colors are reflected in the mobile home; pull-to-refresh reloads the published configuration.
+- **Admin-controlled app configuration:**
+  - The mobile Home, Study, Community, KAMPUS AI, and More navigation surfaces honor published feature availability. Homepage content remains managed through the existing Admin Homepage Builder and is published through the protected `/api/admin/homepage/*` endpoints.
+  - The default mobile palette is white, warm ivory, and royal gold; seeded legacy website colors are upgraded only when they are still marked as the untouched `System Seed` configuration.
 - **Student Toolkit & Locker (`StudentToolkitScreen.tsx`, `toolkitApi.ts`):**
   - Imports `useAuth` from `AuthContext` cleanly; connects Tasks & Digital Vault uploads (`expo-document-picker` optional file attachment) directly to `/api/toolkit*` and `/api/locker/documents*` (`DELETE /api/locker/documents/:id?userId=...`).
 - **Marketplace (`MarketScreen.tsx`), Career (`CareerScreen.tsx`, `careerApi.ts`), Campus Life (`CampusLifeScreen.tsx`), Community (`CommunityScreen.tsx`), Notifications (`NotificationsScreen.tsx`), KAMPUS AI (`KampusAiScreen.tsx`), Admin (`AdminDashboardScreen.tsx`):**

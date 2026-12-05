@@ -1,7 +1,8 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ColorTokens, LightColors, DarkColors } from './tokens';
+import { usePlatformConfig } from '../context/PlatformConfigContext';
 
 export type ThemePreference = 'light' | 'dark' | 'system';
 
@@ -22,6 +23,7 @@ const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const systemScheme = useColorScheme();
+  const { config } = usePlatformConfig();
   const [themePreference, setThemePreferenceState] = useState<ThemePreference>('light');
   const [adminColorOverrides, setAdminColorOverrides] = useState<Partial<ColorTokens>>({});
 
@@ -35,6 +37,21 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       })
       .catch((err) => console.warn('[ThemeContext] Failed to load theme preference:', err));
   }, []);
+
+  useEffect(() => {
+    const website = config?.website;
+    if (!website) return;
+    const validColor = (value?: string): value is string =>
+      typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+    const overrides: Partial<ColorTokens> = {};
+    if (validColor(website.primaryColor)) {
+      overrides.primary = website.primaryColor;
+      overrides.primaryDark = website.primaryColor;
+    }
+    if (validColor(website.navyColor)) overrides.secondary = website.navyColor;
+    if (validColor(website.accentColor)) overrides.accent = website.accentColor;
+    setAdminColorOverrides(overrides);
+  }, [config?.website]);
 
   const setThemePreference = (pref: ThemePreference) => {
     setThemePreferenceState(pref);
@@ -62,9 +79,9 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setThemePreference(next);
   };
 
-  const updateAdminColors = (custom: Partial<ColorTokens>) => {
-    setAdminColorOverrides(custom);
-  };
+  const updateAdminColors = useCallback((custom: Partial<ColorTokens>) => {
+    setAdminColorOverrides((previous) => ({ ...previous, ...custom }));
+  }, []);
 
   return (
     <ThemeContext.Provider

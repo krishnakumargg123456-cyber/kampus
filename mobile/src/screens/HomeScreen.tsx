@@ -48,6 +48,7 @@ import {
 } from 'lucide-react-native';
 import { useAuth } from '../context/AuthContext';
 import { apiClient } from '../config/api';
+import { usePlatformConfig } from '../context/PlatformConfigContext';
 import { campusLifeApi, type CampusEvent } from '../services/campusLifeApi';
 import { toolkitApi, type ToolkitProductivityData } from '../services/toolkitApi';
 import { studyHubApi, type StudyOverviewData } from '../services/studyHubApi';
@@ -68,10 +69,46 @@ const COMMUNITY_AVATARS = [
   'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=120&auto=format&fit=crop&q=80',
 ];
 
+interface HomeHeroSlide {
+  id: string;
+  badge: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  cta: string;
+  route: string;
+  localImage?: number;
+  uri?: string;
+}
+
+const getMobileRoute = (link: string, fallback: string) => {
+  const routeMappings: Array<[string, string]> = [
+    ['/learn/study-hub', 'StudyHub'],
+    ['/learn/kampus-ai', 'KampusAi'],
+    ['/connect/community', 'Community'],
+    ['/campus/events-clubs', 'CampusLife'],
+    ['/campus/college-explorer', 'CollegeExplorer'],
+    ['/campus/kampus-id', 'KampusId'],
+    ['/career', 'Career'],
+    ['/market', 'Market'],
+    ['/tools/planner', 'StudyPlanner'],
+    ['/account/settings', 'Settings'],
+  ];
+  const normalizedLink = link.trim().toLowerCase();
+  return routeMappings.find(([path]) => normalizedLink.startsWith(path))?.[1] || fallback;
+};
+
+const getRemoteImageUri = (path?: string) => {
+  if (!path) return undefined;
+  if (/^https?:\/\//i.test(path)) return path;
+  return `${apiClient.baseUrl}/${path.replace(/^\/+/, '')}`;
+};
+
 export const HomeScreen = ({ navigation }: any) => {
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const pal = useAuthPalette();
+  const { config: siteConfig, refreshPlatformConfig } = usePlatformConfig();
   const { user, token } = useAuth();
 
   const [refreshing, setRefreshing] = useState(false);
@@ -86,6 +123,24 @@ export const HomeScreen = ({ navigation }: any) => {
   const [studyOverview, setStudyOverview] = useState<StudyOverviewData | null>(null);
   const [rewardsBalance, setRewardsBalance] = useState<number | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+
+  const homepageSections = siteConfig?.homepageSections;
+  const getHomepageSection = (type: string) =>
+    homepageSections?.find((section) => section.type === type);
+  const isHomepageSectionVisible = (...types: string[]) => {
+    if (!homepageSections) return true;
+    const matchingSections = homepageSections.filter((section) => types.includes(section.type));
+    return matchingSections.some((section) => section.visible);
+  };
+  const isFeatureEnabled = useCallback(
+    (id: string) => {
+      const feature = siteConfig?.features?.find((item) => item.id === id);
+      return !feature || (feature.enabled && feature.visible && !feature.maintenanceMode);
+    },
+    [siteConfig?.features]
+  );
+  const showCommunityCard = isFeatureEnabled('community');
+  const showKampusAiCard = isFeatureEnabled('kampus-ai');
 
   const heroScrollRef = useRef<ScrollView>(null);
   const isInteractingWithHeroRef = useRef(false);
@@ -154,8 +209,10 @@ export const HomeScreen = ({ navigation }: any) => {
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    void loadDashboardData().finally(() => setRefreshing(false));
-  }, [loadDashboardData]);
+    void Promise.all([loadDashboardData(), refreshPlatformConfig()]).finally(() =>
+      setRefreshing(false)
+    );
+  }, [loadDashboardData, refreshPlatformConfig]);
 
   const getGreeting = () => {
     const hour = new Date().getHours();
@@ -168,8 +225,11 @@ export const HomeScreen = ({ navigation }: any) => {
   const studentCollege = user?.college || 'Campus Community';
   const studentSem = user?.semester || '1';
 
-  const heroSlides = useMemo(
-    () => [
+  const cmsHero = getHomepageSection('hero')?.visible
+    ? getHomepageSection('hero')
+    : getHomepageSection('custom-welcome');
+  const heroSlides = useMemo(() => {
+    const slides: HomeHeroSlide[] = [
       {
         id: 'slide-1',
         badge: 'CAMPUS LIFE',
@@ -210,14 +270,42 @@ export const HomeScreen = ({ navigation }: any) => {
         uri: 'https://images.unsplash.com/photo-1562774053-701939374585?w=1000&auto=format&fit=crop&q=80',
         route: 'CollegeExplorer',
       },
-    ],
-    []
-  );
+    ];
+
+    if (cmsHero) {
+      slides[0] = {
+        ...slides[0],
+        badge: cmsHero.label || slides[0].badge,
+        title: cmsHero.heading || slides[0].title,
+        subtitle: cmsHero.subheading || slides[0].subtitle,
+        description: cmsHero.description || slides[0].description,
+        cta: cmsHero.primaryCtaLabel || slides[0].cta,
+        route: getMobileRoute(cmsHero.primaryCtaLink, slides[0].route),
+        uri: getRemoteImageUri(cmsHero.imageUrl) || slides[0].uri,
+        localImage: cmsHero.imageUrl ? undefined : slides[0].localImage,
+      };
+    }
+
+    return slides;
+  }, [cmsHero]);
 
   const HERO_CARD_WIDTH = windowWidth - PADDING_HORIZONTAL * 2;
   const EVENT_CARD_WIDTH = windowWidth - PADDING_HORIZONTAL * 2;
   const SHORTCUT_TILE_WIDTH = (windowWidth - PADDING_HORIZONTAL * 2 - 24) / 4;
   const OPPORTUNITY_CARD_WIDTH = Math.max((windowWidth - PADDING_HORIZONTAL * 2 - 24) / 4.25, 80);
+  const additionalHomepageSections = useMemo(
+    () =>
+      (homepageSections || [])
+        .filter(
+          (section) =>
+            section.visible &&
+            ['promo-banner', 'search-spotlight', 'featured-colleges', 'featured-market'].includes(
+              section.type
+            )
+        )
+        .sort((a, b) => a.order - b.order),
+    [homepageSections]
+  );
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -236,17 +324,18 @@ export const HomeScreen = ({ navigation }: any) => {
 
   // Exact 4x2 shortcut grid matching mockup
   const quickModuleTiles = useMemo(
-    () => [
-      { id: 'career', title: 'Career &\nPlacements', icon: Briefcase, route: 'Career' },
-      { id: 'college', title: 'College\nExplorer', icon: Landmark, route: 'CollegeExplorer' },
-      { id: 'market', title: 'KAMPUS\nMarket', icon: Store, route: 'Market' },
-      { id: 'toolkit', title: 'Student\nToolkit', icon: CheckSquare, route: 'StudentToolkit' },
-      { id: 'kampus-id', title: 'KAMPUS ID', icon: CreditCard, route: 'KampusId' },
-      { id: 'settings', title: 'Settings &\nPrivacy', icon: Settings, route: 'Settings' },
-      { id: 'study-hub', title: 'Study Hub', icon: TrendingUp, route: 'StudyHub' },
-      { id: 'community', title: 'Community', icon: Users, route: 'Community' },
-    ],
-    []
+    () =>
+      [
+        { id: 'career', featureId: 'career', title: 'Career &\nPlacements', icon: Briefcase, route: 'Career' },
+        { id: 'college', featureId: 'college-explorer', title: 'College\nExplorer', icon: Landmark, route: 'CollegeExplorer' },
+        { id: 'market', featureId: 'market', title: 'KAMPUS\nMarket', icon: Store, route: 'Market' },
+        { id: 'toolkit', title: 'Student\nToolkit', icon: CheckSquare, route: 'StudentToolkit' },
+        { id: 'kampus-id', featureId: 'kampus-id', title: 'KAMPUS ID', icon: CreditCard, route: 'KampusId' },
+        { id: 'settings', featureId: 'settings', title: 'Settings &\nPrivacy', icon: Settings, route: 'Settings' },
+        { id: 'study-hub', featureId: 'study-hub', title: 'Study Hub', icon: TrendingUp, route: 'StudyHub' },
+        { id: 'community', featureId: 'community', title: 'Community', icon: Users, route: 'Community' },
+      ].filter((tile) => !tile.featureId || isFeatureEnabled(tile.featureId)),
+    [siteConfig?.features]
   );
 
   const searchableItems = useMemo(
@@ -258,22 +347,26 @@ export const HomeScreen = ({ navigation }: any) => {
         icon: m.icon,
         route: m.route,
       })),
-      {
-        id: 'kampus-ai',
-        title: 'KAMPUS AI',
-        subtitle: 'Your Smart Student Companion',
-        icon: Sparkles,
-        route: 'KampusAi',
-      },
-      {
-        id: 'campus-life',
-        title: 'Campus Life & Events',
-        subtitle: 'Workshops, clubs & circulars',
-        icon: Calendar,
-        route: 'CampusLife',
-      },
+      ...(isFeatureEnabled('kampus-ai')
+        ? [{
+            id: 'kampus-ai',
+            title: 'KAMPUS AI',
+            subtitle: 'Your Smart Student Companion',
+            icon: Sparkles,
+            route: 'KampusAi',
+          }]
+        : []),
+      ...(isFeatureEnabled('events-clubs')
+        ? [{
+            id: 'campus-life',
+            title: 'Campus Life & Events',
+            subtitle: 'Workshops, clubs & circulars',
+            icon: Calendar,
+            route: 'CampusLife',
+          }]
+        : []),
     ],
-    [quickModuleTiles]
+    [isFeatureEnabled, quickModuleTiles, siteConfig?.features]
   );
 
   // Today on KAMPUS events (sourced strictly from live backend API)
@@ -290,54 +383,59 @@ export const HomeScreen = ({ navigation }: any) => {
   }, [liveEvents, studentCollege]);
 
   const opportunities = useMemo(
-    () => [
+    () =>     [
       {
         id: 'opp-intern',
+        featureId: 'career',
         title: 'Internships',
         cta: 'Apply Now →',
         icon: Briefcase,
         iconColor: KAMPUS_BRAND.navy,
-        topTint: '#EEF4FF',
+        topTint: '#FAF5E9',
         route: 'Career',
       },
       {
         id: 'opp-place',
+        featureId: 'career',
         title: 'Placement\nDrives',
         cta: 'Explore →',
         icon: Trophy,
         iconColor: KAMPUS_BRAND.orange,
-        topTint: '#FFF6EB',
+        topTint: '#FAF5E9',
         route: 'Career',
       },
       {
         id: 'opp-schol',
+        featureId: 'college-explorer',
         title: 'Scholarships',
         cta: 'Apply Now →',
         icon: GraduationCap,
         iconColor: KAMPUS_BRAND.navy,
-        topTint: '#EEF4FF',
+        topTint: '#FAF5E9',
         route: 'CollegeExplorer',
       },
       {
         id: 'opp-hack',
+        featureId: 'events-clubs',
         title: 'Hackathons',
         cta: 'Join Now →',
         icon: Code2,
         iconColor: KAMPUS_BRAND.navy,
-        topTint: '#EEF4FF',
+        topTint: '#FAF5E9',
         route: 'CampusLife',
       },
       {
         id: 'opp-clubs',
+        featureId: 'events-clubs',
         title: 'Clubs',
         cta: 'Explore →',
         icon: Users,
         iconColor: KAMPUS_BRAND.orange,
-        topTint: '#FFF6EB',
+        topTint: '#FAF5E9',
         route: 'CampusLife',
       },
-    ],
-    []
+    ].filter((opportunity) => isFeatureEnabled(opportunity.featureId)),
+    [siteConfig?.features]
   );
 
   // Live Academic Snapshot metrics (authentic counts from backend)
@@ -383,7 +481,7 @@ export const HomeScreen = ({ navigation }: any) => {
       : Math.max(insets.top, RNStatusBar.currentHeight || 28) + 6;
 
   return (
-    <View style={[styles.root, { backgroundColor: pal.isDark ? pal.bg : '#F6F8FC' }]}>
+    <View style={[styles.root, { backgroundColor: pal.isDark ? pal.bg : '#FAFAF8' }]}>
       <StatusBar style={pal.isDark ? 'light' : 'dark'} backgroundColor={pal.surface} />
 
       {/* 1. CLEAN TOP HEADER BAR */}
@@ -430,7 +528,7 @@ export const HomeScreen = ({ navigation }: any) => {
               styles.notificationBtn,
               {
                 backgroundColor: pal.surface,
-                borderColor: pal.isDark ? pal.border : '#E2E8F0',
+                borderColor: pal.isDark ? pal.border : '#EAE6DC',
               },
             ]}
             onPress={() => navigation.navigate('Notifications')}
@@ -481,7 +579,7 @@ export const HomeScreen = ({ navigation }: any) => {
             styles.searchBarWrapper,
             {
               backgroundColor: pal.surface,
-              borderColor: cleanSearch ? KAMPUS_BRAND.orange : pal.isDark ? pal.border : '#E2E8F0',
+              borderColor: cleanSearch ? KAMPUS_BRAND.orange : pal.isDark ? pal.border : '#EAE6DC',
             },
           ]}
         >
@@ -575,7 +673,7 @@ export const HomeScreen = ({ navigation }: any) => {
                 }}
                 style={[styles.searchResultRow, { borderBottomColor: pal.border }]}
               >
-                <View style={[styles.searchRowIcon, { backgroundColor: '#FFF3E0' }]}>
+                <View style={[styles.searchRowIcon, { backgroundColor: '#FAF5E9' }]}>
                   <Calendar size={16} color={KAMPUS_BRAND.orange} />
                 </View>
                 <View style={{ flex: 1 }}>
@@ -599,6 +697,7 @@ export const HomeScreen = ({ navigation }: any) => {
         ) : null}
 
         {/* 3. CAMPUS LIFE HERO BANNER CAROUSEL */}
+        {isHomepageSectionVisible('hero', 'custom-welcome') && (
         <View style={{ marginBottom: 14 }}>
           <ScrollView
             ref={heroScrollRef}
@@ -633,7 +732,7 @@ export const HomeScreen = ({ navigation }: any) => {
                 ]}
               >
                 <Image
-                  source={slide.localImage ? slide.localImage : { uri: slide.uri }}
+                  source={slide.uri ? { uri: slide.uri } : slide.localImage}
                   style={styles.heroCardImage}
                   resizeMode="cover"
                 />
@@ -650,7 +749,7 @@ export const HomeScreen = ({ navigation }: any) => {
                   <Svg width={210} height={54} viewBox="0 0 210 54">
                     <Path
                       d="M0,54 Q95,46 155,16 Q185,2 210,0 L210,54 Z"
-                      fill="#F7941D"
+                      fill="#C9A44C"
                     />
                     <Path
                       d="M34,54 Q115,47 174,20 Q196,11 210,9 L210,54 Z"
@@ -696,8 +795,10 @@ export const HomeScreen = ({ navigation }: any) => {
             ))}
           </ScrollView>
         </View>
+        )}
 
         {/* 4. 4x2 QUICK MODULE SHORTCUT GRID (8 TILES) */}
+        {isHomepageSectionVisible('features') && (
         <View style={styles.shortcutGrid}>
           {quickModuleTiles.map((tile) => {
             const IconComp = tile.icon;
@@ -709,7 +810,7 @@ export const HomeScreen = ({ navigation }: any) => {
                   {
                     width: SHORTCUT_TILE_WIDTH,
                     backgroundColor: pal.surface,
-                    borderColor: pal.isDark ? pal.border : '#E5EAF2',
+                    borderColor: pal.isDark ? pal.border : '#EAE6DC',
                   },
                 ]}
                 onPress={() => navigation.navigate(tile.route)}
@@ -727,12 +828,21 @@ export const HomeScreen = ({ navigation }: any) => {
             );
           })}
         </View>
+        )}
 
         {/* 5. TODAY ON KAMPUS */}
+        {isHomepageSectionVisible('campus-life', 'featured-events', 'announcements') &&
+          isFeatureEnabled('events-clubs') && (
+        <>
         <View style={[styles.sectionHeaderRow, { marginTop: 16 }]}>
           <View style={styles.sectionHeaderLeft}>
             <Calendar size={17} color={pal.isDark ? KAMPUS_BRAND.orange : KAMPUS_BRAND.navy} />
-            <Text style={[styles.sectionHeading, { color: pal.text }]}>Today on KAMPUS</Text>
+            <Text style={[styles.sectionHeading, { color: pal.text }]}>
+              {getHomepageSection('featured-events')?.heading ||
+                getHomepageSection('campus-life')?.heading ||
+                getHomepageSection('announcements')?.heading ||
+                'Today on KAMPUS'}
+            </Text>
           </View>
           <TouchableOpacity onPress={() => navigation.navigate('CampusLife')} activeOpacity={0.75}>
             <Text style={styles.viewAllGoldLink}>View All →</Text>
@@ -760,7 +870,7 @@ export const HomeScreen = ({ navigation }: any) => {
                 {
                   width: EVENT_CARD_WIDTH,
                   backgroundColor: pal.surface,
-                  borderColor: pal.isDark ? pal.border : '#E2E8F0',
+                  borderColor: pal.isDark ? pal.border : '#EAE6DC',
                   justifyContent: 'center',
                   alignItems: 'center',
                   paddingVertical: 20,
@@ -786,14 +896,16 @@ export const HomeScreen = ({ navigation }: any) => {
                   width: EVENT_CARD_WIDTH,
                   marginRight: index === todayEvents.length - 1 ? 0 : 12,
                   backgroundColor: pal.surface,
-                  borderColor: pal.isDark ? pal.border : '#E2E8F0',
+                  borderColor: pal.isDark ? pal.border : '#EAE6DC',
                 },
               ]}
             >
               <View style={styles.todayEventMainRow}>
                 <Image
                   source={
-                    evt.imageUri ? { uri: evt.imageUri } : require('../../assets/campus-hero.jpg')
+                    getRemoteImageUri(evt.imageUri)
+                      ? { uri: getRemoteImageUri(evt.imageUri) }
+                      : require('../../assets/campus-hero.jpg')
                   }
                   style={styles.todayEventThumb}
                   resizeMode="cover"
@@ -852,8 +964,11 @@ export const HomeScreen = ({ navigation }: any) => {
             />
           ))}
         </View>
+        </>
+        )}
 
         {/* 6. YOUR ACADEMIC SNAPSHOT (Deep Navy Gradient Card) */}
+        {isHomepageSectionVisible('dashboard') && (
         <LinearGradient
           colors={['#061B3B', '#092653', '#0F336B']}
           start={{ x: 0, y: 0 }}
@@ -863,7 +978,9 @@ export const HomeScreen = ({ navigation }: any) => {
           <View style={styles.snapshotTopRow}>
             <View style={styles.snapshotTitleRow}>
               <GraduationCap size={19} color={KAMPUS_BRAND.orange} />
-              <Text style={styles.snapshotHeading}>Your Academic Snapshot</Text>
+              <Text style={styles.snapshotHeading}>
+                {getHomepageSection('dashboard')?.heading || 'Your Academic Snapshot'}
+              </Text>
             </View>
             <TouchableOpacity
               style={styles.viewDetailsPill}
@@ -921,12 +1038,17 @@ export const HomeScreen = ({ navigation }: any) => {
             </View>
           </View>
         </LinearGradient>
+        )}
 
         {/* 7. OPPORTUNITIES FOR YOU */}
+        {isHomepageSectionVisible('career') && isFeatureEnabled('career') && (
+        <>
         <View style={[styles.sectionHeaderRow, { marginTop: 18 }]}>
           <View style={styles.sectionHeaderLeft}>
             <Rocket size={17} color={KAMPUS_BRAND.orange} />
-            <Text style={[styles.sectionHeading, { color: pal.text }]}>Opportunities for You</Text>
+            <Text style={[styles.sectionHeading, { color: pal.text }]}>
+              {getHomepageSection('career')?.heading || 'Opportunities for You'}
+            </Text>
           </View>
           <TouchableOpacity onPress={() => navigation.navigate('Career')} activeOpacity={0.75}>
             <Text style={styles.viewAllGoldLink}>View All →</Text>
@@ -950,7 +1072,7 @@ export const HomeScreen = ({ navigation }: any) => {
                   {
                     width: OPPORTUNITY_CARD_WIDTH,
                     backgroundColor: pal.surface,
-                    borderColor: pal.isDark ? pal.border : '#E5EAF2',
+                    borderColor: pal.isDark ? pal.border : '#EAE6DC',
                   },
                 ]}
               >
@@ -972,7 +1094,7 @@ export const HomeScreen = ({ navigation }: any) => {
                 <View
                   style={[
                     styles.oppFooterBar,
-                    { backgroundColor: pal.isDark ? 'rgba(247, 148, 29, 0.16)' : '#FFEED6' },
+                    { backgroundColor: pal.isDark ? 'rgba(201, 164, 76, 0.16)' : '#FAF5E9' },
                   ]}
                 >
                   <Text style={styles.oppCtaText}>{opp.cta}</Text>
@@ -981,17 +1103,21 @@ export const HomeScreen = ({ navigation }: any) => {
             );
           })}
         </ScrollView>
+        </>
+        )}
 
         {/* 8. SPLIT DUAL FEATURE CARDS (Campus Community + KAMPUS AI) */}
+        {(showCommunityCard || showKampusAiCard) && (
         <View style={styles.dualCardsRow}>
           {/* Left: Campus Community */}
+          {showCommunityCard && (
           <TouchableOpacity
             activeOpacity={0.88}
             onPress={() => navigation.navigate('Community')}
-            style={{ flex: 1 }}
+            style={showKampusAiCard ? { flex: 1 } : { width: '100%' }}
           >
             <LinearGradient
-              colors={pal.isDark ? ['#141E30', '#1A263D'] : ['#EEF4FF', '#F8FAFC']}
+              colors={pal.isDark ? ['#141E30', '#1A263D'] : ['#FAF5E9', '#FFFFFF']}
               style={[
                 styles.dualCard,
                 { borderColor: pal.isDark ? pal.border : '#D8E5FA' },
@@ -1032,18 +1158,20 @@ export const HomeScreen = ({ navigation }: any) => {
               </View>
             </LinearGradient>
           </TouchableOpacity>
+          )}
 
           {/* Right: KAMPUS AI */}
+          {showKampusAiCard && (
           <TouchableOpacity
             activeOpacity={0.88}
             onPress={() => navigation.navigate('KampusAi')}
-            style={{ flex: 1 }}
+            style={showCommunityCard ? { flex: 1 } : { width: '100%' }}
           >
             <LinearGradient
-              colors={pal.isDark ? ['#1B2232', '#131A26'] : ['#FFF7E8', '#FFFDF8']}
+              colors={pal.isDark ? ['#1B2232', '#131A26'] : ['#FAF5E9', '#FFFFFF']}
               style={[
                 styles.dualCard,
-                { borderColor: pal.isDark ? KAMPUS_BRAND.orange : '#FDE2B8' },
+                { borderColor: pal.isDark ? KAMPUS_BRAND.orange : '#EAE6DC' },
               ]}
             >
               <View style={styles.aiCardContentRow}>
@@ -1069,9 +1197,12 @@ export const HomeScreen = ({ navigation }: any) => {
               </View>
             </LinearGradient>
           </TouchableOpacity>
+          )}
         </View>
+        )}
 
         {/* 9. CAMPUS REWARDS BANNER */}
+        {isFeatureEnabled('rewards') && (
         <TouchableOpacity
           activeOpacity={0.9}
           onPress={() => navigation.navigate('StudyProgress')}
@@ -1103,6 +1234,46 @@ export const HomeScreen = ({ navigation }: any) => {
             </View>
           </LinearGradient>
         </TouchableOpacity>
+        )}
+
+        {additionalHomepageSections.map((section) => (
+          <View
+            key={section.id}
+            style={[
+              styles.cmsSectionCard,
+              { backgroundColor: pal.surface, borderColor: pal.isDark ? pal.border : '#EAE6DC' },
+            ]}
+          >
+            {getRemoteImageUri(section.imageUrl) ? (
+              <Image
+                source={{ uri: getRemoteImageUri(section.imageUrl) }}
+                style={styles.cmsSectionImage}
+                resizeMode="cover"
+              />
+            ) : null}
+            <Text style={styles.cmsSectionEyebrow}>{section.subheading || section.label}</Text>
+            <Text style={[styles.cmsSectionHeading, { color: pal.text }]}>
+              {section.heading || section.label}
+            </Text>
+            {section.description ? (
+              <Text style={[styles.cmsSectionDescription, { color: pal.textSecondary }]}>
+                {section.description}
+              </Text>
+            ) : null}
+            {section.primaryCtaLabel ? (
+              <TouchableOpacity
+                style={styles.cmsSectionButton}
+                onPress={() =>
+                  navigation.navigate(getMobileRoute(section.primaryCtaLink, 'Home'))
+                }
+                activeOpacity={0.85}
+              >
+                <Text style={styles.cmsSectionButtonText}>{section.primaryCtaLabel}</Text>
+                <ArrowRight size={14} color={KAMPUS_BRAND.navy} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ))}
 
         <View style={{ height: 22 }} />
       </ScrollView>
@@ -1454,7 +1625,7 @@ const styles = StyleSheet.create({
   },
   workshopPill: {
     alignSelf: 'flex-start',
-    backgroundColor: '#FFF0D6',
+    backgroundColor: '#FAF5E9',
     borderRadius: 8,
     paddingHorizontal: 8,
     paddingVertical: 2,
@@ -1765,6 +1936,57 @@ const styles = StyleSheet.create({
   },
   coinsPillText: {
     color: KAMPUS_BRAND.navy,
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  cmsSectionCard: {
+    marginHorizontal: PADDING_HORIZONTAL,
+    marginTop: 12,
+    padding: 16,
+    borderRadius: 18,
+    borderWidth: 1,
+    elevation: 2,
+    shadowColor: '#092653',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+  },
+  cmsSectionEyebrow: {
+    color: '#A78332',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
+    marginBottom: 5,
+  },
+  cmsSectionImage: {
+    width: '100%',
+    height: 126,
+    borderRadius: 12,
+    marginBottom: 12,
+  },
+  cmsSectionHeading: {
+    fontSize: 16,
+    fontWeight: '900',
+  },
+  cmsSectionDescription: {
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 5,
+  },
+  cmsSectionButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 7,
+    marginTop: 12,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: '#C9A44C',
+  },
+  cmsSectionButtonText: {
+    color: '#092653',
     fontSize: 11,
     fontWeight: '900',
   },

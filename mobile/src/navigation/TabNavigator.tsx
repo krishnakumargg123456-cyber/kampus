@@ -10,19 +10,25 @@ import { KampusAiScreen } from '../screens/ai/KampusAiScreen';
 import { MoreScreen } from '../screens/more/MoreScreen';
 import { useTheme } from '../theme/ThemeContext';
 import { KAMPUS_BRAND } from '../components/auth/KampusBrandSystem';
+import { usePlatformConfig } from '../context/PlatformConfigContext';
 
 const Tab = createBottomTabNavigator();
 
 export const TabNavigator = () => {
   const insets = useSafeAreaInsets();
   const { isDark } = useTheme();
+  const { config } = usePlatformConfig();
+  const isFeatureEnabled = (id: string) => {
+    const feature = config?.features?.find((item) => item.id === id);
+    return !feature || (feature.enabled && feature.visible && !feature.maintenanceMode);
+  };
 
   const bottomInset = Math.max(insets.bottom, Platform.OS === 'android' ? 8 : 16);
   const barHeight = Platform.OS === 'ios' ? 58 + bottomInset : 64 + bottomInset;
 
   const activeColor = isDark ? KAMPUS_BRAND.orange : KAMPUS_BRAND.navy;
   const inactiveColor = isDark ? '#94A3B8' : '#667085';
-  const activeBg = isDark ? 'rgba(247, 148, 29, 0.14)' : '#F1F5F9';
+  const activeBg = isDark ? 'rgba(201, 164, 76, 0.14)' : '#FAF5E9';
 
   return (
     <Tab.Navigator
@@ -65,6 +71,7 @@ export const TabNavigator = () => {
           ),
         }}
       />
+      {isFeatureEnabled('study-hub') && (
       <Tab.Screen
         name="Study"
         component={StudyHubScreen}
@@ -84,6 +91,8 @@ export const TabNavigator = () => {
           ),
         }}
       />
+      )}
+      {isFeatureEnabled('community') && (
       <Tab.Screen
         name="Community"
         component={CommunityScreen}
@@ -103,6 +112,8 @@ export const TabNavigator = () => {
           ),
         }}
       />
+      )}
+      {isFeatureEnabled('kampus-ai') && (
       <Tab.Screen
         name="KampusAi"
         component={KampusAiScreen}
@@ -124,7 +135,7 @@ export const TabNavigator = () => {
             <View
               style={[
                 styles.iconWrapper,
-                focused && { backgroundColor: 'rgba(247, 148, 29, 0.14)' },
+                focused && { backgroundColor: 'rgba(201, 164, 76, 0.14)' },
               ]}
             >
               <Sparkles
@@ -136,6 +147,7 @@ export const TabNavigator = () => {
           ),
         }}
       />
+      )}
       <Tab.Screen
         name="More"
         component={MoreScreen}

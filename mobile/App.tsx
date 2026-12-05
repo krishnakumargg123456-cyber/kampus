@@ -9,6 +9,7 @@ import * as Linking from 'expo-linking';
 import Constants from 'expo-constants';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
+import { PlatformConfigProvider } from './src/context/PlatformConfigContext';
 import { RootNavigator } from './src/navigation/RootNavigator';
 import { ErrorBoundary } from './src/components/common/ErrorBoundary';
 import { KampusLaunchScreen } from './src/components/auth/KampusLaunchScreen';
@@ -83,11 +84,13 @@ export default function App() {
     <ErrorBoundary>
       <ClerkProvider publishableKey={CLERK_PUBLISHABLE_KEY} tokenCache={tokenCache}>
         <SafeAreaProvider>
-          <ThemeProvider>
-            <AuthProvider>
-              <MainApp />
-            </AuthProvider>
-          </ThemeProvider>
+          <PlatformConfigProvider>
+            <ThemeProvider>
+              <AuthProvider>
+                <MainApp />
+              </AuthProvider>
+            </ThemeProvider>
+          </PlatformConfigProvider>
         </SafeAreaProvider>
       </ClerkProvider>
     </ErrorBoundary>
