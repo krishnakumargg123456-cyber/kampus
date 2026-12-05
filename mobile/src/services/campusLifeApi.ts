@@ -277,13 +277,56 @@ export const campusLifeApi = {
     try {
       const qs = userId ? `?userId=${encodeURIComponent(userId)}` : '';
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 8000);
+      const timeoutId = setTimeout(() => controller.abort(), 20000);
 
       const res = await fetch(`${API_BASE_URL}/api/campus-life/overview${qs}`, {
         headers: getHeaders(token, userId),
         signal: controller.signal,
       });
       clearTimeout(timeoutId);
+
+      if (res.status === 404) {
+        const fallbackUid = userId || 'usr_22b030149';
+        const bootRes = await fetch(
+          `${API_BASE_URL}/api/events-clubs/bootstrap?userId=${encodeURIComponent(fallbackUid)}`,
+          { headers: getHeaders(token, fallbackUid) }
+        );
+        if (bootRes.ok) {
+          const boot = await bootRes.json().catch(() => null);
+          const rawEvents: any[] = Array.isArray(boot?.events) ? boot.events : [];
+          const mappedEvents: CampusEvent[] = rawEvents.map((e: any) => ({
+            id: String(e.id),
+            title: String(e.title || 'Campus Event'),
+            description: String(e.description || ''),
+            category: e.subType === 'Hackathons' ? 'Hackathon' : e.subType === 'Workshops' ? 'Workshop' : 'Technical',
+            organizer: String(e.organizerName || e.college || 'Campus'),
+            venue: String(e.venue || 'Main Campus'),
+            date: String(e.startDateISO || ''),
+            time: String(e.startTime || ''),
+            capacity: Number(e.maxSeats) || 100,
+            registeredCount: Number(e.registeredCount) || 0,
+            image: '',
+            featured: Boolean(e.isFeatured),
+            registrationOpen: e.status !== 'Closed',
+            tags: Array.isArray(e.tags) ? e.tags : [],
+          }));
+          const overview: CampusLifeOverview = {
+            featuredEvent: mappedEvents.find((e) => e.featured) || mappedEvents[0] || null,
+            events: mappedEvents,
+            clubs: Array.isArray(boot?.clubs) ? boot.clubs : [],
+            announcements: Array.isArray(boot?.clubAnnouncements) ? boot.clubAnnouncements : [],
+            lostAndFound: [],
+            stats: {
+              totalEvents: mappedEvents.length,
+              totalClubs: Array.isArray(boot?.clubs) ? boot.clubs.length : 0,
+              activeAnnouncements: Array.isArray(boot?.clubAnnouncements) ? boot.clubAnnouncements.length : 0,
+              openLostFound: 0,
+            },
+          };
+          await AsyncStorage.setItem(CAMPUS_LIFE_CACHE_KEY, JSON.stringify(overview)).catch(() => {});
+          return overview;
+        }
+      }
 
       if (!res.ok) {
         throw new Error(`Campus Life server returned HTTP ${res.status}`);

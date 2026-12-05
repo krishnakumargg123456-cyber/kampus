@@ -513,6 +513,28 @@ export const studyHubApi = {
     const res = await fetch(`${API_BASE_URL}/api/studyhub/overview`, {
       headers: getHeaders(token, userId),
     });
+    if (res.status === 404) {
+      const bootRes = await fetch(`${API_BASE_URL}/api/studyhub/bootstrap`, {
+        headers: getHeaders(token, userId),
+      });
+      if (bootRes.ok) {
+        const bootJson = await bootRes.json().catch(() => null);
+        const d = bootJson?.data || {};
+        const notesCount = Array.isArray(d.notes) ? d.notes.length : 0;
+        const materialsCount = Array.isArray(d.materials) ? d.materials.length : 0;
+        return {
+          notesCount,
+          materialsCount,
+          assignmentsCount: 0,
+          pendingAssignmentsCount: 0,
+          todaySessionsCount: 0,
+          totalQuizAttempts: Array.isArray(d.testHistory) ? d.testHistory.length : 0,
+          averageQuizScore: 0,
+          urgentAssignments: [],
+          todaySessions: [],
+        } as StudyOverviewData;
+      }
+    }
     const json = await res.json();
     if (!json.success) throw new Error(json.error || 'Failed to load overview data');
     return json.data as StudyOverviewData;
