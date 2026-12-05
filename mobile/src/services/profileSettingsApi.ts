@@ -16,8 +16,38 @@ export interface ProfilePrivacySettings {
   showPhone?: boolean;
 }
 
+export interface StudentSkillItem {
+  id: string;
+  name: string;
+  category?: string;
+  level?: string;
+}
+
+export interface StudentAchievementItem {
+  id: string;
+  category?: string;
+  title: string;
+  description?: string;
+  issuer?: string;
+  dateISO?: string;
+  verified?: boolean;
+}
+
+export interface StudentProjectItem {
+  id: string;
+  title: string;
+  description?: string;
+  category?: string;
+  technologies?: string[];
+  repoUrl?: string;
+  liveUrl?: string;
+  completionDateISO?: string;
+  teamMode?: 'Individual' | 'Team';
+}
+
 export interface StudentProfile {
   userId: string;
+  clerkId?: string;
   fullName: string;
   username: string;
   headline?: string;
@@ -27,6 +57,7 @@ export interface StudentProfile {
   gender?: string;
   email: string;
   phone?: string;
+  mobile?: string;
   city?: string;
   state?: string;
   country?: string;
@@ -36,13 +67,19 @@ export interface StudentProfile {
   college: string;
   university?: string;
   course: string;
+  branch?: string;
   specialization?: string;
   semester: string;
   enrollmentNo: string;
   isVerified: boolean;
   verificationSource?: string | null;
   graduationYear?: string;
+  skills?: Array<StudentSkillItem | string>;
+  interests?: Array<{ name: string; category?: string } | string>;
   academicInterests?: string[];
+  achievements?: StudentAchievementItem[];
+  projects?: StudentProjectItem[];
+  educationRecords?: Array<Record<string, any>>;
   privacy: ProfilePrivacySettings;
   createdAt: string;
   updatedAt: string;
@@ -198,6 +235,16 @@ async function parseApiJson(res: Response, fallbackError: string): Promise<any> 
   return json;
 }
 
+export function resolveAvatarUri(avatarUrl?: string | null): string {
+  const clean = String(avatarUrl || '').trim();
+  if (!clean) return '';
+  if (/^(https?:|data:|file:|content:)/i.test(clean)) {
+    return clean;
+  }
+  const base = API_BASE_URL.replace(/\/+$/, '');
+  return clean.startsWith('/') ? `${base}${clean}` : `${base}/${clean}`;
+}
+
 // ----------------------------------------------------------------------
 // 1. PROFILE API
 // ----------------------------------------------------------------------
@@ -206,13 +253,18 @@ export const profileApi = {
     const res = await fetch(`${API_BASE_URL}/api/profile`, {
       headers: getHeaders(token, userId),
     });
-    const json = await res.json();
+    const json = await parseApiJson(res, 'Failed to fetch student profile.');
     if (!json.success && !json.profile) {
       throw new Error(json.message || 'Failed to fetch student profile.');
     }
+    const rawProfile = (json.profile || json) as StudentProfile;
+    const normalizedProfile: StudentProfile = {
+      ...rawProfile,
+      avatarUrl: resolveAvatarUri(rawProfile.avatarUrl),
+    };
     return {
-      profile: (json.profile || json) as StudentProfile,
-      completion: (json.completion || { percentage: 80, missingSections: [], suggestedActions: [] }) as ProfileCompletionSummary,
+      profile: normalizedProfile,
+      completion: (json.completion || { percentage: 0, missingSections: [], suggestedActions: [] }) as ProfileCompletionSummary,
       stats: (json.stats || { notesUploaded: 0, communityContributions: 0, eventsParticipated: 0, projectsCompleted: 0, achievementsEarned: 0, studyGoalsCompleted: 0 }) as RealProfileStats,
       activity: (json.activity || []) as ConsolidatedActivityItem[],
     };
@@ -224,11 +276,15 @@ export const profileApi = {
       headers: getHeaders(token, userId),
       body: JSON.stringify(patch),
     });
-    const json = await res.json();
+    const json = await parseApiJson(res, 'Failed to update profile.');
     if (!json.success && !json.profile) {
       throw new Error(json.message || 'Failed to update profile.');
     }
-    return json.profile as StudentProfile;
+    const updated = json.profile as StudentProfile;
+    return {
+      ...updated,
+      avatarUrl: resolveAvatarUri(updated?.avatarUrl),
+    };
   },
 
   async uploadAvatar(fileBase64: string, fileName?: string, token?: string | null, userId?: string | null) {
@@ -237,11 +293,11 @@ export const profileApi = {
       headers: getHeaders(token, userId),
       body: JSON.stringify({ fileBase64, fileName: fileName || 'avatar.jpg' }),
     });
-    const json = await res.json();
+    const json = await parseApiJson(res, 'Failed to upload profile photo.');
     if (!json.success) {
       throw new Error(json.message || 'Failed to upload profile photo.');
     }
-    return json.avatarUrl as string;
+    return resolveAvatarUri(json.avatarUrl as string);
   },
 
   async removeAvatar(token?: string | null, userId?: string | null) {
@@ -249,7 +305,7 @@ export const profileApi = {
       method: 'DELETE',
       headers: getHeaders(token, userId),
     });
-    const json = await res.json();
+    const json = await parseApiJson(res, 'Failed to remove profile photo.');
     if (!json.success) {
       throw new Error(json.message || 'Failed to remove profile photo.');
     }
@@ -261,7 +317,7 @@ export const profileApi = {
     const res = await fetch(`${API_BASE_URL}/api/profile/username-check?username=${cleanUser}`, {
       headers: getHeaders(token, userId),
     });
-    const json = await res.json();
+    const json = await parseApiJson(res, 'Failed to check username.');
     return {
       available: Boolean(json.available),
       username: String(json.username || username),

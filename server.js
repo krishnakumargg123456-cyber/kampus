@@ -9465,6 +9465,7 @@ function dispatchNotification(params) {
 
 // server/kampusIdBackend.ts
 var DB_FILE4 = path10.join(process.cwd(), ".kampus_kampus_id_db.json");
+var ACCOUNT_DB_FILE = path10.join(process.cwd(), ".kampus_account_db.json");
 var EVENTS_DB_FILE = path10.join(process.cwd(), ".kampus_events_clubs_db.json");
 var SKILLSWAP_DB_FILE = path10.join(process.cwd(), ".kampus_skillswap_db.json");
 var ID_QR_SECRET = process.env.KAMPUS_ID_QR_SECRET || "kampus-platform-identity-signing-key-2026";
@@ -9511,6 +9512,34 @@ function loadDb5() {
 }
 function saveDb5(db) {
   kampusIdStorage.saveSync(db);
+}
+function syncIdentityFromAccountProfile(rec, userId) {
+  try {
+    if (!fs4.existsSync(ACCOUNT_DB_FILE)) return rec;
+    const accountDb = JSON.parse(fs4.readFileSync(ACCOUNT_DB_FILE, "utf8"));
+    const profiles = accountDb?.profiles && typeof accountDb.profiles === "object" ? accountDb.profiles : {};
+    const profile = profiles[userId] || Object.values(profiles).find((p) => p?.clerkId === userId || p?.userId === userId);
+    if (!profile) return rec;
+    rec.fullName = String(profile.fullName || rec.fullName).trim();
+    rec.avatarUrl = String(profile.avatarUrl || rec.avatarUrl || "");
+    rec.college = String(profile.college || profile.university || rec.college).trim();
+    rec.department = String(profile.specialization || profile.branch || rec.department).trim();
+    rec.course = String(profile.course || rec.course).trim();
+    rec.semester = String(profile.semester || rec.semester || "");
+    rec.enrollmentNo = String(profile.enrollmentNo || rec.enrollmentNo || "").trim();
+    rec.enrollmentNumber = rec.enrollmentNo;
+    rec.academicYearOrSemester = rec.semester ? `Semester ${rec.semester}` : rec.academicYearOrSemester;
+    rec.yearOfStudy = rec.academicYearOrSemester;
+    rec.bio = String(profile.bio || rec.bio || "");
+    rec.skills = Array.isArray(profile.skills) ? profile.skills.map((skill) => typeof skill === "string" ? skill : String(skill?.name || "").trim()).filter(Boolean) : rec.skills;
+    rec.interests = Array.isArray(profile.interests) ? profile.interests.map((interest) => typeof interest === "string" ? interest : String(interest?.name || "").trim()).filter(Boolean) : rec.interests;
+    rec.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    rec.verification.profileCompleted = isProfileComplete(rec);
+    rec.verification.institutionalInfoProvided = Boolean(rec.college.trim() && rec.enrollmentNo.trim());
+  } catch (err) {
+    console.warn("[KampusIdBackend] Profile synchronization skipped:", err);
+  }
+  return rec;
 }
 function getAuthenticatedUserId(req) {
   const authHeader = req.headers.authorization;
@@ -9769,7 +9798,7 @@ function registerKampusIdBackend(app) {
     const now = (/* @__PURE__ */ new Date()).toISOString();
     if (!rec) {
       const kid = generateUniqueKampusId(db);
-      const cleanName = String(body?.fullName || "KAMPUS Student").trim();
+      const cleanName = String(body?.fullName || "").trim();
       const slugBase = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24);
       rec = {
         kampusIdNumber: kid,
@@ -9777,10 +9806,10 @@ function registerKampusIdBackend(app) {
         userId,
         fullName: cleanName,
         avatarUrl: String(body?.avatarUrl || ""),
-        college: String(body?.college || "Indian Institute of Technology, Bombay"),
-        department: String(body?.department || "Computer Science & Engineering"),
-        course: String(body?.course || "B.Tech in Computer Science & AI"),
-        academicYearOrSemester: String(body?.academicYearOrSemester || "Semester 6"),
+        college: String(body?.college || ""),
+        department: String(body?.department || ""),
+        course: String(body?.course || ""),
+        academicYearOrSemester: String(body?.academicYearOrSemester || ""),
         enrollmentNo: String(body?.enrollmentNo || ""),
         bio: String(body?.bio || ""),
         skills: Array.isArray(body?.skills) ? body.skills.filter(Boolean) : [],
@@ -9829,7 +9858,12 @@ function registerKampusIdBackend(app) {
       } catch {
       }
     }
-    return rec;
+    const synced = syncIdentityFromAccountProfile(rec, userId);
+    if (synced.updatedAt !== rec.updatedAt) {
+      db.identitiesByUser[userId] = synced;
+      saveDb5(db);
+    }
+    return synced;
   }
   app.post("/api/kampus-id/bootstrap", (req, res) => {
     const userId = getAuthenticatedUserId(req);
@@ -20127,6 +20161,7 @@ var COMMUNITY_DB_PATH2 = path18.join(process.cwd(), ".kampus_community_db.json")
 var EVENTS_DB_PATH4 = path18.join(process.cwd(), ".kampus_events_clubs_db.json");
 var CAREER_DB_PATH5 = path18.join(process.cwd(), ".kampus_career_db.json");
 var PLANNER_DB_PATH2 = path18.join(process.cwd(), ".kampus_planner_db.json");
+var STUDYHUB_DB_PATH = path18.join(process.cwd(), ".kampus_studyhub_db.json");
 var REWARDS_DB_PATH = path18.join(process.cwd(), ".kampus_rewards_db.json");
 var LOCKER_DB_PATH4 = path18.join(process.cwd(), ".kampus_locker_db.json");
 var KAMPUS_ID_DB_PATH2 = path18.join(process.cwd(), ".kampus_kampus_id_db.json");
@@ -20185,6 +20220,52 @@ function loadDb13() {
 function saveDb13(db) {
   accountStorage2.saveSync(db);
 }
+function syncKampusIdentityFromProfile(profile) {
+  try {
+    if (!fs11.existsSync(KAMPUS_ID_DB_PATH2)) return;
+    const raw = JSON.parse(fs11.readFileSync(KAMPUS_ID_DB_PATH2, "utf8"));
+    if (!raw || typeof raw !== "object") return;
+    const identities = raw.identitiesByUser && typeof raw.identitiesByUser === "object" ? raw.identitiesByUser : {};
+    const matchingId = Object.keys(identities).find((key) => {
+      const record = identities[key];
+      return key === profile.userId || key === profile.clerkId || record?.userId === profile.userId;
+    });
+    if (!matchingId) return;
+    const identity = identities[matchingId];
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    identity.fullName = profile.fullName || identity.fullName;
+    identity.avatarUrl = profile.avatarUrl || "";
+    identity.college = profile.college || profile.university || identity.college;
+    identity.department = profile.specialization || profile.branch || identity.department;
+    identity.course = profile.course || identity.course;
+    identity.academicYearOrSemester = profile.semester ? `Semester ${profile.semester}` : identity.academicYearOrSemester;
+    identity.semester = profile.semester || identity.semester;
+    identity.enrollmentNo = profile.enrollmentNo || "";
+    identity.enrollmentNumber = profile.enrollmentNo || "";
+    identity.bio = profile.bio || "";
+    identity.skills = Array.isArray(profile.skills) ? profile.skills.map((skill) => typeof skill === "string" ? skill : skill?.name).filter(Boolean) : [];
+    identity.interests = Array.isArray(profile.interests) ? profile.interests.map((interest) => typeof interest === "string" ? interest : interest?.name).filter(Boolean) : [];
+    identity.updatedAt = now;
+    identity.verification.profileCompleted = Boolean(
+      String(identity.fullName || "").trim() && String(identity.college || "").trim() && String(identity.course || "").trim() && String(identity.academicYearOrSemester || "").trim() && String(identity.enrollmentNo || "").trim()
+    );
+    identity.verification.institutionalInfoProvided = Boolean(
+      String(identity.college || "").trim() && String(identity.enrollmentNo || "").trim()
+    );
+    identity.activityHistory = Array.isArray(identity.activityHistory) ? [
+      {
+        id: `kid_act_${Date.now()}`,
+        action: "Profile Updated",
+        detail: "Campus ID synchronized from the authoritative student profile.",
+        timestamp: now
+      },
+      ...identity.activityHistory
+    ].slice(0, 100) : [];
+    fs11.writeFileSync(KAMPUS_ID_DB_PATH2, JSON.stringify(raw, null, 2));
+  } catch (err) {
+    console.warn("[Account/Profile] Campus ID synchronization skipped:", err);
+  }
+}
 function safeReadJson2(filePath) {
   try {
     if (!fs11.existsSync(filePath)) return null;
@@ -20198,81 +20279,199 @@ function slugifyUsername(name, userId) {
   const suffix = userId.slice(-4).toLowerCase().replace(/[^a-z0-9]/g, "") || "01";
   return `${base || "student"}_${suffix}`;
 }
-function ensureProfile(db, seed) {
-  const uid = seed.userId;
-  if (!db.profiles[uid]) {
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    const kampusIdDb = safeReadJson2(
-      KAMPUS_ID_DB_PATH2
-    );
-    const idCard = (kampusIdDb?.cards || []).find((c) => c.userId === uid);
-    const genuinelyVerified = Boolean(idCard?.verificationStatus === "Verified" || seed.isVerified);
-    db.profiles[uid] = {
-      userId: uid,
-      fullName: seed.fullName || "KAMPUS Student",
-      username: slugifyUsername(seed.fullName || "student", uid),
-      headline: seed.course ? `${seed.course} Student` : "University Student",
-      avatarUrl: seed.avatarUrl || "",
-      coverUrl: "",
-      dateOfBirth: "",
-      gender: "",
-      email: seed.email || "",
-      phone: seed.mobile || "",
-      city: seed.city || "",
-      state: seed.state || "",
-      country: "India",
-      preferredLanguage: "English",
-      bio: seed.bio || "",
-      careerGoals: "",
-      college: seed.college || "",
-      university: seed.college || "",
-      course: seed.course || "",
-      specialization: "",
-      semester: seed.semester || "",
-      enrollmentNo: seed.enrollmentNo || "",
-      isVerified: genuinelyVerified,
-      verificationSource: genuinelyVerified ? "KAMPUS Student Identity" : null,
-      educationRecords: seed.college ? [
-        {
-          id: `edu_${crypto10.randomUUID().slice(0, 8)}`,
-          institution: seed.college,
-          university: seed.college,
-          courseProgram: seed.course || "Undergraduate Program",
-          stream: "",
-          specialization: "",
-          academicYear: "",
-          semesterOrClass: seed.semester || "",
-          enrollmentYear: "",
-          graduationYear: "",
-          academicInterests: "",
-          description: "",
-          isCurrent: true
-        }
-      ] : [],
-      skills: [],
-      interests: [],
-      achievements: [],
-      projects: [],
-      privacy: {
-        visibility: "KAMPUS Members",
-        showPhoto: true,
-        showBio: true,
-        showAcademic: true,
-        showSkills: true,
-        showAchievements: true,
-        showProjects: true,
-        showActivity: true,
-        showContactInfo: false,
-        showEmail: false,
-        showPhone: false,
-        showDob: false,
-        showGender: false
-      },
-      createdAt: now,
-      updatedAt: now
-    };
+function normalizeSkillsInput(skillsInput) {
+  if (!Array.isArray(skillsInput)) return [];
+  return skillsInput.map((item, idx) => {
+    if (typeof item === "string") {
+      const name = item.trim();
+      if (!name) return null;
+      return {
+        id: `sk_${slugifyUsername(name, String(idx))}`,
+        name,
+        category: "Technical",
+        level: "Intermediate"
+      };
+    }
+    if (item && typeof item === "object" && String(item.name || "").trim()) {
+      return {
+        id: String(item.id || `sk_${crypto10.randomUUID().slice(0, 8)}`),
+        name: String(item.name).trim(),
+        category: item.category || "Technical",
+        level: item.level || "Intermediate"
+      };
+    }
+    return null;
+  }).filter(Boolean);
+}
+function normalizeInterestsInput(interestsInput, academicInterestsInput) {
+  const source = Array.isArray(academicInterestsInput) ? academicInterestsInput : Array.isArray(interestsInput) ? interestsInput : [];
+  const seen = /* @__PURE__ */ new Set();
+  const interests = [];
+  const academicInterests = [];
+  for (const item of source) {
+    const rawName = typeof item === "string" ? item : item?.name;
+    const cleanName = String(rawName || "").trim();
+    if (!cleanName) continue;
+    const lower = cleanName.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    academicInterests.push(cleanName);
+    interests.push({
+      name: cleanName,
+      category: typeof item === "object" && item?.category || "Academic"
+    });
   }
-  return db.profiles[uid];
+  return { interests, academicInterests };
+}
+function resolveProfileRecord(db, identifier) {
+  if (db.profiles[identifier]) {
+    return db.profiles[identifier];
+  }
+  const byClerk = Object.values(db.profiles).find(
+    (p) => p?.clerkId && p.clerkId === identifier
+  );
+  return byClerk || null;
+}
+function normalizeProfileRecord(profile) {
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const uid = String(profile.userId || "student_default");
+  const { interests, academicInterests } = normalizeInterestsInput(
+    profile.interests,
+    profile.academicInterests
+  );
+  const skills = normalizeSkillsInput(profile.skills);
+  const college = String(profile.college || "");
+  const course = String(profile.course || "");
+  const specialization = String(profile.specialization || profile.branch || "");
+  const semester = String(profile.semester || "");
+  let educationRecords = Array.isArray(
+    profile.educationRecords
+  ) ? profile.educationRecords : [];
+  if (educationRecords.length === 0 && (college.trim() || course.trim())) {
+    educationRecords = [
+      {
+        id: `edu_${crypto10.randomUUID().slice(0, 8)}`,
+        institution: college,
+        university: String(profile.university || college),
+        courseProgram: course || "Undergraduate Program",
+        stream: "",
+        specialization,
+        academicYear: "",
+        semesterOrClass: semester,
+        enrollmentYear: "",
+        graduationYear: "",
+        academicInterests: academicInterests.join(", "),
+        description: "",
+        isCurrent: true
+      }
+    ];
+  }
+  const kampusIdDb = safeReadJson2(
+    KAMPUS_ID_DB_PATH2
+  );
+  const idCard = (kampusIdDb?.cards || []).find((c) => c.userId === uid || profile.clerkId && c.userId === profile.clerkId);
+  const genuinelyVerified = Boolean(
+    idCard?.verificationStatus === "Verified" || profile.isVerified || profile.verifiedBadge
+  );
+  const normalized = {
+    ...profile,
+    userId: uid,
+    clerkId: profile.clerkId,
+    fullName: String(profile.fullName || "KAMPUS Student"),
+    username: String(profile.username || slugifyUsername(profile.fullName || "student", uid)),
+    headline: String(
+      profile.headline || (course ? `${course} Student` : genuinelyVerified ? "Verified Scholar" : "University Student")
+    ),
+    avatarUrl: String(profile.avatarUrl || ""),
+    coverUrl: String(profile.coverUrl || ""),
+    dateOfBirth: String(profile.dateOfBirth || ""),
+    gender: String(profile.gender || ""),
+    email: String(profile.email || ""),
+    phone: String(profile.phone || profile.mobile || ""),
+    city: String(profile.city || ""),
+    state: String(profile.state || ""),
+    country: String(profile.country || "India"),
+    preferredLanguage: String(profile.preferredLanguage || "English"),
+    bio: String(profile.bio || ""),
+    careerGoals: String(profile.careerGoals || ""),
+    college,
+    university: String(profile.university || college),
+    course,
+    branch: profile.branch || specialization,
+    specialization,
+    semester,
+    enrollmentNo: String(profile.enrollmentNo || ""),
+    isVerified: genuinelyVerified,
+    verificationSource: genuinelyVerified ? profile.verificationSource || "KAMPUS Student Identity" : null,
+    educationRecords,
+    skills,
+    interests,
+    academicInterests,
+    achievements: Array.isArray(profile.achievements) ? profile.achievements : [],
+    projects: Array.isArray(profile.projects) ? profile.projects : [],
+    privacy: {
+      visibility: profile.privacy?.visibility || "KAMPUS Members",
+      showPhoto: profile.privacy?.showPhoto ?? true,
+      showBio: profile.privacy?.showBio ?? true,
+      showAcademic: profile.privacy?.showAcademic ?? true,
+      showSkills: profile.privacy?.showSkills ?? true,
+      showAchievements: profile.privacy?.showAchievements ?? true,
+      showProjects: profile.privacy?.showProjects ?? true,
+      showActivity: profile.privacy?.showActivity ?? true,
+      showContactInfo: profile.privacy?.showContactInfo ?? false,
+      showEmail: profile.privacy?.showEmail ?? false,
+      showPhone: profile.privacy?.showPhone ?? false,
+      showDob: profile.privacy?.showDob ?? false,
+      showGender: profile.privacy?.showGender ?? false
+    },
+    createdAt: String(profile.createdAt || now),
+    updatedAt: String(profile.updatedAt || now)
+  };
+  return normalized;
+}
+function ensureProfile(db, seed) {
+  const existing = resolveProfileRecord(db, seed.userId);
+  if (existing) {
+    const normalized = normalizeProfileRecord(existing);
+    db.profiles[normalized.userId] = normalized;
+    return normalized;
+  }
+  const uid = seed.userId;
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const created = normalizeProfileRecord({
+    userId: uid,
+    fullName: seed.fullName || "KAMPUS Student",
+    username: slugifyUsername(seed.fullName || "student", uid),
+    headline: seed.course ? `${seed.course} Student` : "University Student",
+    avatarUrl: seed.avatarUrl || "",
+    coverUrl: "",
+    dateOfBirth: "",
+    gender: "",
+    email: seed.email || "",
+    phone: seed.mobile || "",
+    city: seed.city || "",
+    state: seed.state || "",
+    country: "India",
+    preferredLanguage: "English",
+    bio: seed.bio || "",
+    careerGoals: "",
+    college: seed.college || "",
+    university: seed.college || "",
+    course: seed.course || "",
+    specialization: "",
+    semester: seed.semester || "",
+    enrollmentNo: seed.enrollmentNo || "",
+    isVerified: Boolean(seed.isVerified),
+    educationRecords: [],
+    skills: [],
+    interests: [],
+    achievements: [],
+    projects: [],
+    createdAt: now,
+    updatedAt: now
+  });
+  db.profiles[uid] = created;
+  return created;
 }
 function ensureSettings(db, userId, profile) {
   if (!db.settings[userId]) {
@@ -20331,25 +20530,54 @@ function ensureSettings(db, userId, profile) {
         enhancedFocusIndicators: true,
         screenReaderHints: true
       },
+      notifications: {
+        studyReminders: true,
+        assignmentDeadlines: true,
+        campusEvents: true,
+        communityAlerts: true,
+        announcements: true,
+        general: true
+      },
       updatedAt: now
+    };
+  }
+  if (!db.settings[userId].notifications) {
+    db.settings[userId].notifications = {
+      studyReminders: true,
+      assignmentDeadlines: true,
+      campusEvents: true,
+      communityAlerts: true,
+      announcements: true,
+      general: true
     };
   }
   return db.settings[userId];
 }
 function computeProfileCompletion(profile) {
+  const safeEd = Array.isArray(profile.educationRecords) ? profile.educationRecords : [];
+  const safeSkills = Array.isArray(profile.skills) ? profile.skills : [];
+  const safeInterests = Array.isArray(profile.interests) ? profile.interests : [];
+  const safeAch = Array.isArray(profile.achievements) ? profile.achievements : [];
+  const safeProj = Array.isArray(profile.projects) ? profile.projects : [];
   const checks = [
     { ok: Boolean(profile.avatarUrl), missing: "Profile Photo", action: "Add a profile photo" },
-    { ok: Boolean(profile.bio.trim()), missing: "About / Bio", action: "Write a short bio" },
+    { ok: Boolean(String(profile.bio || "").trim()), missing: "About / Bio", action: "Write a short bio" },
     {
-      ok: Boolean(profile.college.trim() && profile.course.trim() && profile.educationRecords.length > 0),
+      ok: Boolean(
+        String(profile.college || "").trim() && String(profile.course || "").trim() && safeEd.length > 0
+      ),
       missing: "Academic Details",
       action: "Complete academic details"
     },
-    { ok: profile.skills.length > 0, missing: "Skills", action: "Add your skills" },
-    { ok: profile.interests.length > 0, missing: "Interests", action: "Select your interests" },
-    { ok: Boolean(profile.careerGoals.trim()), missing: "Career Goals", action: "Describe your career goals" },
-    { ok: profile.achievements.length > 0, missing: "Achievements", action: "Add an achievement or certificate" },
-    { ok: profile.projects.length > 0, missing: "Portfolio Projects", action: "Add your first project" }
+    { ok: safeSkills.length > 0, missing: "Skills", action: "Add your skills" },
+    {
+      ok: safeInterests.length > 0 || Array.isArray(profile.academicInterests) && profile.academicInterests.length > 0,
+      missing: "Interests",
+      action: "Select your interests"
+    },
+    { ok: Boolean(String(profile.careerGoals || "").trim()), missing: "Career Goals", action: "Describe your career goals" },
+    { ok: safeAch.length > 0, missing: "Achievements", action: "Add an achievement or certificate" },
+    { ok: safeProj.length > 0, missing: "Portfolio Projects", action: "Add your first project" }
   ];
   const done = checks.filter((c) => c.ok).length;
   const percentage = Math.round(done / checks.length * 100);
@@ -20359,8 +20587,12 @@ function computeProfileCompletion(profile) {
 }
 function aggregateCrossModuleData(userId, profile) {
   const activity = [];
+  const candidateIds = new Set(
+    [userId, profile.userId, profile.clerkId].filter((v) => Boolean(v && String(v).trim()))
+  );
+  const belongsToUser = (id) => Boolean(id && candidateIds.has(id));
   const commDb = safeReadJson2(COMMUNITY_DB_PATH2);
-  const myPosts = (commDb?.posts || []).filter((p) => p.authorId === userId);
+  const myPosts = (commDb?.posts || []).filter((p) => belongsToUser(p.authorId));
   for (const p of myPosts.slice(0, 10)) {
     activity.push({
       id: `act_comm_${p.id}`,
@@ -20373,7 +20605,7 @@ function aggregateCrossModuleData(userId, profile) {
   }
   const eventsDb = safeReadJson2(EVENTS_DB_PATH4);
   const myRegs = (eventsDb?.registrations || []).filter(
-    (r) => r.userId === userId && r.status !== "Cancelled"
+    (r) => belongsToUser(r.userId) && r.status !== "Cancelled"
   );
   for (const r of myRegs.slice(0, 10)) {
     const ev = (eventsDb?.events || []).find((e) => e.id === r.eventId);
@@ -20389,7 +20621,7 @@ function aggregateCrossModuleData(userId, profile) {
     }
   }
   const careerDb = safeReadJson2(CAREER_DB_PATH5);
-  const myApps = (careerDb?.applications || []).filter((a) => a.userId === userId);
+  const myApps = (careerDb?.applications || []).filter((a) => belongsToUser(a.userId));
   for (const a of myApps.slice(0, 10)) {
     activity.push({
       id: `act_car_${a.id}`,
@@ -20402,7 +20634,7 @@ function aggregateCrossModuleData(userId, profile) {
   }
   const plannerDb = safeReadJson2(PLANNER_DB_PATH2);
   const completedGoals = (plannerDb?.goals || []).filter(
-    (g) => g.userId === userId && g.status === "Completed"
+    (g) => belongsToUser(g.userId) && g.status === "Completed"
   );
   for (const g of completedGoals.slice(0, 10)) {
     activity.push({
@@ -20414,8 +20646,21 @@ function aggregateCrossModuleData(userId, profile) {
       linkRoute: "/tools/planner"
     });
   }
+  const studyDb = safeReadJson2(STUDYHUB_DB_PATH);
+  const myStudyNotes = (studyDb?.notes || []).filter((n) => belongsToUser(n.userId));
+  const myMaterials = (studyDb?.materials || []).filter((m) => belongsToUser(m.userId));
+  for (const n of myStudyNotes.slice(0, 6)) {
+    activity.push({
+      id: `act_note_${n.id}`,
+      category: "Notes",
+      title: n.title,
+      subtitle: n.subject || "Study Hub Note",
+      dateISO: (n.createdAt || "").slice(0, 10),
+      linkRoute: "/study/notes"
+    });
+  }
   const rewardsDb = safeReadJson2(REWARDS_DB_PATH);
-  const myUnlocked = (rewardsDb?.unlockedAchievements || []).filter((u) => u.userId === userId);
+  const myUnlocked = (rewardsDb?.unlockedAchievements || []).filter((u) => belongsToUser(u.userId));
   const unlockedBadges = [];
   for (const u of myUnlocked) {
     const def = (rewardsDb?.achievements || []).find((a) => a.id === u.achievementId);
@@ -20436,7 +20681,9 @@ function aggregateCrossModuleData(userId, profile) {
       });
     }
   }
-  for (const proj of profile.projects) {
+  const safeProjects = Array.isArray(profile.projects) ? profile.projects : [];
+  const safeAchievements = Array.isArray(profile.achievements) ? profile.achievements : [];
+  for (const proj of safeProjects) {
     activity.push({
       id: `act_proj_${proj.id}`,
       category: "Projects",
@@ -20448,7 +20695,7 @@ function aggregateCrossModuleData(userId, profile) {
   }
   const lockerDb = safeReadJson2(LOCKER_DB_PATH4);
   const eligibleCertificates = (lockerDb?.documents || []).filter(
-    (d) => d.ownerId === userId && !d.deleted && (d.category === "Certificates" || d.category === "Academic Records")
+    (d) => belongsToUser(d.ownerId) && !d.deleted && (d.category === "Certificates" || d.category === "Academic Records")
   ).map((d) => ({
     id: d.id,
     title: d.title,
@@ -20456,12 +20703,11 @@ function aggregateCrossModuleData(userId, profile) {
     uploadedAt: d.uploadedAt
   }));
   const stats = {
-    notesUploaded: 0,
-    // Connected cleanly when notes DB records exist
+    notesUploaded: myStudyNotes.length + myMaterials.length,
     communityContributions: myPosts.length,
     eventsParticipated: myRegs.length,
-    projectsCompleted: profile.projects.length,
-    achievementsEarned: profile.achievements.length + unlockedBadges.length,
+    projectsCompleted: safeProjects.length,
+    achievementsEarned: safeAchievements.length + unlockedBadges.length,
     studyGoalsCompleted: completedGoals.length
   };
   return {
@@ -20516,8 +20762,8 @@ function registerAccountProfileSettingsBackend(app) {
     const userId = getAuthenticatedUserId2(req);
     const profile = ensureProfile(db, { userId });
     const completion = computeProfileCompletion(profile);
-    const { stats, activity, eligibleCertificates, unlockedBadges } = aggregateCrossModuleData(userId, profile);
-    const roleInfo = db.modRoleOverrides[userId] || { role: "Student", label: null };
+    const { stats, activity, eligibleCertificates, unlockedBadges } = aggregateCrossModuleData(profile.userId, profile);
+    const roleInfo = db.modRoleOverrides[profile.userId] || db.modRoleOverrides[userId] || { role: "Student", label: null };
     return res.json({
       success: true,
       profile,
@@ -20530,9 +20776,10 @@ function registerAccountProfileSettingsBackend(app) {
     });
   });
   app.patch("/api/profile", (req, res) => {
-    const userId = getAuthenticatedUserId2(req);
-    const current = ensureProfile(db, { userId });
-    const patch = req.body || {};
+    const reqUserId = getAuthenticatedUserId2(req);
+    const current = ensureProfile(db, { userId: reqUserId });
+    const canonicalUserId = current.userId;
+    const patch = { ...req.body || {} };
     if (patch.fullName !== void 0 && !String(patch.fullName).trim()) {
       return res.status(400).json({ success: false, message: "Full name cannot be empty." });
     }
@@ -20542,18 +20789,31 @@ function registerAccountProfileSettingsBackend(app) {
         return res.status(400).json({ success: false, message: "Username must be at least 3 characters." });
       }
       const conflict = Object.values(db.profiles).find(
-        (p) => p.userId !== userId && p.username?.toLowerCase() === cleanUser
+        (p) => p.userId !== canonicalUserId && p.username?.toLowerCase() === cleanUser
       );
       if (conflict) {
         return res.status(409).json({ success: false, message: "Username is already taken." });
       }
       patch.username = cleanUser;
     }
-    const updated = {
+    if (Array.isArray(patch.projects)) {
+      for (const proj of patch.projects) {
+        for (const key of ["repoUrl", "liveUrl"]) {
+          const urlVal = String(proj?.[key] || "").trim();
+          if (urlVal && !/^https?:\/\//i.test(urlVal)) {
+            return res.status(400).json({
+              success: false,
+              message: `Project link "${urlVal}" must begin with https:// or http://.`
+            });
+          }
+        }
+      }
+    }
+    const mergedRaw = {
       ...current,
       ...patch,
-      userId,
-      // immutable
+      userId: canonicalUserId,
+      clerkId: current.clerkId,
       isVerified: current.isVerified,
       verificationSource: current.verificationSource,
       privacy: {
@@ -20562,27 +20822,72 @@ function registerAccountProfileSettingsBackend(app) {
       },
       updatedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
-    db.profiles[userId] = updated;
-    if (db.settings[userId]) {
-      db.settings[userId].privacy.profileVisibility = updated.privacy.visibility;
-      db.settings[userId].updatedAt = updated.updatedAt;
+    if (patch.skills !== void 0) {
+      mergedRaw.skills = normalizeSkillsInput(patch.skills);
+    }
+    if (patch.academicInterests !== void 0 || patch.interests !== void 0) {
+      const normInterests = normalizeInterestsInput(
+        patch.interests ?? current.interests,
+        patch.academicInterests
+      );
+      mergedRaw.interests = normInterests.interests;
+      mergedRaw.academicInterests = normInterests.academicInterests;
+    }
+    if (patch.educationRecords === void 0 && (patch.college !== void 0 || patch.course !== void 0 || patch.semester !== void 0 || patch.specialization !== void 0)) {
+      const edList = Array.isArray(mergedRaw.educationRecords) ? [...mergedRaw.educationRecords] : [];
+      const curIdx = edList.findIndex((e) => e?.isCurrent);
+      if (curIdx >= 0) {
+        edList[curIdx] = {
+          ...edList[curIdx],
+          institution: mergedRaw.college || edList[curIdx].institution,
+          university: mergedRaw.university || mergedRaw.college || edList[curIdx].university,
+          courseProgram: mergedRaw.course || edList[curIdx].courseProgram,
+          specialization: mergedRaw.specialization ?? edList[curIdx].specialization,
+          semesterOrClass: mergedRaw.semester ?? edList[curIdx].semesterOrClass
+        };
+        mergedRaw.educationRecords = edList;
+      } else if (mergedRaw.college || mergedRaw.course) {
+        edList.unshift({
+          id: `edu_${crypto10.randomUUID().slice(0, 8)}`,
+          institution: mergedRaw.college || "",
+          university: mergedRaw.university || mergedRaw.college || "",
+          courseProgram: mergedRaw.course || "Undergraduate Program",
+          stream: "",
+          specialization: mergedRaw.specialization || "",
+          academicYear: "",
+          semesterOrClass: mergedRaw.semester || "",
+          enrollmentYear: "",
+          graduationYear: "",
+          academicInterests: (mergedRaw.academicInterests || []).join(", "),
+          description: "",
+          isCurrent: true
+        });
+        mergedRaw.educationRecords = edList;
+      }
+    }
+    const updated = normalizeProfileRecord(mergedRaw);
+    db.profiles[canonicalUserId] = updated;
+    if (db.settings[canonicalUserId]) {
+      db.settings[canonicalUserId].privacy.profileVisibility = updated.privacy.visibility;
+      db.settings[canonicalUserId].updatedAt = updated.updatedAt;
     }
     saveDb13(db);
+    syncKampusIdentityFromProfile(updated);
     return res.json({
       success: true,
       profile: updated,
       completion: computeProfileCompletion(updated),
-      ...aggregateCrossModuleData(userId, updated)
+      ...aggregateCrossModuleData(canonicalUserId, updated)
     });
   });
   app.post("/api/profile/avatar", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId2(req);
+      const reqUserId = getAuthenticatedUserId2(req);
       const { fileBase64, fileName = "avatar.jpg" } = req.body || {};
       if (!fileBase64 || typeof fileBase64 !== "string") {
         return res.status(400).json({ success: false, message: "Image base64 data is required." });
       }
-      const rawBase64 = fileBase64.replace(/^data:image\/[a-z]+;base64,/, "");
+      const rawBase64 = fileBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, "");
       const buffer = Buffer.from(rawBase64, "base64");
       if (buffer.length > 5 * 1024 * 1024) {
         return res.status(400).json({ success: false, message: "Image size exceeds maximum 5MB limit." });
@@ -20591,15 +20896,19 @@ function registerAccountProfileSettingsBackend(app) {
       if (![".png", ".jpg", ".jpeg", ".webp"].includes(cleanExt)) {
         return res.status(400).json({ success: false, message: "Supported formats: PNG, JPG, JPEG, WEBP." });
       }
-      const safeFileName = `avatar_${userId.replace(/[^a-zA-Z0-9_-]/g, "_")}_${Date.now()}${cleanExt}`;
+      const profile = ensureProfile(db, { userId: reqUserId });
+      const safeFileName = `avatar_${profile.userId.replace(/[^a-zA-Z0-9_-]/g, "_")}_${Date.now()}${cleanExt}`;
       const targetPath = path18.join(AVATARS_DIR, safeFileName);
       fs11.writeFileSync(targetPath, buffer);
-      const avatarUrl = `/uploads/avatars/${safeFileName}`;
-      const profile = ensureProfile(db, { userId });
+      const host = req.get("host");
+      const proto = req.headers["x-forwarded-proto"]?.toString().split(",")[0] || req.protocol || "https";
+      const avatarUrl = host ? `${proto}://${host}/uploads/avatars/${safeFileName}` : `/uploads/avatars/${safeFileName}`;
       profile.avatarUrl = avatarUrl;
       profile.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      db.profiles[profile.userId] = profile;
       saveDb13(db);
-      recordAudit(db, userId, "Avatar Updated", "Student updated profile picture.");
+      syncKampusIdentityFromProfile(profile);
+      recordAudit(db, profile.userId, "Avatar Updated", "Student updated profile picture.");
       return res.json({
         success: true,
         avatarUrl,
@@ -20610,25 +20919,32 @@ function registerAccountProfileSettingsBackend(app) {
     }
   });
   app.delete("/api/profile/avatar", (req, res) => {
-    const userId = getAuthenticatedUserId2(req);
-    const profile = ensureProfile(db, { userId });
-    if (profile.avatarUrl && profile.avatarUrl.startsWith("/uploads/avatars/")) {
-      const localPath = path18.join(process.cwd(), profile.avatarUrl);
-      if (fs11.existsSync(localPath)) {
-        try {
-          fs11.unlinkSync(localPath);
-        } catch {
+    const reqUserId = getAuthenticatedUserId2(req);
+    const profile = ensureProfile(db, { userId: reqUserId });
+    if (profile.avatarUrl) {
+      const uploadsIdx = profile.avatarUrl.indexOf("/uploads/avatars/");
+      if (uploadsIdx >= 0) {
+        const relPath = profile.avatarUrl.slice(uploadsIdx);
+        const localPath = path18.join(process.cwd(), relPath);
+        if (fs11.existsSync(localPath)) {
+          try {
+            fs11.unlinkSync(localPath);
+          } catch {
+          }
         }
       }
     }
     profile.avatarUrl = "";
     profile.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
     saveDb13(db);
-    recordAudit(db, userId, "Avatar Removed", "Student removed profile picture.");
+    syncKampusIdentityFromProfile(profile);
+    recordAudit(db, profile.userId, "Avatar Removed", "Student removed profile picture.");
     return res.json({ success: true, avatarUrl: "", message: "Profile photo removed." });
   });
   app.get("/api/profile/username-check", (req, res) => {
-    const userId = getAuthenticatedUserId2(req);
+    const reqUserId = getAuthenticatedUserId2(req);
+    const resolved = resolveProfileRecord(db, reqUserId);
+    const canonicalUserId = resolved?.userId || reqUserId;
     const q = String(req.query.username || "").trim().toLowerCase().replace(/[^a-z0-9_.-]/g, "");
     if (q.length < 3) {
       return res.json({ available: false, username: q, message: "Username must be at least 3 characters." });
@@ -20637,7 +20953,7 @@ function registerAccountProfileSettingsBackend(app) {
       return res.json({ available: false, username: q, message: "Username cannot exceed 25 characters." });
     }
     const conflict = Object.values(db.profiles).find(
-      (p) => p.userId !== userId && p.username?.toLowerCase() === q
+      (p) => p.userId !== canonicalUserId && p.username?.toLowerCase() === q
     );
     return res.json({
       available: !conflict,
@@ -20656,17 +20972,36 @@ function registerAccountProfileSettingsBackend(app) {
     const patch = req.body || {};
     const profile = ensureProfile(db, { userId });
     const current = ensureSettings(db, userId, profile);
+    const nextPrivacy = patch.privacy ? {
+      ...current.privacy,
+      ...patch.privacy,
+      activityVisibility: patch.privacy.activityVisibility ? { ...current.privacy.activityVisibility, ...patch.privacy.activityVisibility } : current.privacy.activityVisibility,
+      discovery: patch.privacy.discovery ? { ...current.privacy.discovery, ...patch.privacy.discovery } : current.privacy.discovery,
+      messaging: patch.privacy.messaging ? { ...current.privacy.messaging, ...patch.privacy.messaging } : current.privacy.messaging
+    } : current.privacy;
     const updated = {
       ...current,
-      privacy: patch.privacy ? { ...current.privacy, ...patch.privacy } : current.privacy,
+      privacy: nextPrivacy,
       appearance: patch.appearance ? { ...current.appearance, ...patch.appearance } : current.appearance,
       languageRegion: patch.languageRegion ? { ...current.languageRegion, ...patch.languageRegion } : current.languageRegion,
       accessibility: patch.accessibility ? { ...current.accessibility, ...patch.accessibility } : current.accessibility,
+      notifications: patch.notifications ? { ...current.notifications || {
+        studyReminders: true,
+        assignmentDeadlines: true,
+        campusEvents: true,
+        communityAlerts: true,
+        announcements: true,
+        general: true
+      }, ...patch.notifications } : current.notifications,
       updatedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
     db.settings[userId] = updated;
     if (patch.privacy?.profileVisibility) {
       profile.privacy.visibility = patch.privacy.profileVisibility;
+      profile.updatedAt = updated.updatedAt;
+    }
+    if (patch.languageRegion?.language) {
+      profile.preferredLanguage = patch.languageRegion.language === "hi" ? "Hindi" : "English";
       profile.updatedAt = updated.updatedAt;
     }
     saveDb13(db);
@@ -20717,53 +21052,116 @@ function registerAccountProfileSettingsBackend(app) {
   });
   app.get("/api/settings/notifications", (req, res) => {
     const userId = getAuthenticatedUserId2(req);
+    const profile = ensureProfile(db, { userId });
+    const settings = ensureSettings(db, userId, profile);
     const notifDb = safeReadJson2(NOTIF_DB_PATH);
     const userPrefs = notifDb?.preferencesByUser?.[userId];
+    const savedNotifs = settings.notifications;
     const cleanPrefs = {
-      studyReminders: userPrefs?.modules?.study?.reminders ?? true,
-      assignmentDeadlines: userPrefs?.modules?.study?.assignmentDue ?? true,
-      campusEvents: userPrefs?.modules?.events?.reminders ?? true,
-      communityAlerts: userPrefs?.modules?.community?.replies ?? true,
-      announcements: userPrefs?.modules?.system?.announcements ?? true,
-      general: true
+      studyReminders: userPrefs?.modules?.study?.reminders ?? userPrefs?.modules?.academic?.studyReminders ?? savedNotifs?.studyReminders ?? true,
+      assignmentDeadlines: userPrefs?.modules?.study?.assignmentDue ?? userPrefs?.modules?.academic?.assignmentUpdates ?? savedNotifs?.assignmentDeadlines ?? true,
+      campusEvents: userPrefs?.modules?.events?.reminders ?? userPrefs?.modules?.events?.eventReminders ?? savedNotifs?.campusEvents ?? true,
+      communityAlerts: userPrefs?.modules?.community?.replies ?? savedNotifs?.communityAlerts ?? true,
+      announcements: userPrefs?.modules?.system?.announcements ?? userPrefs?.modules?.community?.announcements ?? savedNotifs?.announcements ?? true,
+      general: savedNotifs?.general ?? true
     };
     return res.json({ success: true, preferences: cleanPrefs });
   });
   app.patch("/api/settings/notifications", (req, res) => {
     const userId = getAuthenticatedUserId2(req);
     const patch = req.body || {};
+    const profile = ensureProfile(db, { userId });
+    const settings = ensureSettings(db, userId, profile);
     let notifDb = safeReadJson2(NOTIF_DB_PATH);
     if (!notifDb) notifDb = { preferencesByUser: {} };
     if (!notifDb.preferencesByUser) notifDb.preferencesByUser = {};
     let userPrefs = notifDb.preferencesByUser[userId];
-    if (!userPrefs) {
-      userPrefs = {
-        userId,
-        modules: {
-          study: { reminders: true, assignmentDue: true },
-          events: { reminders: true },
-          community: { replies: true },
-          system: { announcements: true, securityAlerts: true }
-        }
+    if (!userPrefs || typeof userPrefs !== "object") {
+      userPrefs = { userId, modules: {} };
+    }
+    if (!userPrefs.modules || typeof userPrefs.modules !== "object") {
+      userPrefs.modules = {};
+    }
+    if (!userPrefs.modules.study || typeof userPrefs.modules.study !== "object") {
+      userPrefs.modules.study = {
+        reminders: userPrefs.modules.academic?.studyReminders ?? settings.notifications?.studyReminders ?? true,
+        assignmentDue: userPrefs.modules.academic?.assignmentUpdates ?? settings.notifications?.assignmentDeadlines ?? true
       };
     }
-    if (patch.studyReminders !== void 0) userPrefs.modules.study.reminders = Boolean(patch.studyReminders);
-    if (patch.assignmentDeadlines !== void 0) userPrefs.modules.study.assignmentDue = Boolean(patch.assignmentDeadlines);
-    if (patch.campusEvents !== void 0) userPrefs.modules.events.reminders = Boolean(patch.campusEvents);
-    if (patch.communityAlerts !== void 0) userPrefs.modules.community.replies = Boolean(patch.communityAlerts);
-    if (patch.announcements !== void 0) userPrefs.modules.system.announcements = Boolean(patch.announcements);
+    if (!userPrefs.modules.academic || typeof userPrefs.modules.academic !== "object") {
+      userPrefs.modules.academic = {
+        studyReminders: userPrefs.modules.study.reminders ?? true,
+        examAlerts: true,
+        assignmentUpdates: userPrefs.modules.study.assignmentDue ?? true,
+        goalReminders: true
+      };
+    }
+    if (!userPrefs.modules.events || typeof userPrefs.modules.events !== "object") {
+      userPrefs.modules.events = {
+        reminders: settings.notifications?.campusEvents ?? true,
+        eventReminders: settings.notifications?.campusEvents ?? true,
+        registrationUpdates: true,
+        clubAnnouncements: true
+      };
+    } else if (userPrefs.modules.events.reminders === void 0) {
+      userPrefs.modules.events.reminders = userPrefs.modules.events.eventReminders ?? settings.notifications?.campusEvents ?? true;
+    }
+    if (!userPrefs.modules.community || typeof userPrefs.modules.community !== "object") {
+      userPrefs.modules.community = {
+        mentions: true,
+        replies: settings.notifications?.communityAlerts ?? true,
+        comments: true,
+        announcements: settings.notifications?.announcements ?? true
+      };
+    }
+    if (!userPrefs.modules.system || typeof userPrefs.modules.system !== "object") {
+      userPrefs.modules.system = {
+        announcements: userPrefs.modules.community?.announcements ?? settings.notifications?.announcements ?? true,
+        securityAlerts: true
+      };
+    }
+    if (patch.studyReminders !== void 0) {
+      const val = Boolean(patch.studyReminders);
+      userPrefs.modules.study.reminders = val;
+      userPrefs.modules.academic.studyReminders = val;
+    }
+    if (patch.assignmentDeadlines !== void 0) {
+      const val = Boolean(patch.assignmentDeadlines);
+      userPrefs.modules.study.assignmentDue = val;
+      userPrefs.modules.academic.assignmentUpdates = val;
+    }
+    if (patch.campusEvents !== void 0) {
+      const val = Boolean(patch.campusEvents);
+      userPrefs.modules.events.reminders = val;
+      userPrefs.modules.events.eventReminders = val;
+    }
+    if (patch.communityAlerts !== void 0) {
+      userPrefs.modules.community.replies = Boolean(patch.communityAlerts);
+    }
+    if (patch.announcements !== void 0) {
+      const val = Boolean(patch.announcements);
+      userPrefs.modules.system.announcements = val;
+      userPrefs.modules.community.announcements = val;
+    }
+    const updatedPreferences = {
+      studyReminders: Boolean(userPrefs.modules.study.reminders),
+      assignmentDeadlines: Boolean(userPrefs.modules.study.assignmentDue),
+      campusEvents: Boolean(userPrefs.modules.events.reminders),
+      communityAlerts: Boolean(userPrefs.modules.community.replies),
+      announcements: Boolean(userPrefs.modules.system.announcements),
+      general: patch.general !== void 0 ? Boolean(patch.general) : settings.notifications?.general ?? true
+    };
+    settings.notifications = updatedPreferences;
+    settings.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    saveDb13(db);
     notifDb.preferencesByUser[userId] = userPrefs;
-    fs11.writeFileSync(NOTIF_DB_PATH, JSON.stringify(notifDb, null, 2), "utf8");
+    try {
+      fs11.writeFileSync(NOTIF_DB_PATH, JSON.stringify(notifDb, null, 2), "utf8");
+    } catch {
+    }
     return res.json({
       success: true,
-      preferences: {
-        studyReminders: userPrefs.modules.study.reminders,
-        assignmentDeadlines: userPrefs.modules.study.assignmentDue,
-        campusEvents: userPrefs.modules.events.reminders,
-        communityAlerts: userPrefs.modules.community.replies,
-        announcements: userPrefs.modules.system.announcements,
-        general: true
-      }
+      preferences: updatedPreferences
     });
   });
   app.get("/api/account", (req, res) => {
@@ -20789,8 +21187,9 @@ function registerAccountProfileSettingsBackend(app) {
   });
   app.post("/api/account/export", (req, res) => {
     const userId = getAuthenticatedUserId2(req);
-    const profile = db.profiles[userId] || null;
-    const settings = db.settings[userId] || null;
+    const profile = resolveProfileRecord(db, userId);
+    const settingsKey = profile?.userId || userId;
+    const settings = db.settings[settingsKey] || db.settings[userId] || null;
     const studyDb = safeReadJson2(path18.join(process.cwd(), ".kampus_studyhub_db.json"));
     const exportPayload = {
       exportDate: (/* @__PURE__ */ new Date()).toISOString(),
@@ -20927,6 +21326,7 @@ function registerAccountProfileSettingsBackend(app) {
       db.settings[userId].updatedAt = updated.updatedAt;
     }
     saveDb13(db);
+    syncKampusIdentityFromProfile(updated);
     return res.json({
       profile: updated,
       completion: computeProfileCompletion(updated),
@@ -21331,9 +21731,9 @@ function registerAccountProfileSettingsBackend(app) {
   });
   app.post("/api/settings/support-tickets", (req, res) => {
     const { userId, category, subject, description, attachmentName } = req.body || {};
-    const uid = String(userId || "").trim();
-    if (!uid || !subject || !description) {
-      return res.status(400).json({ message: "userId, subject, and description are required." });
+    const uid = String(userId || "").trim() || getAuthenticatedUserId2(req);
+    if (!uid || !String(subject || "").trim() || !String(description || "").trim()) {
+      return res.status(400).json({ success: false, message: "Subject and description are required." });
     }
     const ticket = {
       id: `TKT-${crypto10.randomUUID().slice(0, 8).toUpperCase()}`,
@@ -21346,8 +21746,9 @@ function registerAccountProfileSettingsBackend(app) {
       createdAt: (/* @__PURE__ */ new Date()).toISOString()
     };
     db.supportTickets.unshift(ticket);
+    recordAudit(db, uid, "Support Ticket Submitted", `Submitted ticket ${ticket.id} (${ticket.category}).`);
     saveDb13(db);
-    return res.status(201).json({ ticket });
+    return res.status(201).json({ success: true, ticket });
   });
 }
 
@@ -30457,11 +30858,11 @@ async function startServer() {
   const httpServer = createHttpServer(app);
   app.use(cors());
   app.use(express.json({ limit: "16mb" }));
-  const uploadsDir = path27.join(process.cwd(), "uploads");
-  if (!fs15.existsSync(uploadsDir)) {
-    fs15.mkdirSync(uploadsDir, { recursive: true });
+  const userUploadsDir = path27.join(process.cwd(), "uploads");
+  if (!fs15.existsSync(userUploadsDir)) {
+    fs15.mkdirSync(userUploadsDir, { recursive: true });
   }
-  app.use("/uploads", express.static(uploadsDir));
+  app.use("/uploads", express.static(userUploadsDir));
   await initializeDatabase();
   registerAuthBackend(app);
   const chatWss = registerChatBackend(app);
@@ -31022,6 +31423,11 @@ Use valid YYYY-MM-DD dates anchored to Today's Date (${payload.todayISO}), HH:MM
       message: `API endpoint not found: ${req.method} ${req.originalUrl}`
     });
   });
+  const staticUploadsDir = path27.resolve(__dirname, "uploads");
+  if (!fs15.existsSync(staticUploadsDir)) {
+    fs15.mkdirSync(staticUploadsDir, { recursive: true });
+  }
+  app.use("/uploads", express.static(staticUploadsDir));
   const distPath = path27.resolve(__dirname, "dist");
   const hasDist = fs15.existsSync(path27.join(distPath, "index.html"));
   const isProduction2 = process.env.NODE_ENV === "production" || hasDist;

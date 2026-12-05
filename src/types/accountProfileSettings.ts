@@ -98,6 +98,7 @@ export interface ProfilePrivacySettings {
 
 export interface StudentProfileRecord {
   userId: string;
+  clerkId?: string;
   fullName: string;
   username: string;
   headline: string;
@@ -107,6 +108,7 @@ export interface StudentProfileRecord {
   gender: string;
   email: string;
   phone: string;
+  mobile?: string;
   city: string;
   state: string;
   country: string;
@@ -116,14 +118,18 @@ export interface StudentProfileRecord {
   college: string;
   university: string;
   course: string;
+  branch?: string;
   specialization: string;
   semester: string;
   enrollmentNo: string;
   isVerified: boolean;
+  verifiedBadge?: boolean;
+  hasCompletedOnboarding?: boolean;
   verificationSource: string | null;
   educationRecords: EducationRecord[];
   skills: StudentSkill[];
   interests: Array<{ name: string; category: InterestCategory }>;
+  academicInterests?: string[];
   achievements: StudentAchievement[];
   projects: StudentProject[];
   privacy: ProfilePrivacySettings;

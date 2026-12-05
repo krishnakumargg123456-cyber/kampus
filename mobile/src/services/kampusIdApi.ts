@@ -20,6 +20,7 @@ export interface KampusIdBootstrapResponse {
 
 export interface QrVerifyResponse {
   success: boolean;
+  status?: 'Valid' | 'Expired' | 'Invalid' | 'Revoked' | 'Private';
   message?: string;
   identity?: {
     kampusIdNumber: string;
@@ -51,72 +52,31 @@ export const kampusIdApi = {
    * 1. Bootstrap / get student's permanent KAMPUS ID & signed QR payload
    */
   async getBootstrap(token?: string | null, userId?: string | null): Promise<KampusIdBootstrapResponse> {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000);
-
       const res = await fetch(`${API_BASE_URL}/api/kampus-id/bootstrap`, {
         method: 'POST',
         headers: getHeaders(token, userId),
         signal: controller.signal,
       });
-      clearTimeout(timeoutId);
-
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.identity) {
-          return data;
-        }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.message || `Campus ID request failed (${res.status}).`);
       }
-    } catch {
-      // Fallback to local identity generation
+      if (!data.identity || !data.qrPayload) {
+        throw new Error(data.message || 'Campus ID data is unavailable.');
+      }
+      return data;
+    } finally {
+      clearTimeout(timeoutId);
     }
-
-    const cleanId = userId ? userId.slice(-6).toUpperCase() : '8F4B22';
-    const fallbackId = `KMP-2026-${cleanId}`;
-
-    return {
-      identity: {
-        userId: userId || 'usr_local',
-        kampusIdNumber: fallbackId,
-        fullName: 'KAMPUS Scholar',
-        college: 'GLA University',
-        course: 'Computer Science & Engineering',
-        semester: 'Semester 3',
-        enrollmentNumber: '12515000831',
-        accountStatus: 'Active',
-        verificationStatus: 'Verified Scholar',
-        statusBadge: 'Verified Scholar',
-        issueDate: new Date().toISOString(),
-        validUntil: '2027-07-31T23:59:59.000Z',
-        skills: ['Problem Solving', 'Data Structures', 'Web Development'],
-        qrVerificationToken: `token_${cleanId}`,
-        qrNonce: `NONCE-${cleanId}-2026`,
-        qrExpiresAt: new Date(Date.now() + 300000).toISOString(),
-        isRevoked: false,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      } as any,
-      roleInfo: {
-        role: 'student',
-        isSuperAdmin: false,
-        isCollegeAdmin: false,
-        isClubLead: false,
-      } as any,
-      qrPayload: {
-        token: `token_${cleanId}`,
-        expiresAt: new Date(Date.now() + 300000).toISOString(),
-        verifyUrl: `https://kampus-api-i08d.onrender.com/verify/id/${fallbackId}`,
-        nonce: `NONCE-${cleanId}-2026`,
-      },
-      publicVerificationUrl: `https://kampus-api-i08d.onrender.com/verify/id/${fallbackId}`,
-    };
   },
 
   /**
    * 2. Rotate signed verification QR (revokes prior nonce, 5-minute TTL)
    */
-  async rotateQr(token?: string | null, userId?: string | null): Promise<{
+  async rotateQr(token?: string | null, userId?: string | null, priorNonce?: string): Promise<{
     token: string;
     expiresAt: string;
     verifyUrl: string;
@@ -125,6 +85,7 @@ export const kampusIdApi = {
     const res = await fetch(`${API_BASE_URL}/api/kampus-id/me/rotate-verification`, {
       method: 'POST',
       headers: getHeaders(token, userId),
+      body: JSON.stringify(priorNonce ? { priorNonce } : {}),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));

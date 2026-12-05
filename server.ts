@@ -153,11 +153,11 @@ async function startServer() {
   app.use(express.json({ limit: '16mb' }));
 
   // Serve static uploads for study materials, attachments, and student docs
-  const uploadsDir = path.join(process.cwd(), 'uploads');
-  if (!fs.existsSync(uploadsDir)) {
-    fs.mkdirSync(uploadsDir, { recursive: true });
+  const userUploadsDir = path.join(process.cwd(), 'uploads');
+  if (!fs.existsSync(userUploadsDir)) {
+    fs.mkdirSync(userUploadsDir, { recursive: true });
   }
-  app.use('/uploads', express.static(uploadsDir));
+  app.use('/uploads', express.static(userUploadsDir));
 
   // Initialize production database & schema
   await initializeDatabase();
@@ -732,6 +732,13 @@ Use valid YYYY-MM-DD dates anchored to Today's Date (${payload.todayISO}), HH:MM
       message: `API endpoint not found: ${req.method} ${req.originalUrl}`,
     });
   });
+
+  // Serve uploaded media (e.g. profile avatars) in both dev and production
+  const staticUploadsDir = path.resolve(__dirname, 'uploads');
+  if (!fs.existsSync(staticUploadsDir)) {
+    fs.mkdirSync(staticUploadsDir, { recursive: true });
+  }
+  app.use('/uploads', express.static(staticUploadsDir));
 
   // Vite dev middleware or static production build
   const distPath = path.resolve(__dirname, 'dist');

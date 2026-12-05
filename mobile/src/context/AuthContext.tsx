@@ -532,6 +532,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const updateProfile = async (updates: Partial<StudentUser>) => {
     setUser((prev) => (prev ? { ...prev, ...updates } : null));
+    if (clerkUser && typeof clerkUser.update === 'function') {
+      try {
+        await clerkUser.update({
+          unsafeMetadata: {
+            ...(clerkUser.unsafeMetadata || {}),
+            ...(updates.fullName !== undefined ? { fullName: updates.fullName } : {}),
+            ...(updates.mobile !== undefined ? { mobile: updates.mobile } : {}),
+            ...(updates.college !== undefined ? { college: updates.college } : {}),
+            ...(updates.course !== undefined ? { course: updates.course } : {}),
+            ...(updates.branch !== undefined ? { branch: updates.branch } : {}),
+            ...(updates.semester !== undefined ? { semester: updates.semester } : {}),
+            ...(updates.enrollmentNo !== undefined ? { enrollmentNo: updates.enrollmentNo } : {}),
+            ...(updates.bio !== undefined ? { bio: updates.bio } : {}),
+            ...(updates.interests !== undefined ? { interests: updates.interests } : {}),
+            ...(updates.skills !== undefined ? { skills: updates.skills } : {}),
+          },
+        });
+      } catch (err: any) {
+        console.warn('[Clerk Profile Update Warning]:', err?.message);
+      }
+    }
     await syncBackendProfile(updates);
   };
 

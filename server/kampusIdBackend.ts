@@ -35,6 +35,7 @@ interface KampusIdDatabase {
 }
 
 const DB_FILE = path.join(process.cwd(), '.kampus_kampus_id_db.json');
+const ACCOUNT_DB_FILE = path.join(process.cwd(), '.kampus_account_db.json');
 const EVENTS_DB_FILE = path.join(process.cwd(), '.kampus_events_clubs_db.json');
 const SKILLSWAP_DB_FILE = path.join(process.cwd(), '.kampus_skillswap_db.json');
 
@@ -90,6 +91,52 @@ function loadDb(): KampusIdDatabase {
 
 function saveDb(db: KampusIdDatabase): void {
   kampusIdStorage.saveSync(db);
+}
+
+function syncIdentityFromAccountProfile(
+  rec: KampusIdentityRecord,
+  userId: string
+): KampusIdentityRecord {
+  try {
+    if (!fs.existsSync(ACCOUNT_DB_FILE)) return rec;
+    const accountDb = JSON.parse(fs.readFileSync(ACCOUNT_DB_FILE, 'utf8'));
+    const profiles = accountDb?.profiles && typeof accountDb.profiles === 'object'
+      ? accountDb.profiles
+      : {};
+    const profile =
+      profiles[userId] ||
+      Object.values(profiles).find((p: any) => p?.clerkId === userId || p?.userId === userId) as any;
+    if (!profile) return rec;
+
+    rec.fullName = String(profile.fullName || rec.fullName).trim();
+    rec.avatarUrl = String(profile.avatarUrl || rec.avatarUrl || '');
+    rec.college = String(profile.college || profile.university || rec.college).trim();
+    rec.department = String(profile.specialization || profile.branch || rec.department).trim();
+    rec.course = String(profile.course || rec.course).trim();
+    rec.semester = String(profile.semester || rec.semester || '');
+    rec.enrollmentNo = String(profile.enrollmentNo || rec.enrollmentNo || '').trim();
+    rec.enrollmentNumber = rec.enrollmentNo;
+    rec.academicYearOrSemester =
+      rec.semester ? `Semester ${rec.semester}` : rec.academicYearOrSemester;
+    rec.yearOfStudy = rec.academicYearOrSemester;
+    rec.bio = String(profile.bio || rec.bio || '');
+    rec.skills = Array.isArray(profile.skills)
+      ? profile.skills
+          .map((skill: any) => typeof skill === 'string' ? skill : String(skill?.name || '').trim())
+          .filter(Boolean)
+      : rec.skills;
+    rec.interests = Array.isArray(profile.interests)
+      ? profile.interests
+          .map((interest: any) => typeof interest === 'string' ? interest : String(interest?.name || '').trim())
+          .filter(Boolean)
+      : rec.interests;
+    rec.updatedAt = new Date().toISOString();
+    rec.verification.profileCompleted = isProfileComplete(rec);
+    rec.verification.institutionalInfoProvided = Boolean(rec.college.trim() && rec.enrollmentNo.trim());
+  } catch (err) {
+    console.warn('[KampusIdBackend] Profile synchronization skipped:', err);
+  }
+  return rec;
 }
 
 export function getAuthenticatedUserId(req: Request): string {
@@ -430,7 +477,7 @@ export function registerKampusIdBackend(app: Express) {
 
     if (!rec) {
       const kid = generateUniqueKampusId(db);
-      const cleanName = String(body?.fullName || 'KAMPUS Student').trim();
+      const cleanName = String(body?.fullName || '').trim();
       const slugBase = cleanName
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
@@ -443,10 +490,10 @@ export function registerKampusIdBackend(app: Express) {
         userId,
         fullName: cleanName,
         avatarUrl: String(body?.avatarUrl || ''),
-        college: String(body?.college || 'Indian Institute of Technology, Bombay'),
-        department: String(body?.department || 'Computer Science & Engineering'),
-        course: String(body?.course || 'B.Tech in Computer Science & AI'),
-        academicYearOrSemester: String(body?.academicYearOrSemester || 'Semester 6'),
+        college: String(body?.college || ''),
+        department: String(body?.department || ''),
+        course: String(body?.course || ''),
+        academicYearOrSemester: String(body?.academicYearOrSemester || ''),
         enrollmentNo: String(body?.enrollmentNo || ''),
         bio: String(body?.bio || ''),
         skills: Array.isArray(body?.skills) ? body.skills.filter(Boolean) : [],
@@ -496,7 +543,12 @@ export function registerKampusIdBackend(app: Express) {
         });
       } catch {}
     }
-    return rec;
+    const synced = syncIdentityFromAccountProfile(rec, userId);
+    if (synced.updatedAt !== rec.updatedAt) {
+      db.identitiesByUser[userId] = synced;
+      saveDb(db);
+    }
+    return synced;
   }
 
   // 1. Bootstrap or get current student's KAMPUS ID

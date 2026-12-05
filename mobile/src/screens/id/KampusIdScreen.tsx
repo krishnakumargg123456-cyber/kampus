@@ -15,6 +15,9 @@ import {
   TextInput,
   StatusBar as RNStatusBar,
 } from 'react-native';
+import QRCode from 'react-native-qrcode-svg';
+import * as FileSystem from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   CreditCard,
@@ -45,10 +48,11 @@ import {
   kampusIdApi,
   KampusIdBootstrapResponse,
 } from '../../services/kampusIdApi';
+import API_BASE_URL from '../../config/api';
 import { safeFormatDate } from '../../utils/dateUtils';
 import type { KampusIdRecord } from '../../../../src/types/kampusId';
 
-export const KampusIdScreen = () => {
+export const KampusIdScreen = ({ navigation }: any) => {
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
   const { user, token } = useAuth();
@@ -56,6 +60,7 @@ export const KampusIdScreen = () => {
 
   // State
   const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [identity, setIdentity] = useState<KampusIdRecord | null>(null);
   const [qrPayload, setQrPayload] = useState<{
@@ -77,16 +82,22 @@ export const KampusIdScreen = () => {
 
   // Time remaining for QR TTL
   const [secondsRemaining, setSecondsRemaining] = useState<number>(300);
+  const [verifyTokenInput, setVerifyTokenInput] = useState('');
+  const [verifyResult, setVerifyResult] = useState<{ status: string; message: string } | null>(null);
 
   // Load Data
   const loadIdentityData = useCallback(async () => {
     try {
+      setErrorMessage(null);
       const data = await kampusIdApi.getBootstrap(token, user?.userId);
       setIdentity(data.identity);
       setQrPayload(data.qrPayload);
       setPublicVerificationUrl(data.publicVerificationUrl);
     } catch (err: any) {
       console.warn('[KampusIdScreen] Bootstrap error:', err.message);
+      setErrorMessage(err?.message || 'Could not load the campus identity from the server.');
+      setIdentity(null);
+      setQrPayload(null);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -120,7 +131,7 @@ export const KampusIdScreen = () => {
   const handleRotateQr = async () => {
     setIsRotatingQr(true);
     try {
-      const fresh = await kampusIdApi.rotateQr(token, user?.userId);
+      const fresh = await kampusIdApi.rotateQr(token, user?.userId, qrPayload?.nonce);
       setQrPayload(fresh);
       Alert.alert('QR Rotated', 'A fresh security token has been generated. Previous tokens are now revoked.');
     } catch (err: any) {
@@ -133,15 +144,120 @@ export const KampusIdScreen = () => {
   // Share Card
   const handleShareCard = async () => {
     if (!identity) return;
-    try {
-      const urlToShare = publicVerificationUrl || `https://kampus.edu/verify/id/${identity.kampusIdNumber}`;
-      await Share.share({
-        title: `${identity.fullName} - KAMPUS Digital ID`,
-        message: `Verified Student Identity on KAMPUS:\n${identity.fullName} (${identity.kampusIdNumber})\n${identity.college} · ${identity.course}\n\nVerify authentic student status: ${urlToShare}`,
-      });
-    } catch (err) {
-      // User cancelled
+    Alert.alert(
+      'Share Identity',
+      'The public verification link may reveal limited identity details based on privacy settings. Continue?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Share',
+          onPress: async () => {
+            try {
+              const urlToShare =
+                publicVerificationUrl?.startsWith('http')
+                  ? publicVerificationUrl
+                  : `${API_BASE_URL}${publicVerificationUrl || `/verify/id/${identity.kampusIdNumber}`}`;
+              await Share.share({
+                title: `${identity.fullName} - KAMPUS Digital ID`,
+                message: `KAMPUS Student Identity:\n${identity.fullName} (${identity.kampusIdNumber})\n${identity.college} · ${identity.course}\n\nVerify this KAMPUS identity: ${urlToShare}`,
+              });
+            } catch {}
+          },
+        },
+      ]
+    );
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!identity) return;
+    Alert.alert(
+      'Download Student ID',
+      'Download and store a PDF copy of your official KAMPUS Digital Identity?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Download',
+          onPress: async () => {
+            try {
+              const filename = `${identity.kampusIdNumber.replace(/[^A-Za-z0-9_-]/g, '_')}_ID_CARD.pdf`;
+              const destination = `${FileSystem.documentDirectory}${filename}`;
+              const download = await FileSystem.downloadAsync(
+                `${API_BASE_URL}/api/kampus-id/download-pdf`,
+                destination,
+                {
+                  headers: {
+                    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                    ...(user?.userId ? { 'x-user-id': user.userId } : {}),
+                  },
+                }
+              );
+              if (!download.status || download.status >= 400) {
+                throw new Error(`PDF download failed (HTTP ${download.status}).`);
+              }
+              if (await Sharing.isAvailableAsync()) {
+                await Sharing.shareAsync(download.uri, {
+                  mimeType: 'application/pdf',
+                  dialogTitle: 'Save or share KAMPUS Student ID',
+                  UTI: 'com.adobe.pdf',
+                });
+              } else {
+                Alert.alert('PDF Saved', `Saved on this device as ${filename}`);
+              }
+            } catch (err: any) {
+              Alert.alert('Download Failed', err?.message || 'Could not download the student ID PDF.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const openProfileEdit = () => {
+    navigation?.navigate?.('EditProfile');
+  };
+
+  const handleValidateQr = async () => {
+    const cleanToken = verifyTokenInput.trim();
+    if (!cleanToken) {
+      setVerifyResult({ status: 'Invalid', message: 'Paste or scan a KAMPUS verification token first.' });
+      return;
     }
+    try {
+      const result = await kampusIdApi.verifyQrToken(cleanToken);
+      setVerifyResult({
+        status: result.status || (result.success ? 'Valid' : 'Invalid'),
+        message: result.message || (result.success ? 'This KAMPUS identity verification is valid.' : 'Invalid identity verification.'),
+      });
+    } catch (err: any) {
+      setVerifyResult({ status: 'Unavailable', message: err?.message || 'Backend verification is unavailable.' });
+    }
+  };
+
+  const handleShowHistory = () => {
+    const entries = identity?.activityHistory || [];
+    if (entries.length === 0) {
+      Alert.alert('ID Activity', 'No recorded Campus ID activity is available.');
+      return;
+    }
+    Alert.alert(
+      'ID Activity',
+      entries
+        .slice(0, 8)
+        .map((entry) => `${safeFormatDate(entry.timestamp, { month: 'short', day: 'numeric', year: 'numeric' }, 'Recent')} — ${entry.action}: ${entry.detail}`)
+        .join('\n\n')
+    );
+  };
+
+  const handleOpenHelp = () => {
+    Alert.alert(
+      'Campus ID Help',
+      'FAQ:\n• QR codes expire after 5 minutes.\n• Verification status is granted only by authorized campus administration.\n• This KAMPUS ID is not a government or university-issued physical ID.\n\nFor incorrect identity information, open Profile and edit the supported fields.',
+      [
+        { text: 'Close', style: 'cancel' },
+        { text: 'Edit Profile', onPress: openProfileEdit },
+        { text: 'Settings', onPress: () => navigation?.navigate?.('Settings') },
+      ]
+    );
   };
 
   // Submit Verification Request
@@ -234,6 +350,21 @@ export const KampusIdScreen = () => {
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#F7941D" />}
       >
+        {errorMessage && (
+          <View style={styles.warningBanner}>
+            <AlertCircle size={16} color="#D97706" />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.warningBannerTitle, { color: colors.text }]}>Campus ID unavailable</Text>
+              <Text style={[styles.warningBannerText, { color: colors.textMuted }]}>
+                {errorMessage}
+              </Text>
+            </View>
+            <TouchableOpacity onPress={() => void loadIdentityData()} activeOpacity={0.7}>
+              <Text style={styles.retryText}>Retry</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
         {loading ? (
           <View style={styles.loadingContainer}>
             <ActivityIndicator size="large" color="#F7941D" />
@@ -424,6 +555,64 @@ export const KampusIdScreen = () => {
               </TouchableOpacity>
             </View>
 
+            <View style={styles.actionButtonsRow}>
+              <TouchableOpacity
+                style={[styles.secondaryActionBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                onPress={openProfileEdit}
+                activeOpacity={0.8}
+              >
+                <Eye size={18} color="#092653" />
+                <Text style={[styles.secondaryActionText, { color: colors.text }]}>Edit Profile</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.secondaryActionBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                onPress={handleDownloadPdf}
+                activeOpacity={0.8}
+              >
+                <FileCheck size={18} color="#092653" />
+                <Text style={[styles.secondaryActionText, { color: colors.text }]}>Download PDF</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View
+              style={[
+                styles.infoCard,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <View style={styles.infoCardHeader}>
+                <CreditCard size={18} color="#092653" />
+                <Text style={[styles.infoCardTitle, { color: colors.text }]}>Campus ID Modules</Text>
+              </View>
+              <View style={styles.badgeList}>
+                {[
+                  ['Personal Information', 'Profile', () => navigation?.navigate?.('Profile')],
+                  ['Academic Details', 'Academic', () => navigation?.navigate?.('Profile')],
+                  ['Verification Status', 'Verified', () => setVerificationModalVisible(true)],
+                  ['ID History', 'Activity', handleShowHistory],
+                  ['QR Verification', 'Validate', () => setQrModalVisible(true)],
+                  ['Help & Support', 'Support', handleOpenHelp],
+                ].map(([label, caption, handler]: any[]) => (
+                  <TouchableOpacity
+                    key={String(label)}
+                    style={[
+                      styles.badgeItem,
+                      { backgroundColor: colors.surfaceElevated, borderColor: colors.borderLight, minWidth: '47%' },
+                    ]}
+                    onPress={handler}
+                    activeOpacity={0.75}
+                  >
+                    <ChevronRight size={14} color="#F7941D" />
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.badgeItemText, { color: colors.text }]}>{label}</Text>
+                      <Text style={{ color: colors.textMuted, fontSize: 10, marginTop: 2 }}>{caption}</Text>
+                    </View>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+
             {/* Institutional Verification Status Card */}
             <View
               style={[
@@ -513,7 +702,17 @@ export const KampusIdScreen = () => {
             {/* QR Visual Box */}
             <View style={styles.qrVisualContainer}>
               <View style={styles.qrCodeFrame}>
-                <QrCode size={190} color="#092653" />
+                {qrPayload?.token ? (
+                  <QRCode
+                    value={qrPayload.token}
+                    size={190}
+                    color="#092653"
+                    backgroundColor="#FFFFFF"
+                    ecl="M"
+                  />
+                ) : (
+                  <ActivityIndicator size="large" color="#092653" />
+                )}
               </View>
 
               {/* Countdown Progress */}
@@ -530,6 +729,45 @@ export const KampusIdScreen = () => {
               Scan this code using any campus verifier or visit the public URL to instantly authenticate
               student status. Nonce rotates automatically to prevent unauthorized screenshot sharing.
             </Text>
+
+            <Text style={[styles.formLabel, { marginTop: 10 }]}>VALIDATE A SCANNED QR TOKEN</Text>
+            <TextInput
+              style={styles.textInputBox}
+              value={verifyTokenInput}
+              onChangeText={setVerifyTokenInput}
+              placeholder="Paste KMP-ID verification token"
+              placeholderTextColor="#64748b"
+              autoCapitalize="none"
+            />
+            {verifyResult && (
+              <View
+                style={[
+                  styles.verifyResultBox,
+                  {
+                    borderColor:
+                      verifyResult.status === 'Valid'
+                        ? '#10B981'
+                        : verifyResult.status === 'Unavailable'
+                        ? '#F59E0B'
+                        : '#EF4444',
+                  },
+                ]}
+              >
+                <Text style={[styles.verifyResultTitle, { color: colors.text }]}>
+                  {verifyResult.status}
+                </Text>
+                <Text style={[styles.verifyResultText, { color: colors.textMuted }]}>
+                  {verifyResult.message}
+                </Text>
+              </View>
+            )}
+            <TouchableOpacity
+              style={[styles.verifyLinkBtn, { borderColor: '#092653', marginBottom: 12 }]}
+              onPress={handleValidateQr}
+              activeOpacity={0.75}
+            >
+              <Text style={[styles.verifyLinkText, { color: '#092653' }]}>Validate Token with Backend</Text>
+            </TouchableOpacity>
 
             <View style={styles.qrModalActions}>
               <TouchableOpacity
@@ -640,6 +878,48 @@ export const KampusIdScreen = () => {
 };
 
 const styles = StyleSheet.create({
+  warningBanner: {
+    marginBottom: Spacing.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 12,
+    borderRadius: BorderRadius.lg,
+    borderWidth: 1,
+    borderColor: '#F59E0B',
+    backgroundColor: 'rgba(245, 158, 11, 0.10)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  warningBannerTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    marginBottom: 2,
+  },
+  warningBannerText: {
+    fontSize: 11,
+    lineHeight: 16,
+  },
+  retryText: {
+    color: '#F7941D',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  verifyResultBox: {
+    borderWidth: 1,
+    borderRadius: BorderRadius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 8,
+  },
+  verifyResultTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  verifyResultText: {
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 3,
+  },
   header: {
     paddingHorizontal: Spacing.md,
     paddingBottom: Spacing.md,
