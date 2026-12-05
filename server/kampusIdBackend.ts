@@ -5,6 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import jwt from 'jsonwebtoken';
 import { dispatchNotification } from './notificationsBackend.ts';
+import { extractAuthenticatedUserId, isVerifiedAdminRequest } from './middleware/auth.ts';
 import type {
   GenuineConnectedSummary,
   KampusIdPrivacySettings,
@@ -140,55 +141,17 @@ function syncIdentityFromAccountProfile(
 }
 
 export function getAuthenticatedUserId(req: Request): string {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.split(' ')[1];
-    try {
-      const decoded = jwt.decode(token) as any;
-      if (decoded && (decoded.sub || decoded.userId)) {
-        return decoded.sub || decoded.userId;
-      }
-    } catch {}
-  }
-  const headerUserId = req.headers['x-user-id'] || req.headers['x-clerk-user-id'];
-  if (headerUserId && typeof headerUserId === 'string' && headerUserId.trim().length > 0) {
-    return headerUserId.trim();
-  }
-  const queryUid = req.query.userId || req.body?.userId;
-  if (queryUid && typeof queryUid === 'string' && queryUid.trim().length > 0) {
-    return queryUid.trim();
-  }
-  return 'student_default';
+  return extractAuthenticatedUserId(req, 'student_default');
 }
 
 function isUserAdmin(req: Request, db: KampusIdDatabase): boolean {
+  if (isVerifiedAdminRequest(req)) {
+    return true;
+  }
   const userId = getAuthenticatedUserId(req);
   if (
     db.verifierOverrides[userId]?.role === 'Platform Admin' ||
     db.verifierOverrides[userId]?.role === 'Authorized Verifier'
-  ) {
-    return true;
-  }
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    try {
-      const decoded: any = jwt.decode(authHeader.split(' ')[1]);
-      if (
-        decoded &&
-        (decoded.role === 'admin' ||
-          decoded.publicMetadata?.role === 'admin' ||
-          decoded.org_role === 'admin')
-      ) {
-        return true;
-      }
-    } catch {}
-  }
-  const roleHeader = req.headers['x-user-role'] || req.headers['x-kampus-role'];
-  if (
-    roleHeader === 'admin' ||
-    roleHeader === 'superadmin' ||
-    roleHeader === 'Platform Admin' ||
-    roleHeader === 'Authorized Verifier'
   ) {
     return true;
   }
@@ -1243,6 +1206,87 @@ export function registerKampusIdBackend(app: Express) {
     const rec = db.identitiesByUser[userId];
     if (!rec) return res.status(404).json({ message: 'KAMPUS ID record not found.' });
 
+    const pdfBuffer = buildKampusIdPdf(rec);
+    const filename = `${rec.kampusIdNumber.replace(/[^A-Za-z0-9_-]/g, '_')}_ID_CARD.pdf`;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Length', pdfBuffer.length);
+    return res.send(pdfBuffer);
+  });
+
+  // 18. Clean REST Aliases (/api/campus-id/*)
+  app.get('/api/campus-id', (req: Request, res: Response) => {
+    const userId = getAuthenticatedUserId(req);
+    const rec = ensureIdentity(userId);
+    const connected = readGenuineConnectedSummary(userId);
+    const myRequests = db.verificationRequests.filter((r) => r.userId === userId);
+    const iat = Date.now();
+    const exp = iat + 300_000;
+    const nonce = crypto.randomBytes(8).toString('hex');
+    const token = signIdentityQrToken({ kid: rec.kampusIdNumber, nonce, iat, exp });
+    return res.json({
+      success: true,
+      identity: rec,
+      connectedSummary: connected,
+      verificationRequests: myRequests,
+      qrPayload: { token, expiresAt: new Date(exp).toISOString(), verifyUrl: `/verify/id/${rec.kampusIdNumber}`, nonce },
+    });
+  });
+
+  app.get('/api/campus-id/status', (req: Request, res: Response) => {
+    const userId = getAuthenticatedUserId(req);
+    const rec = ensureIdentity(userId);
+    return res.json({
+      success: true,
+      kampusIdNumber: rec.kampusIdNumber,
+      accountStatus: rec.accountStatus,
+      verification: rec.verification,
+    });
+  });
+
+  app.post('/api/campus-id/verification', verificationRequestHandler);
+
+  app.post('/api/campus-id/qr/generate', (req: Request, res: Response) => {
+    const userId = getAuthenticatedUserId(req);
+    const rec = ensureIdentity(userId);
+    const iat = Date.now();
+    const exp = iat + 300_000;
+    const nonce = crypto.randomBytes(8).toString('hex');
+    const token = signIdentityQrToken({ kid: rec.kampusIdNumber, nonce, iat, exp });
+    return res.json({
+      success: true,
+      token,
+      expiresAt: new Date(exp).toISOString(),
+      qrPayload: { token, expiresAt: new Date(exp).toISOString(), verifyUrl: `/verify/id/${rec.kampusIdNumber}`, nonce },
+    });
+  });
+
+  app.post('/api/campus-id/qr/verify', (req: Request, res: Response) => {
+    const { token } = req.body || {};
+    const parsed = verifyIdentityQrToken(String(token || ''), db);
+    if (!parsed.valid || !parsed.payload) {
+      return res.status(400).json({
+        success: false,
+        status: parsed.revoked ? 'Revoked' : parsed.expired ? 'Expired' : 'Invalid',
+        message: parsed.revoked ? 'Token revoked' : parsed.expired ? 'Token expired' : 'Invalid verification token',
+      });
+    }
+    const rec = Object.values(db.identitiesByUser).find((r) => r.kampusIdNumber === parsed.payload!.kid);
+    if (!rec) return res.status(404).json({ success: false, status: 'Invalid', message: 'KAMPUS ID not found.' });
+    const connected = readGenuineConnectedSummary(rec.userId);
+    const payload = buildPublicIdentityPayload(rec, connected, new Date(parsed.payload.exp).toISOString());
+    return res.json({ success: true, ...payload, status: 'Verified', identity: rec, profile: payload });
+  });
+
+  app.get('/api/campus-id/history', (req: Request, res: Response) => {
+    const userId = getAuthenticatedUserId(req);
+    const rec = ensureIdentity(userId);
+    return res.json({ success: true, history: rec.activityHistory || [] });
+  });
+
+  app.get('/api/campus-id/download', (req: Request, res: Response) => {
+    const userId = getAuthenticatedUserId(req);
+    const rec = db.identitiesByUser[userId] || ensureIdentity(userId);
     const pdfBuffer = buildKampusIdPdf(rec);
     const filename = `${rec.kampusIdNumber.replace(/[^A-Za-z0-9_-]/g, '_')}_ID_CARD.pdf`;
     res.setHeader('Content-Type', 'application/pdf');

@@ -9,30 +9,52 @@ interface ForgotPasswordModalProps {
 export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({ isOpen, onClose }) => {
   const [step, setStep] = useState<'request' | 'reset' | 'success'>('request');
   const [emailOrPhone, setEmailOrPhone] = useState('');
+  const [otpCode, setOtpCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
+  const [infoMessage, setInfoMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
   if (!isOpen) return null;
 
-  const handleRequestSubmit = (e: React.FormEvent) => {
+  const handleRequestSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (!emailOrPhone.trim()) {
-      setError('Please enter your registered student email or mobile number.');
+    setInfoMessage('');
+    const target = emailOrPhone.trim();
+    if (!target || !target.includes('@')) {
+      setError('Please enter a valid registered student email address.');
       return;
     }
     setIsLoading(true);
-    setTimeout(() => {
-      setIsLoading(false);
+    try {
+      const res = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: target }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        setError(data.error || data.message || 'Unable to send reset code.');
+        return;
+      }
+      setInfoMessage(data.message || `Verification code sent to ${target}`);
       setStep('reset');
-    }, 700);
+    } catch (err: any) {
+      setError(err?.message || 'Network error while requesting password reset.');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  const handleResetSubmit = (e: React.FormEvent) => {
+  const handleResetSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    if (!otpCode.trim() || otpCode.trim().length < 6) {
+      setError('Please enter the 6-digit verification code sent to your email.');
+      return;
+    }
     if (!newPassword || newPassword.length < 6) {
       setError('Password must be at least 6 characters.');
       return;
@@ -42,18 +64,38 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({ isOpen
       return;
     }
     setIsLoading(true);
-    setTimeout(() => {
-      setIsLoading(false);
+    try {
+      const res = await fetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: emailOrPhone.trim(),
+          code: otpCode.trim(),
+          newPassword,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        setError(data.error || data.message || 'Could not reset password.');
+        return;
+      }
       setStep('success');
-    }, 700);
+    } catch (err: any) {
+      setError(err?.message || 'Network error while resetting password.');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const handleFinish = () => {
     onClose();
     setStep('request');
     setEmailOrPhone('');
+    setOtpCode('');
     setNewPassword('');
     setConfirmPassword('');
+    setError('');
+    setInfoMessage('');
   };
 
   return (
@@ -122,8 +164,22 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({ isOpen
         {step === 'reset' && (
           <form onSubmit={handleResetSubmit} className="mt-4 space-y-4">
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              A temporary authorization token was verified for <strong className="text-slate-700 dark:text-slate-200">{emailOrPhone}</strong>. Choose a strong new password.
+              {infoMessage || `Enter the 6-digit code sent to ${emailOrPhone} and choose a strong new password.`}
             </p>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                6-Digit Verification Code
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                placeholder="Enter 6-digit OTP"
+                value={otpCode}
+                onChange={(e) => setOtpCode(e.target.value)}
+                className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-blue-500"
+              />
+            </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 New Password

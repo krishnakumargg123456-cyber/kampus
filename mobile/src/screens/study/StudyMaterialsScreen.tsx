@@ -136,14 +136,18 @@ export const StudyMaterialsScreen = () => {
       Alert.alert('Missing Title', 'Please give this material a title.');
       return;
     }
+    if (!selectedFile?.uri) {
+      Alert.alert('File Required', 'Please pick a PDF, PPT, or document file before uploading.');
+      return;
+    }
 
     setUploading(true);
     try {
-      const fileName = selectedFile?.name || `${uploadTitle.trim().replace(/\s+/g, '_')}.pdf`;
+      const fileName = selectedFile.name || `${uploadTitle.trim().replace(/\s+/g, '_')}.pdf`;
       const ext = fileName.split('.').pop()?.toUpperCase() || 'PDF';
-      const sizeStr = selectedFile?.size
+      const sizeStr = selectedFile.size
         ? `${(selectedFile.size / (1024 * 1024)).toFixed(1)} MB`
-        : '1.2 MB';
+        : 'Unknown size';
 
       await materialsApi.uploadMaterial(
         {
@@ -152,7 +156,7 @@ export const StudyMaterialsScreen = () => {
           fileName,
           fileType: ext,
           fileSize: sizeStr,
-          fileUri: selectedFile?.uri || 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf',
+          fileUri: selectedFile.uri,
           uploadedBy: user?.fullName || 'Student',
         },
         token,

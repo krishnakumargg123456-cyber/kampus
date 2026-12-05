@@ -4,6 +4,7 @@ import type { Express, Request, Response } from 'express';
 import path from 'path';
 import jwt from 'jsonwebtoken';
 import { verifyToken } from '@clerk/backend';
+import { verifyBearerToken, extractAuthenticatedUserId } from './middleware/auth.ts';
 import { dispatchNotification } from './notificationsBackend.ts';
 import type {
   CommunityGroup,
@@ -397,29 +398,14 @@ function saveDb(db: CommunityState): void {
 }
 
 async function resolveAuthenticatedUserId(req: Request): Promise<string> {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.slice(7).trim();
-    if (token) {
-      if (CLERK_SECRET_KEY) {
-        try {
-          const verified = await verifyToken(token, { secretKey: CLERK_SECRET_KEY });
-          if (verified?.sub) return String(verified.sub);
-        } catch {}
-      }
-      try {
-        const decoded = jwt.decode(token) as any;
-        if (decoded && (decoded.sub || decoded.userId)) {
-          return String(decoded.sub || decoded.userId);
-        }
-      } catch {}
-    }
+  const verified = await verifyBearerToken(req.headers.authorization);
+  if (verified?.userId) {
+    return verified.userId;
   }
-  const hUid = req.headers['x-user-id'] || req.headers['x-clerk-user-id'];
-  if (typeof hUid === 'string' && hUid.trim()) return hUid.trim();
-  const qUid = req.body?.userId || req.body?.authorId || req.query?.userId;
-  if (typeof qUid === 'string' && qUid.trim()) return qUid.trim();
-  return '';
+  const uid = extractAuthenticatedUserId(req, '');
+  if (uid) return uid;
+  const authorFallback = req.body?.authorId;
+  return typeof authorFallback === 'string' && authorFallback.trim() ? authorFallback.trim() : '';
 }
 
 function isCommunityVisibleToUser(group: CommunityGroup, userId: string): boolean {
@@ -834,7 +820,7 @@ export function registerCommunityBackend(app: Express): void {
   // ============================================================================
   // 4. POSTS CRUD, REACTIONS, POLLS, SAVED POSTS, DRAFTS
   // ============================================================================
-  app.post('/api/community/post', async (req: Request, res: Response): Promise<void> => {
+  const handleCreatePost = async (req: Request, res: Response): Promise<void> => {
     try {
       const userId = (await resolveAuthenticatedUserId(req)) || 'usr_live_student';
       if (!checkRateLimit(`post_${userId}`, 20, 60000)) {
@@ -983,7 +969,10 @@ export function registerCommunityBackend(app: Express): void {
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }
-  });
+  };
+
+  app.post('/api/community/post', handleCreatePost);
+  app.post('/api/community/posts', handleCreatePost);
 
   app.patch('/api/community/post/:id', async (req: Request, res: Response): Promise<void> => {
     const userId = await resolveAuthenticatedUserId(req);
@@ -1081,6 +1070,8 @@ export function registerCommunityBackend(app: Express): void {
 
   app.post('/api/community/post/:id/upvote', handleReactOrUpvote);
   app.post('/api/community/post/:id/react', handleReactOrUpvote);
+  app.post('/api/community/posts/:id/like', handleReactOrUpvote);
+  app.post('/api/community/posts/:id/react', handleReactOrUpvote);
 
   app.post('/api/community/post/:id/save', async (req: Request, res: Response): Promise<void> => {
     const userId = await resolveAuthenticatedUserId(req);
@@ -2074,5 +2065,87 @@ export function registerCommunityBackend(app: Express): void {
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }
+  });
+
+  app.get('/api/community/posts', async (req: Request, res: Response): Promise<void> => {
+    const userId = (await resolveAuthenticatedUserId(req)) || 'student_default';
+    const db = loadDb();
+    const posts = filterVisiblePosts(db, userId);
+    res.json({ success: true, count: posts.length, posts, data: posts });
+  });
+
+  app.get('/api/community/posts/:id', (req: Request, res: Response): void => {
+    const db = loadDb();
+    const post = db.posts.find((p) => p.id === req.params.id);
+    if (!post) {
+      res.status(404).json({ success: false, error: 'Post not found.' });
+      return;
+    }
+    res.json({ success: true, post, data: post });
+  });
+
+  app.get('/api/community/posts/:id/comments', (req: Request, res: Response): void => {
+    const db = loadDb();
+    const post = db.posts.find((p) => p.id === req.params.id);
+    if (!post) {
+      res.status(404).json({ success: false, error: 'Post not found.' });
+      return;
+    }
+    const comments = post.comments || [];
+    res.json({ success: true, comments, answers: post.answers || [], totalComments: comments.length });
+  });
+
+  app.post('/api/community/posts/:id/comments', async (req: Request, res: Response): Promise<void> => {
+    const userId = (await resolveAuthenticatedUserId(req)) || 'usr_live_student';
+    const { authorName, authorAvatar, authorCourse, content, parentId } = req.body || {};
+    if (!String(content || '').trim()) {
+      res.status(400).json({ success: false, error: 'Comment content cannot be empty.' });
+      return;
+    }
+    const db = loadDb();
+    const post = db.posts.find((p) => p.id === req.params.id);
+    if (!post) {
+      res.status(404).json({ success: false, error: 'Post not found.' });
+      return;
+    }
+    const newComment = {
+      id: 'com_' + Date.now().toString(36) + '_' + crypto.randomBytes(2).toString('hex'),
+      parentId: parentId ? String(parentId) : undefined,
+      authorId: userId,
+      authorName: String(authorName || db.profilesByUser?.[userId]?.name || 'Campus Scholar'),
+      authorAvatar: authorAvatar || db.profilesByUser?.[userId]?.avatarUrl || '',
+      authorCourse: String(authorCourse || db.profilesByUser?.[userId]?.course || 'Student'),
+      content: String(content).trim().slice(0, 2000),
+      createdAt: new Date().toISOString(),
+      upvoterIds: [],
+    };
+    if (!post.comments) post.comments = [];
+    post.comments.push(newComment);
+    saveDb(db);
+    res.status(201).json({ success: true, comment: newComment });
+  });
+
+  app.post('/api/community/reports', async (req: Request, res: Response): Promise<void> => {
+    const userId = (await resolveAuthenticatedUserId(req)) || 'student_default';
+    const { targetType, targetId, targetTitle, reason, details } = req.body || {};
+    if (!targetId || !reason) {
+      res.status(400).json({ success: false, error: 'targetId and reason are required.' });
+      return;
+    }
+    const db = loadDb();
+    const report: SafetyReport = {
+      id: 'rep_' + Date.now().toString(36),
+      targetType: targetType || 'post',
+      targetId: String(targetId),
+      targetTitle: String(targetTitle || 'Reported Item'),
+      reporterId: userId,
+      reason: String(reason) as SafetyReport['reason'],
+      details: String(details || '').slice(0, 1000),
+      status: 'Submitted',
+      createdAt: new Date().toISOString(),
+    };
+    db.reports.unshift(report);
+    saveDb(db);
+    res.status(201).json({ success: true, report: { ...report, reporterId: undefined } });
   });
 }

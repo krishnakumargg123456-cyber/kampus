@@ -5,6 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import jwt from 'jsonwebtoken';
 import { WebSocket, WebSocketServer } from 'ws';
+import { extractAuthenticatedUserId } from './middleware/auth.ts';
 import type {
   AggregatedReminder,
   AnnouncementAudienceType,
@@ -1046,31 +1047,86 @@ export function registerNotificationsBackend(app: Express): WebSocketServer {
     return res.json({ affected, notifications: db.notifications.filter((n) => n.userId === uid) });
   });
 
-  // 5. Notification Preferences & Quiet Hours & Digest
-  app.put('/api/notifications/preferences', (req: Request, res: Response) => {
-    const { userId, preferences } = req.body || {};
-    const uid = String(userId || '').trim();
+  // 5. Notification Preferences & Quiet Hours & Digest (PUT & PATCH + Mobile schema compat)
+  const handleUpdatePreferences = (req: Request, res: Response) => {
+    const body = req.body || {};
+    const uid = String(body.userId || '').trim() || getUid(req);
+    const preferences = body.preferences || (body.categories || body.channels ? body : null);
     if (!uid || !preferences) {
       return res.status(400).json({ message: 'userId and preferences are required.' });
     }
     const current = ensurePreferences(db, uid);
+
+    const mappedModules: any = {
+      ...current.modules,
+      ...(preferences.modules || {}),
+    };
+    if (body.categories) {
+      if (body.categories.Academic !== undefined) {
+        mappedModules.academic = {
+          ...mappedModules.academic,
+          studyReminders: Boolean(body.categories.Academic),
+          assignmentUpdates: Boolean(body.categories.Academic),
+        };
+      }
+      if (body.categories.Campus !== undefined) {
+        mappedModules.events = {
+          ...mappedModules.events,
+          eventReminders: Boolean(body.categories.Campus),
+        };
+      }
+      if (body.categories.Community !== undefined) {
+        mappedModules.community = {
+          ...mappedModules.community,
+          replies: Boolean(body.categories.Community),
+          mentions: Boolean(body.categories.Community),
+        };
+      }
+      if (body.categories.Market !== undefined) {
+        mappedModules.market = {
+          ...mappedModules.market,
+          buyerInquiries: Boolean(body.categories.Market),
+          offers: Boolean(body.categories.Market),
+        };
+      }
+      if (body.categories.Career !== undefined) {
+        mappedModules.career = {
+          ...mappedModules.career,
+          applicationReminders: Boolean(body.categories.Career),
+          opportunityUpdates: Boolean(body.categories.Career),
+        };
+      }
+      if (body.categories.System !== undefined) {
+        mappedModules.system = {
+          ...mappedModules.system,
+          serviceUpdates: Boolean(body.categories.System),
+        };
+      }
+    }
+
+    const mappedChannels: any = {
+      ...current.channels,
+      ...(preferences.channels || {}),
+    };
+    if (body.channels?.push !== undefined) {
+      mappedChannels.browserPush = Boolean(body.channels.push);
+    }
+    if (body.channels?.email !== undefined) {
+      mappedChannels.email = Boolean(body.channels.email);
+    }
+
     const next: NotificationPreferences = {
       ...current,
       ...preferences,
       userId: uid,
       modules: {
-        ...current.modules,
-        ...(preferences.modules || {}),
+        ...mappedModules,
         system: {
-          ...current.modules.system,
-          ...(preferences.modules?.system || {}),
+          ...mappedModules.system,
           securityAlerts: true, // Strictly enforced mandatory policy
         },
       },
-      channels: {
-        ...current.channels,
-        ...(preferences.channels || {}),
-      },
+      channels: mappedChannels,
       quietHours: {
         ...current.quietHours,
         ...(preferences.quietHours || {}),
@@ -1083,8 +1139,10 @@ export function registerNotificationsBackend(app: Express): WebSocketServer {
     };
     db.preferencesByUser[uid] = next;
     saveDb(db);
-    return res.json({ preferences: next, channelCapabilities: getChannelCapabilities() });
-  });
+    return res.json({ success: true, preferences: next, channelCapabilities: getChannelCapabilities() });
+  };
+  app.put('/api/notifications/preferences', handleUpdatePreferences);
+  app.patch('/api/notifications/preferences', handleUpdatePreferences);
 
   // 6. Push Subscription Management
   app.post('/api/notifications/push-subscription', (req: Request, res: Response) => {
@@ -1312,28 +1370,8 @@ export function registerNotificationsBackend(app: Express): WebSocketServer {
     return res.json({ announcement: ann });
   });
 
-  // Helper to extract authenticated user
-  const getUid = (req: Request): string => {
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.split(' ')[1];
-      try {
-        const decoded = jwt.decode(token) as any;
-        if (decoded && (decoded.sub || decoded.userId)) {
-          return decoded.sub || decoded.userId;
-        }
-      } catch {}
-    }
-    const headerUserId = req.headers['x-user-id'] || req.headers['x-clerk-user-id'];
-    if (headerUserId && typeof headerUserId === 'string' && headerUserId.trim().length > 0) {
-      return headerUserId.trim();
-    }
-    const queryUid = req.query.userId || req.body?.userId;
-    if (queryUid && typeof queryUid === 'string' && queryUid.trim().length > 0) {
-      return queryUid.trim();
-    }
-    return 'student_default';
-  };
+  // Helper to extract verified authenticated user
+  const getUid = (req: Request): string => extractAuthenticatedUserId(req, 'student_default');
 
   // Helper to seed realistic default notifications if user has 0 items
   const seedDefaultNotificationsForUser = (uid: string) => {
@@ -1554,38 +1592,61 @@ export function registerNotificationsBackend(app: Express): WebSocketServer {
     return res.json({ success: true, clearedCount });
   });
 
-  // 19. Get Preferences
+  // 19. Get Preferences (including mobile-compatible categories & channels view)
   app.get('/api/notifications/preferences', (req: Request, res: Response) => {
     const uid = getUid(req);
     const prefs = ensurePreferences(db, uid);
-    return res.json({ preferences: prefs });
+    const compat = {
+      ...prefs,
+      categories: {
+        Academic: Boolean(prefs.modules?.academic?.studyReminders ?? true),
+        Campus: Boolean(prefs.modules?.events?.eventReminders ?? true),
+        Community: Boolean(prefs.modules?.community?.replies ?? true),
+        Market: Boolean(prefs.modules?.market?.buyerInquiries ?? true),
+        Career: Boolean(prefs.modules?.career?.applicationReminders ?? true),
+        System: Boolean(prefs.modules?.system?.serviceUpdates ?? true),
+      },
+      channels: {
+        ...prefs.channels,
+        push: Boolean(prefs.channels?.browserPush ?? true),
+        email: Boolean(prefs.channels?.email ?? false),
+      },
+    };
+    return res.json({ preferences: compat });
   });
 
-  // 20. Register Push Token (Mobile Expo / FCM)
-  app.post('/api/notifications/push-token', (req: Request, res: Response) => {
+  // 20. Register Push / Device Token (Mobile Expo / FCM)
+  const handleRegisterDeviceToken = (req: Request, res: Response) => {
     const uid = getUid(req);
-    const { token, platform } = req.body || {};
-    if (!token) return res.status(400).json({ message: 'Token is required.' });
+    const { token, deviceToken, platform } = req.body || {};
+    const resolvedToken = token || deviceToken;
+    if (!resolvedToken) return res.status(400).json({ message: 'Token is required.' });
 
-    const existingIdx = db.pushSubscriptions.findIndex((s) => s.userId === uid && (s as any).deviceToken === token);
+    const existingIdx = db.pushSubscriptions.findIndex(
+      (s) => s.userId === uid && ((s as any).deviceToken === resolvedToken || s.endpointLabel === resolvedToken)
+    );
     const now = new Date().toISOString();
     if (existingIdx >= 0) {
       db.pushSubscriptions[existingIdx].updatedAt = now;
+      db.pushSubscriptions[existingIdx].active = true;
     } else {
       db.pushSubscriptions.push({
         id: `sub_${crypto.randomUUID().slice(0, 8)}`,
         userId: uid,
-        endpointLabel: token,
+        deviceToken: resolvedToken,
+        endpointLabel: resolvedToken,
         deviceLabel: platform ? `${platform} Device` : 'Mobile Device',
         permissionState: 'granted',
         platform: platform || 'mobile',
         active: true,
         updatedAt: now,
-      });
+      } as any);
     }
     saveDb(db);
     return res.json({ success: true, registered: true });
-  });
+  };
+  app.post('/api/notifications/push-token', handleRegisterDeviceToken);
+  app.post('/api/notifications/device-token', handleRegisterDeviceToken);
 
   // Store global emitter for server-side dispatch
   (globalThis as any).__kampusEmitToUser = emitToUser;
@@ -1638,6 +1699,33 @@ export function dispatchNotification(params: {
 
   if (typeof (globalThis as any).__kampusEmitToUser === 'function') {
     (globalThis as any).__kampusEmitToUser(userId, { type: 'notification:created', notification: notif });
+  }
+
+  // Forward to Expo Push Service for active ExponentPushToken devices if enabled
+  const prefs = db.preferencesByUser[userId];
+  const pushAllowed = prefs?.channels?.browserPush !== false;
+  const expoTokens = (db.pushSubscriptions || [])
+    .filter((s: any) => s.userId === userId && s.active)
+    .map((s: any) => String(s.deviceToken || s.endpointLabel || ''))
+    .filter((tok) => tok.startsWith('ExponentPushToken[') || tok.startsWith('ExpoPushToken['));
+
+  if (pushAllowed && expoTokens.length > 0 && typeof fetch === 'function') {
+    const messages = expoTokens.map((to) => ({
+      to,
+      sound: 'default',
+      title: notif.title,
+      body: notif.description,
+      data: { notificationId: notif.id, route: notif.linkRoute || 'Notifications' },
+    }));
+    fetch('https://exp.host/--/api/v2/push/send', {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(messages),
+      signal: AbortSignal.timeout(5000),
+    }).catch(() => {});
   }
 
   return notif;

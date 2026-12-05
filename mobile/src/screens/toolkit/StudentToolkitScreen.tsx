@@ -13,6 +13,7 @@ import {
   Platform,
   StatusBar as RNStatusBar,
 } from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Calculator,
@@ -60,7 +61,7 @@ import {
 } from 'lucide-react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { Spacing, BorderRadius, Typography, Shadows } from '../../theme/tokens';
-import { useAuth } from '@clerk/clerk-expo';
+import { useAuth } from '../../context/AuthContext';
 import { toolkitApi, type ToolkitToolMeta } from '../../services/toolkitApi';
 import {
   evaluateScientificExpression,
@@ -125,18 +126,17 @@ const MOBILE_TOOLS: MobileToolItem[] = [
 export const StudentToolkitScreen = () => {
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
-  const { getToken, userId } = useAuth();
+  const { user, token } = useAuth();
+  const userId = user?.userId || null;
   const topPadding = Math.max(insets.top, Platform.OS === 'android' ? (RNStatusBar.currentHeight || 28) : 44) + 8;
 
   // Active Main Tab
   const [activeTab, setActiveTab] = useState<'tasks' | 'pomodoro' | 'locker' | 'rewards' | 'tools'>('tasks');
+  const [loadingData, setLoadingData] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  // --- Tasks State ---
-  const [tasks, setTasks] = useState<any[]>([
-    { id: 't1', title: 'Revise Graph Dijkstra Algorithm for Lab Test', subject: 'CS301', priority: 'high', completed: true },
-    { id: 't2', title: 'Submit Operating Systems Lab Assignment 4', subject: 'CS303', priority: 'high', completed: false },
-    { id: 't3', title: 'Prepare 10-slide deck for Hackathon Pitch', subject: 'Project', priority: 'medium', completed: false },
-  ]);
+  // --- Tasks State (live backend) ---
+  const [tasks, setTasks] = useState<any[]>([]);
   const [taskFilter, setTaskFilter] = useState<'all' | 'pending' | 'completed'>('all');
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskSubject, setNewTaskSubject] = useState('');
@@ -147,59 +147,24 @@ export const StudentToolkitScreen = () => {
   const [timerMode, setTimerMode] = useState<'focus' | 'shortBreak' | 'longBreak'>('focus');
   const [timerSeconds, setTimerSeconds] = useState(25 * 60);
   const [timerRunning, setTimerRunning] = useState(false);
-  const [pomodoroStats, setPomodoroStats] = useState({ totalSessionsCompleted: 4, totalFocusMinutes: 100 });
+  const [pomodoroStats, setPomodoroStats] = useState({ totalSessionsCompleted: 0, totalFocusMinutes: 0 });
 
-  // --- Locker Vault State ---
-  const [lockerDocs, setLockerDocs] = useState<any[]>([
-    {
-      id: 'doc_id',
-      title: 'Official Student College ID Card',
-      category: 'ID & Verification',
-      fileFormat: 'PDF',
-      fileSizeBytes: 1420000,
-      uploadedAt: new Date().toISOString(),
-      tags: ['ID', 'University', 'Verified'],
-    },
-    {
-      id: 'doc_sem',
-      title: 'Semester 4 Consolidated Grade Report',
-      category: 'Academics',
-      fileFormat: 'PDF',
-      fileSizeBytes: 2150000,
-      uploadedAt: new Date().toISOString(),
-      tags: ['Grades', 'Academic', 'SGPA'],
-    },
-    {
-      id: 'doc_cert',
-      title: 'National Hackathon Participation Certificate',
-      category: 'Certificates',
-      fileFormat: 'PNG',
-      fileSizeBytes: 850000,
-      uploadedAt: new Date().toISOString(),
-      tags: ['Hackathon', 'Certificate'],
-    },
-  ]);
-  const [lockerSummary, setLockerSummary] = useState<any>({ usedFormatted: '4.4 MB', quotaFormatted: '100 MB' });
+  // --- Locker Vault State (live encrypted vault) ---
+  const [lockerDocs, setLockerDocs] = useState<any[]>([]);
+  const [lockerSummary, setLockerSummary] = useState<any>({ usedFormatted: '0 MB', quotaFormatted: '100 MB' });
   const [showAddDocModal, setShowAddDocModal] = useState(false);
   const [newDocTitle, setNewDocTitle] = useState('');
   const [newDocCategory, setNewDocCategory] = useState('Academics');
+  const [pickedVaultFile, setPickedVaultFile] = useState<{ name: string; uri: string; base64Data?: string } | null>(null);
 
-  // --- Rewards State ---
+  // --- Rewards State (live wallet & achievements) ---
   const [rewardsWallet, setRewardsWallet] = useState<any>({
-    currentBalance: 1450,
-    currentTier: 'Silver Scholar Level 3',
-    pointsToNextTier: 350,
+    currentBalance: 0,
+    currentTier: 'Campus Starter',
+    pointsToNextTier: 100,
   });
-  const [rewardsAchievements, setRewardsAchievements] = useState<any[]>([
-    { id: 'ach_1', title: 'Deep Focus Master', description: 'Complete 10 Pomodoro focus sessions', icon: 'Timer', earnedPoints: 100, unlocked: true },
-    { id: 'ach_2', title: 'Locker Guardian', description: 'Safely encrypt 3 essential documents', icon: 'ShieldCheck', earnedPoints: 75, unlocked: true },
-    { id: 'ach_3', title: '7-Day Academic Streak', description: 'Maintain daily campus productivity', icon: 'Flame', earnedPoints: 150, unlocked: true },
-  ]);
-  const [rewardsHistory, setRewardsHistory] = useState<any[]>([
-    { id: 'tx_1', actionName: 'Completed 25m Pomodoro Focus Session', points: 25, date: 'Today' },
-    { id: 'tx_2', actionName: 'Encrypted Academic Transcript to Vault', points: 20, date: 'Yesterday' },
-    { id: 'tx_3', actionName: 'Verified Study Room Participation', points: 30, date: '2 days ago' },
-  ]);
+  const [rewardsAchievements, setRewardsAchievements] = useState<any[]>([]);
+  const [rewardsHistory, setRewardsHistory] = useState<any[]>([]);
 
   // --- Tools & Search State ---
   const [searchQuery, setSearchQuery] = useState('');
@@ -209,32 +174,43 @@ export const StudentToolkitScreen = () => {
   const [activeToolId, setActiveToolId] = useState<string | null>(null);
 
   // Load Data from Backend
-  useEffect(() => {
-    let isMounted = true;
-    async function loadData() {
-      try {
-        const token = await getToken();
-        const [favs, prodData, lockerData, rewData] = await Promise.all([
-          toolkitApi.getFavorites(token, userId).catch(() => []),
-          toolkitApi.getProductivityBootstrap(token, userId).catch(() => null),
-          toolkitApi.getLockerBootstrap(token, userId).catch(() => null),
-          toolkitApi.getRewardsBootstrap(token, userId).catch(() => null),
-        ]);
-        if (isMounted) {
-          if (favs?.length) setFavorites(favs);
-          if (prodData?.tasks?.length) setTasks(prodData.tasks);
-          if (prodData?.pomodoroStats) setPomodoroStats(prodData.pomodoroStats);
-          if (lockerData?.documents?.length) setLockerDocs(lockerData.documents);
-          if (lockerData?.summary) setLockerSummary(lockerData.summary);
-          if (rewData?.wallet) setRewardsWallet(rewData.wallet);
-          if (rewData?.achievements?.length) setRewardsAchievements(rewData.achievements);
-          if (rewData?.history?.length) setRewardsHistory(rewData.history);
-        }
-      } catch {}
+  const fetchToolkitData = async () => {
+    setLoadingData(true);
+    setLoadError(null);
+    try {
+      const [favs, prodData, lockerData, rewData] = await Promise.all([
+        toolkitApi.getFavorites(token, userId).catch(() => []),
+        toolkitApi.getProductivityBootstrap(token, userId).catch(() => null),
+        toolkitApi.getLockerBootstrap(token, userId).catch(() => null),
+        toolkitApi.getRewardsBootstrap(token, userId).catch(() => null),
+      ]);
+      setFavorites(favs || []);
+      if (prodData) {
+        setTasks(prodData.tasks || []);
+        if (prodData.pomodoroStats) setPomodoroStats(prodData.pomodoroStats);
+      }
+      if (lockerData) {
+        setLockerDocs(lockerData.documents || []);
+        if (lockerData.summary) setLockerSummary(lockerData.summary);
+      }
+      if (rewData) {
+        if (rewData.wallet) setRewardsWallet(rewData.wallet);
+        setRewardsAchievements(rewData.achievements || []);
+        setRewardsHistory(rewData.history || []);
+      }
+      if (!prodData && !lockerData && !rewData) {
+        setLoadError('Unable to reach Student Toolkit services. Tap Retry.');
+      }
+    } catch (err: any) {
+      setLoadError(err?.message || 'Unable to load toolkit data.');
+    } finally {
+      setLoadingData(false);
     }
-    loadData();
-    return () => { isMounted = false; };
-  }, [userId]);
+  };
+
+  useEffect(() => {
+    void fetchToolkitData();
+  }, [token, userId]);
 
   // Focus Timer Countdown Effect
   useEffect(() => {
@@ -253,7 +229,6 @@ export const StudentToolkitScreen = () => {
             if (timerMode === 'focus') {
               (async () => {
                 try {
-                  const token = await getToken();
                   const updated = await toolkitApi.completePomodoroSession(25, token, userId);
                   if (updated?.stats) setPomodoroStats(updated.stats);
                   else {
@@ -264,7 +239,7 @@ export const StudentToolkitScreen = () => {
                   }
                   setRewardsWallet((w: any) => ({
                     ...w,
-                    currentBalance: (w?.currentBalance || 1450) + 25,
+                    currentBalance: (w?.currentBalance || 0) + 25,
                   }));
                 } catch {
                   setPomodoroStats((s) => ({
@@ -290,9 +265,11 @@ export const StudentToolkitScreen = () => {
     const updated = { ...task, completed: !task.completed };
     setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)));
     try {
-      const token = await getToken();
       await toolkitApi.updateTask(task.id, { completed: updated.completed }, token, userId);
-    } catch {}
+    } catch {
+      setTasks((prev) => prev.map((t) => (t.id === task.id ? task : t)));
+      Alert.alert('Sync Failed', 'Could not update task status on server.');
+    }
   };
 
   const handleAddTask = async () => {
@@ -313,43 +290,79 @@ export const StudentToolkitScreen = () => {
     setNewTaskSubject('');
     setShowAddTaskModal(false);
     try {
-      const token = await getToken();
       const saved = await toolkitApi.saveTask(tempTask, token, userId);
       if (saved?.id) {
         setTasks((prev) => prev.map((t) => (t.id === tempTask.id ? saved : t)));
       }
-    } catch {}
+    } catch {
+      setTasks((prev) => prev.filter((t) => t.id !== tempTask.id));
+      Alert.alert('Save Failed', 'Could not save task to server. Please retry.');
+    }
   };
 
   const handleDeleteTask = async (id: string) => {
+    const prevTasks = tasks;
     setTasks((prev) => prev.filter((t) => t.id !== id));
     try {
-      const token = await getToken();
       await toolkitApi.deleteTask(id, token, userId);
-    } catch {}
+    } catch {
+      setTasks(prevTasks);
+      Alert.alert('Delete Failed', 'Could not remove task from server.');
+    }
   };
 
   // Locker Handlers
+  const handlePickVaultFile = async () => {
+    try {
+      const res = await DocumentPicker.getDocumentAsync({
+        type: ['application/pdf', 'image/png', 'image/jpeg'],
+        copyToCacheDirectory: true,
+      });
+      if (!res.canceled && res.assets?.length) {
+        const asset = res.assets[0];
+        const response = await fetch(asset.uri);
+        const blob = await response.blob();
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          setPickedVaultFile({
+            name: asset.name || 'document.pdf',
+            uri: asset.uri,
+            base64Data: typeof reader.result === 'string' ? reader.result : undefined,
+          });
+          if (!newDocTitle.trim()) {
+            setNewDocTitle((asset.name || 'Document').replace(/\.[^/.]+$/, ''));
+          }
+        };
+        reader.readAsDataURL(blob);
+      }
+    } catch (err: any) {
+      Alert.alert('File Selection Error', err?.message || 'Unable to select file.');
+    }
+  };
+
   const handleAddLockerDoc = async () => {
     if (!newDocTitle.trim()) {
       Alert.alert('Required', 'Please enter a document title.');
       return;
     }
-    const tempDoc = {
+    const payload = {
       title: newDocTitle.trim(),
       category: newDocCategory,
-      format: 'PDF',
+      format: pickedVaultFile?.name.split('.').pop()?.toUpperCase() || 'PDF',
+      fileName: pickedVaultFile?.name,
+      base64Data: pickedVaultFile?.base64Data,
+      ownerName: user?.fullName || 'Student',
       tags: ['Verified Student Document'],
     };
-    setShowAddDocModal(false);
-    setNewDocTitle('');
     try {
-      const token = await getToken();
-      const saved = await toolkitApi.addLockerDocument(tempDoc, token, userId);
+      const saved = await toolkitApi.addLockerDocument(payload, token, userId);
       setLockerDocs((prev) => [saved, ...prev]);
-      Alert.alert('Saved to Vault! 🔒', 'Document securely encrypted with AES-256 and added to your locker.');
-    } catch {
-      Alert.alert('Notice', 'Document stored in local encrypted cache.');
+      setShowAddDocModal(false);
+      setNewDocTitle('');
+      setPickedVaultFile(null);
+      Alert.alert('Saved to Vault', 'Document securely encrypted with AES-256 and stored in your vault.');
+    } catch (err: any) {
+      Alert.alert('Upload Failed', err?.message || 'Could not encrypt and store document on server.');
     }
   };
 
@@ -360,11 +373,14 @@ export const StudentToolkitScreen = () => {
         text: 'Delete',
         style: 'destructive',
         onPress: async () => {
+          const prevDocs = lockerDocs;
           setLockerDocs((prev) => prev.filter((d) => d.id !== id));
           try {
-            const token = await getToken();
             await toolkitApi.deleteLockerDocument(id, token, userId);
-          } catch {}
+          } catch (err: any) {
+            setLockerDocs(prevDocs);
+            Alert.alert('Delete Failed', err?.message || 'Could not remove document from vault.');
+          }
         },
       },
     ]);
@@ -376,19 +392,13 @@ export const StudentToolkitScreen = () => {
     const newFavs = isFav ? favorites.filter((id) => id !== toolId) : [...favorites, toolId];
     setFavorites(newFavs);
     try {
-      const token = await getToken();
       await toolkitApi.toggleFavorite(toolId, isFav, token, userId);
     } catch {}
   };
 
   const handleOpenTool = (toolId: string) => {
     setActiveToolId(toolId);
-    (async () => {
-      try {
-        const token = await getToken();
-        await toolkitApi.recordHistory(toolId, undefined, token, userId);
-      } catch {}
-    })();
+    void toolkitApi.recordHistory(toolId, undefined, token, userId).catch(() => {});
   };
 
   const copyToClipboard = (text: string) => {
@@ -971,7 +981,7 @@ export const StudentToolkitScreen = () => {
                 style={[styles.inputBox, { backgroundColor: colors.surfaceElevated, borderColor: colors.border, color: colors.text, marginBottom: 14 }]}
               />
               <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textSecondary, marginBottom: 4 }}>Category</Text>
-              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 20 }}>
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
                 {['Academics', 'ID & Verification', 'Certificates'].map((cat) => (
                   <TouchableOpacity
                     key={cat}
@@ -987,6 +997,15 @@ export const StudentToolkitScreen = () => {
                   </TouchableOpacity>
                 ))}
               </View>
+              <TouchableOpacity
+                style={[styles.outlineBtn, { borderColor: colors.border, marginBottom: 16, paddingVertical: 10, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }]}
+                onPress={handlePickVaultFile}
+              >
+                <FileText size={16} color={colors.primary} />
+                <Text style={{ color: colors.text, fontSize: 13, fontWeight: '600' }} numberOfLines={1}>
+                  {pickedVaultFile ? `Selected: ${pickedVaultFile.name}` : 'Attach PDF / Image File (Optional)'}
+                </Text>
+              </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.addDocBtn, { backgroundColor: colors.primary }]}
                 onPress={handleAddLockerDoc}
@@ -1021,7 +1040,21 @@ export const StudentToolkitScreen = () => {
                 {activeToolId === 'sgpa-calc' && <SgpaCalculatorMobile />}
                 {activeToolId === 'percentage-calc' && <PercentageCalculatorMobile />}
                 {activeToolId === 'pomodoro-timer' && <PomodoroMobile />}
-                {activeToolId === 'todo-list' && <TodoListMobile />}
+                {activeToolId === 'todo-list' && (
+                  <TodoListMobile
+                    tasks={tasks}
+                    onAdd={async (title: string) => {
+                      const saved = await toolkitApi.saveTask(
+                        { id: `task_${Date.now()}`, title, subject: 'Quick Task', priority: 'medium', completed: false, createdAt: new Date().toISOString() },
+                        token,
+                        userId
+                      );
+                      setTasks((p) => [saved || { id: `task_${Date.now()}`, title, completed: false }, ...p]);
+                    }}
+                    onToggle={(task: any) => void handleToggleTask(task)}
+                    onDelete={(id: string) => void handleDeleteTask(id)}
+                  />
+                )}
                 {activeToolId === 'word-counter' && <WordCounterMobile />}
                 {activeToolId === 'case-converter' && <CaseConverterMobile copyToClipboard={copyToClipboard} />}
                 {activeToolId === 'text-cleaner' && <TextCleanerMobile copyToClipboard={copyToClipboard} />}
@@ -1314,18 +1347,20 @@ const PomodoroMobile: React.FC = () => {
   );
 };
 
-const TodoListMobile: React.FC = () => {
+const TodoListMobile: React.FC<{
+  tasks: any[];
+  onAdd: (title: string) => Promise<void>;
+  onToggle: (task: any) => void;
+  onDelete: (id: string) => void;
+}> = ({ tasks, onAdd, onToggle, onDelete }) => {
   const { colors } = useTheme();
-  const [tasks, setTasks] = useState([
-    { id: '1', title: 'Complete Lab Viva preparation', done: false },
-    { id: '2', title: 'Review DBMS Normalization notes', done: true },
-  ]);
   const [input, setInput] = useState('');
 
-  const add = () => {
-    if (!input.trim()) return;
-    setTasks((p) => [...p, { id: Date.now().toString(), title: input.trim(), done: false }]);
+  const add = async () => {
+    const clean = input.trim();
+    if (!clean) return;
     setInput('');
+    await onAdd(clean).catch(() => Alert.alert('Error', 'Could not save task to server.'));
   };
 
   return (
@@ -1342,22 +1377,25 @@ const TodoListMobile: React.FC = () => {
         </TouchableOpacity>
       </View>
 
-      {tasks.map((t) => (
-        <View key={t.id} style={[styles.rowItem, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}>
-          <TouchableOpacity
-            onPress={() => setTasks((p) => p.map((item) => (item.id === t.id ? { ...item, done: !item.done } : item)))}
-            style={{ marginRight: 10 }}
-          >
-            {t.done ? <CheckSquare size={20} color={colors.success} /> : <View style={[styles.squareBox, { borderColor: colors.textMuted }]} />}
-          </TouchableOpacity>
-          <Text style={{ flex: 1, color: t.done ? colors.textMuted : colors.text, textDecorationLine: t.done ? 'line-through' : 'none', fontSize: 13 }}>
-            {t.title}
-          </Text>
-          <TouchableOpacity onPress={() => setTasks((p) => p.filter((item) => item.id !== t.id))}>
-            <Trash2 size={16} color={colors.textMuted} />
-          </TouchableOpacity>
-        </View>
-      ))}
+      {tasks.length === 0 ? (
+        <Text style={{ color: colors.textMuted, fontSize: 13, textAlign: 'center', paddingVertical: 16 }}>
+          No tasks yet. Add your first academic task above.
+        </Text>
+      ) : (
+        tasks.map((t) => (
+          <View key={t.id} style={[styles.rowItem, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}>
+            <TouchableOpacity onPress={() => onToggle(t)} style={{ marginRight: 10 }}>
+              {t.completed ? <CheckSquare size={20} color={colors.success} /> : <View style={[styles.squareBox, { borderColor: colors.textMuted }]} />}
+            </TouchableOpacity>
+            <Text style={{ flex: 1, color: t.completed ? colors.textMuted : colors.text, textDecorationLine: t.completed ? 'line-through' : 'none', fontSize: 13 }}>
+              {t.title}
+            </Text>
+            <TouchableOpacity onPress={() => onDelete(t.id)}>
+              <Trash2 size={16} color={colors.textMuted} />
+            </TouchableOpacity>
+          </View>
+        ))
+      )}
     </View>
   );
 };

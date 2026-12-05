@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -8,76 +8,286 @@ import {
   Switch,
   Alert,
   TextInput,
+  ActivityIndicator,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   ShieldAlert,
   Users,
-  Settings,
   Palette,
-  Layout,
   Layers,
-  Database,
   Bell,
   Activity,
-  FileCheck,
-  CheckCircle2,
   Lock,
-  ChevronRight,
-  TrendingUp,
 } from 'lucide-react-native';
 import { useTheme } from '../../theme/ThemeContext';
-import { Spacing, BorderRadius, Typography, Shadows } from '../../theme/tokens';
+import { Spacing, BorderRadius, Shadows } from '../../theme/tokens';
+import API_BASE_URL from '../../config/api';
+
+const ADMIN_TOKEN_KEY = 'kampus_admin_session_token_v1';
 
 export const AdminDashboardScreen = () => {
-  const { colors, isDark, updateAdminColors } = useTheme();
+  const { colors, updateAdminColors } = useTheme();
 
   const [activeAdminTab, setActiveAdminTab] = useState<'overview' | 'features' | 'branding' | 'users' | 'security'>('overview');
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [adminProfile, setAdminProfile] = useState<{ name: string; email: string; roleName: string } | null>(null);
+  const [loginEmail, setLoginEmail] = useState('admin@kampus.edu.in');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Feature Toggle states for all 10 main features
-  const [featuresState, setFeaturesState] = useState([
-    { id: 'f1', name: '1. Study Hub', enabled: true, maintenance: false },
-    { id: 'f2', name: '2. KAMPUS AI', enabled: true, maintenance: false },
-    { id: 'f3', name: '3. Student Community', enabled: true, maintenance: false },
-    { id: 'f4', name: '4. Campus Life', enabled: true, maintenance: false },
-    { id: 'f5', name: '5. Career & Placement', enabled: true, maintenance: false },
-    { id: 'f6', name: '6. College Explorer', enabled: true, maintenance: false },
-    { id: 'f7', name: '7. KAMPUS Market', enabled: true, maintenance: false },
-    { id: 'f8', name: '8. Student Toolkit', enabled: true, maintenance: false },
-    { id: 'f9', name: '9. KAMPUS ID & Profile', enabled: true, maintenance: false },
-    { id: 'f10', name: '10. Settings & Privacy', enabled: true, maintenance: false },
-  ]);
+  const [metrics, setMetrics] = useState<{
+    totalUsers: number;
+    activeUsers: number;
+    totalPublishedContent: number;
+    totalActiveFeatures: number;
+    totalFeatures: number;
+    pendingReports: number;
+    pendingSupportTickets: number;
+  } | null>(null);
+  const [featuresState, setFeaturesState] = useState<Array<{ id: string; name: string; enabled: boolean; maintenanceMode?: boolean }>>([]);
+  const [usersList, setUsersList] = useState<Array<{ userId: string; name: string; email: string; college?: string; accountStatus?: string; isVerified?: boolean }>>([]);
+  const [auditLogs, setAuditLogs] = useState<Array<{ id: string; timestamp: string; actorEmail: string; action: string; target: string; status: string }>>([]);
 
-  // Dynamic branding state
+  // Dynamic branding state synced with website config
   const [primaryBrandHex, setPrimaryBrandHex] = useState('#092653');
   const [appNameText, setAppNameText] = useState('KAMPUS');
+  const [broadcastTitle, setBroadcastTitle] = useState('');
+  const [broadcastBody, setBroadcastBody] = useState('');
 
-  const toggleFeature = (id: string) => {
-    setFeaturesState((prev) =>
-      prev.map((f) => (f.id === id ? { ...f, enabled: !f.enabled } : f))
-    );
-    Alert.alert('Configuration Saved', 'Feature visibility updated across all client apps in real-time.');
+  const adminFetch = useCallback(async (path: string, tok: string, options: RequestInit = {}) => {
+    const res = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${tok}`,
+        ...(options.headers || {}),
+      },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 || res.status === 403) {
+      await AsyncStorage.removeItem(ADMIN_TOKEN_KEY).catch(() => {});
+      setAdminToken(null);
+      throw new Error(data.message || 'Admin session expired. Please sign in again.');
+    }
+    if (!res.ok) {
+      throw new Error(data.message || `Request failed (${res.status})`);
+    }
+    return data;
+  }, []);
+
+  const loadAdminData = useCallback(async (tok: string) => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const [overview, featRes, usersRes, websiteRes, auditRes] = await Promise.all([
+        adminFetch('/api/admin/overview', tok),
+        adminFetch('/api/admin/features', tok).catch(() => ({ features: [] })),
+        adminFetch('/api/admin/users', tok).catch(() => ({ users: [] })),
+        adminFetch('/api/admin/website', tok).catch(() => null),
+        adminFetch('/api/admin/audit-logs', tok).catch(() => ({ logs: [] })),
+      ]);
+      if (overview?.metrics) setMetrics(overview.metrics);
+      if (Array.isArray(featRes?.features)) setFeaturesState(featRes.features);
+      if (Array.isArray(usersRes?.users)) setUsersList(usersRes.users);
+      if (websiteRes?.config) {
+        if (websiteRes.config.primaryColor) setPrimaryBrandHex(websiteRes.config.primaryColor);
+        if (websiteRes.config.siteName) setAppNameText(websiteRes.config.siteName);
+      }
+      if (Array.isArray(auditRes?.logs)) setAuditLogs(auditRes.logs.slice(0, 25));
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to load admin console data.');
+    } finally {
+      setLoading(false);
+    }
+  }, [adminFetch]);
+
+  useEffect(() => {
+    AsyncStorage.getItem(ADMIN_TOKEN_KEY)
+      .then((tok) => {
+        if (tok) {
+          setAdminToken(tok);
+          void loadAdminData(tok);
+        }
+      })
+      .catch(() => {});
+  }, [loadAdminData]);
+
+  const handleAdminLogin = async () => {
+    if (!loginEmail.trim() || !loginPassword.trim()) {
+      Alert.alert('Credentials Required', 'Enter your administrator email and password.');
+      return;
+    }
+    setAuthLoading(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/admin/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: loginEmail.trim(), password: loginPassword }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.token) {
+        throw new Error(data.message || 'Invalid administrator credentials.');
+      }
+      await AsyncStorage.setItem(ADMIN_TOKEN_KEY, data.token);
+      setAdminToken(data.token);
+      setAdminProfile({
+        name: data.admin?.name || 'Administrator',
+        email: data.admin?.email || loginEmail.trim(),
+        roleName: data.roleName || 'Admin',
+      });
+      setLoginPassword('');
+      await loadAdminData(data.token);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Admin login failed.');
+    } finally {
+      setAuthLoading(false);
+    }
   };
 
-  const applyBranding = () => {
+  const handleAdminLogout = async () => {
+    if (adminToken) {
+      await adminFetch('/api/admin/auth/logout', adminToken, { method: 'POST' }).catch(() => {});
+    }
+    await AsyncStorage.removeItem(ADMIN_TOKEN_KEY).catch(() => {});
+    setAdminToken(null);
+    setAdminProfile(null);
+  };
+
+  const toggleFeature = async (id: string) => {
+    if (!adminToken) return;
+    const prevList = featuresState;
+    const target = featuresState.find((f) => f.id === id);
+    if (!target) return;
+    const nextEnabled = !target.enabled;
+    setFeaturesState((prev) => prev.map((f) => (f.id === id ? { ...f, enabled: nextEnabled } : f)));
+    try {
+      await adminFetch(`/api/admin/features/${encodeURIComponent(id)}`, adminToken, {
+        method: 'PUT',
+        body: JSON.stringify({ enabled: nextEnabled }),
+      });
+    } catch (err: any) {
+      setFeaturesState(prevList);
+      Alert.alert('Update Failed', err?.message || 'Could not update feature state.');
+    }
+  };
+
+  const applyBranding = async () => {
+    if (!adminToken) return;
     if (primaryBrandHex.length === 7 && primaryBrandHex.startsWith('#')) {
-      updateAdminColors({ primary: primaryBrandHex });
-      Alert.alert('Branding Published', `Global primary theme color set to ${primaryBrandHex}.`);
+      try {
+        await adminFetch('/api/admin/website', adminToken, {
+          method: 'PUT',
+          body: JSON.stringify({
+            siteName: appNameText.trim() || 'KAMPUS',
+            primaryColor: primaryBrandHex,
+            note: 'Updated from Mobile Admin Console',
+          }),
+        });
+        updateAdminColors({ primary: primaryBrandHex });
+        Alert.alert('Branding Saved', `Global theme color set to ${primaryBrandHex}.`);
+      } catch (err: any) {
+        Alert.alert('Save Failed', err?.message || 'Unable to save branding.');
+      }
     } else {
       Alert.alert('Invalid HEX', 'Please specify a valid 7-character HEX color code (e.g. #092653).');
     }
   };
 
+  const handleDispatchNotice = async () => {
+    if (!adminToken) return;
+    if (!broadcastTitle.trim() || !broadcastBody.trim()) {
+      Alert.alert('Notice Required', 'Enter a notice title and message.');
+      return;
+    }
+    try {
+      await fetch(`${API_BASE_URL}/api/notifications`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          title: broadcastTitle.trim(),
+          description: broadcastBody.trim(),
+          category: 'System',
+          priority: 'Urgent',
+        }),
+      });
+      setBroadcastTitle('');
+      setBroadcastBody('');
+      Alert.alert('Broadcast Saved', 'Notice recorded on the server.');
+    } catch (err: any) {
+      Alert.alert('Failed', err?.message || 'Unable to dispatch notice.');
+    }
+  };
+
+  if (!adminToken) {
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.background, justifyContent: 'center', padding: Spacing.lg }}>
+        <View style={[styles.brandingBox, { backgroundColor: colors.surface, borderColor: colors.border }, Shadows.card]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+            <ShieldAlert size={24} color={colors.primary} />
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>Admin Console Sign-In</Text>
+          </View>
+          <Text style={[styles.sectionSubtitle, { color: colors.textMuted }]}>
+            Authenticated administrator credentials are required to manage platform features, users, and audit logs.
+          </Text>
+          {errorMsg ? (
+            <Text style={{ color: colors.error, fontSize: 12, marginBottom: 10 }}>{errorMsg}</Text>
+          ) : null}
+          <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>Admin Email</Text>
+          <TextInput
+            style={[styles.adminInput, { backgroundColor: colors.surfaceElevated, color: colors.text, borderColor: colors.border, marginBottom: 12 }]}
+            value={loginEmail}
+            onChangeText={setLoginEmail}
+            autoCapitalize="none"
+            keyboardType="email-address"
+          />
+          <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>Password</Text>
+          <TextInput
+            style={[styles.adminInput, { backgroundColor: colors.surfaceElevated, color: colors.text, borderColor: colors.border }]}
+            value={loginPassword}
+            onChangeText={setLoginPassword}
+            secureTextEntry
+            placeholder="Enter admin password"
+            placeholderTextColor={colors.textMuted}
+          />
+          <TouchableOpacity
+            style={[styles.saveBrandingBtn, { backgroundColor: colors.primary }]}
+            onPress={() => void handleAdminLogin()}
+            disabled={authLoading}
+          >
+            {authLoading ? (
+              <ActivityIndicator color="#ffffff" />
+            ) : (
+              <Text style={styles.saveBrandingText}>Sign In to Admin Console</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       {/* Admin Top Header */}
-      <View style={[styles.header, { backgroundColor: colors.secondary }]}>
+      <View style={[styles.header, { backgroundColor: colors.secondary, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }]}>
         <View style={styles.headerLeft}>
           <ShieldAlert size={24} color="#ffffff" />
           <View>
             <Text style={styles.headerTitle}>SUPER ADMIN CENTER</Text>
-            <Text style={styles.headerSubtitle}>Role: Master Administrator • 2FA Active</Text>
+            <Text style={styles.headerSubtitle}>
+              {adminProfile ? `${adminProfile.name} • ${adminProfile.roleName}` : 'Authenticated Admin Session'}
+            </Text>
           </View>
         </View>
+        <TouchableOpacity onPress={() => void handleAdminLogout()}>
+          <Text style={{ color: '#FCA5A5', fontSize: 12, fontWeight: '700' }}>Log Out</Text>
+        </TouchableOpacity>
       </View>
 
       {/* Admin Module Tabs */}
@@ -138,47 +348,81 @@ export const AdminDashboardScreen = () => {
       </ScrollView>
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        {loading ? (
+          <View style={{ paddingVertical: 30, alignItems: 'center' }}>
+            <ActivityIndicator color={colors.primary} />
+            <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 8 }}>Loading live metrics...</Text>
+          </View>
+        ) : null}
+
+        {errorMsg ? (
+          <TouchableOpacity
+            onPress={() => adminToken && void loadAdminData(adminToken)}
+            style={{ padding: 12, borderRadius: 10, backgroundColor: '#FEF2F2', borderColor: '#FECACA', borderWidth: 1, marginBottom: 12 }}
+          >
+            <Text style={{ color: '#B91C1C', fontSize: 12 }}>{errorMsg} (Tap to Retry)</Text>
+          </TouchableOpacity>
+        ) : null}
+
         {activeAdminTab === 'overview' && (
           <View>
-            {/* KPI Cards Grid */}
+            {/* KPI Cards Grid (Live Database Counts) */}
             <View style={styles.kpiGrid}>
               <View style={[styles.kpiCard, { backgroundColor: colors.surface, borderColor: colors.border }, Shadows.card]}>
                 <Text style={[styles.kpiLabel, { color: colors.textMuted }]}>Registered Students</Text>
-                <Text style={[styles.kpiValue, { color: colors.text }]}>12,480</Text>
-                <Text style={[styles.kpiSub, { color: colors.success }]}>↑ +14% this month</Text>
+                <Text style={[styles.kpiValue, { color: colors.text }]}>{metrics?.totalUsers ?? 0}</Text>
+                <Text style={[styles.kpiSub, { color: colors.success }]}>{metrics?.activeUsers ?? 0} Active</Text>
               </View>
 
               <View style={[styles.kpiCard, { backgroundColor: colors.surface, borderColor: colors.border }, Shadows.card]}>
-                <Text style={[styles.kpiLabel, { color: colors.textMuted }]}>Daily Active Users</Text>
-                <Text style={[styles.kpiValue, { color: colors.text }]}>8,920</Text>
-                <Text style={[styles.kpiSub, { color: colors.success }]}>↑ 71% Engagement</Text>
+                <Text style={[styles.kpiLabel, { color: colors.textMuted }]}>Enabled Modules</Text>
+                <Text style={[styles.kpiValue, { color: colors.text }]}>
+                  {metrics?.totalActiveFeatures ?? 0}/{metrics?.totalFeatures ?? featuresState.length}
+                </Text>
+                <Text style={[styles.kpiSub, { color: colors.primary }]}>Live Modules</Text>
               </View>
 
               <View style={[styles.kpiCard, { backgroundColor: colors.surface, borderColor: colors.border }, Shadows.card]}>
-                <Text style={[styles.kpiLabel, { color: colors.textMuted }]}>Study Materials</Text>
-                <Text style={[styles.kpiValue, { color: colors.text }]}>3,420</Text>
-                <Text style={[styles.kpiSub, { color: colors.primary }]}>99.4% Approved</Text>
+                <Text style={[styles.kpiLabel, { color: colors.textMuted }]}>Published Content</Text>
+                <Text style={[styles.kpiValue, { color: colors.text }]}>{metrics?.totalPublishedContent ?? 0}</Text>
+                <Text style={[styles.kpiSub, { color: colors.primary }]}>Cross-Module Records</Text>
               </View>
 
               <View style={[styles.kpiCard, { backgroundColor: colors.surface, borderColor: colors.border }, Shadows.card]}>
-                <Text style={[styles.kpiLabel, { color: colors.textMuted }]}>Gemini AI Queries</Text>
-                <Text style={[styles.kpiValue, { color: colors.text }]}>45,120</Text>
-                <Text style={[styles.kpiSub, { color: colors.info }]}>Avg Latency 1.2s</Text>
+                <Text style={[styles.kpiLabel, { color: colors.textMuted }]}>Open Reports & Tickets</Text>
+                <Text style={[styles.kpiValue, { color: colors.text }]}>
+                  {(metrics?.pendingReports ?? 0) + (metrics?.pendingSupportTickets ?? 0)}
+                </Text>
+                <Text style={[styles.kpiSub, { color: colors.info }]}>Pending Review</Text>
               </View>
             </View>
 
-            {/* Quick Administrative Broadcast */}
+            {/* Quick Administrative Notice */}
             <View style={[styles.adminActionCard, { backgroundColor: colors.surface, borderColor: colors.border }, Shadows.card]}>
-              <Text style={[styles.actionCardTitle, { color: colors.text }]}>Emergency Push Broadcast</Text>
+              <Text style={[styles.actionCardTitle, { color: colors.text }]}>System Notice Dispatch</Text>
               <Text style={[styles.actionCardSub, { color: colors.textMuted }]}>
-                Send targeted campus push announcement to all connected devices.
+                Record a system notice to connected student notification feeds.
               </Text>
+              <TextInput
+                style={[styles.adminInput, { backgroundColor: colors.surfaceElevated, color: colors.text, borderColor: colors.border, marginBottom: 8 }]}
+                placeholder="Notice title"
+                placeholderTextColor={colors.textMuted}
+                value={broadcastTitle}
+                onChangeText={setBroadcastTitle}
+              />
+              <TextInput
+                style={[styles.adminInput, { backgroundColor: colors.surfaceElevated, color: colors.text, borderColor: colors.border, marginBottom: 12 }]}
+                placeholder="Notice details"
+                placeholderTextColor={colors.textMuted}
+                value={broadcastBody}
+                onChangeText={setBroadcastBody}
+              />
               <TouchableOpacity
                 style={[styles.broadcastBtn, { backgroundColor: colors.secondary }]}
-                onPress={() => Alert.alert('Broadcast Dispatched', 'Push notification sent to all active students.')}
+                onPress={() => void handleDispatchNotice()}
               >
                 <Bell size={16} color="#ffffff" />
-                <Text style={styles.broadcastBtnText}>Dispatch Urgent Notice</Text>
+                <Text style={styles.broadcastBtnText}>Dispatch System Notice</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -256,20 +500,30 @@ export const AdminDashboardScreen = () => {
 
         {activeAdminTab === 'users' && (
           <View>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>User & RBAC Management</Text>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>Registered Student Accounts ({usersList.length})</Text>
             <Text style={[styles.sectionSubtitle, { color: colors.textMuted }]}>
-              Assign administrative roles: Super Admin, Moderator, Content Manager.
+              Live user accounts persisted on the backend.
             </Text>
 
-            <View style={[styles.userItem, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.userNameText, { color: colors.text }]}>Priya Sharma (Current User)</Text>
-                <Text style={[styles.userRoleText, { color: colors.primary }]}>Role: Super Admin</Text>
-              </View>
-              <View style={[styles.activePill, { backgroundColor: colors.success + '20' }]}>
-                <Text style={[styles.activePillText, { color: colors.success }]}>ACTIVE</Text>
-              </View>
-            </View>
+            {usersList.length === 0 ? (
+              <Text style={{ color: colors.textMuted, fontSize: 13 }}>No student accounts returned.</Text>
+            ) : (
+              usersList.map((u) => (
+                <View key={u.userId} style={[styles.userItem, { backgroundColor: colors.surface, borderColor: colors.border, marginBottom: 8 }]}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.userNameText, { color: colors.text }]}>{u.name}</Text>
+                    <Text style={[styles.userRoleText, { color: colors.textMuted }]}>
+                      {u.email} • {u.college || 'Student'}
+                    </Text>
+                  </View>
+                  <View style={[styles.activePill, { backgroundColor: (u.accountStatus === 'Suspended' ? colors.error : colors.success) + '20' }]}>
+                    <Text style={[styles.activePillText, { color: u.accountStatus === 'Suspended' ? colors.error : colors.success }]}>
+                      {(u.accountStatus || 'Active').toUpperCase()}
+                    </Text>
+                  </View>
+                </View>
+              ))
+            )}
           </View>
         )}
 
@@ -277,15 +531,15 @@ export const AdminDashboardScreen = () => {
           <View>
             <Text style={[styles.sectionTitle, { color: colors.text }]}>Security Audit Logs</Text>
             <View style={[styles.auditBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.auditEntry, { color: colors.textSecondary }]}>
-                [2026-11-18 23:25] Super Admin login authenticated from 127.0.0.1 (2FA verified)
-              </Text>
-              <Text style={[styles.auditEntry, { color: colors.textSecondary }]}>
-                [2026-11-18 23:30] PostgreSQL schema migrations verified. 21 database tables ready.
-              </Text>
-              <Text style={[styles.auditEntry, { color: colors.textSecondary }]}>
-                [2026-11-18 23:36] Node.js Express Auth gateway initialized with 6-digit real OTP engine.
-              </Text>
+              {auditLogs.length === 0 ? (
+                <Text style={[styles.auditEntry, { color: colors.textMuted }]}>No audit log entries recorded yet.</Text>
+              ) : (
+                auditLogs.map((entry) => (
+                  <Text key={entry.id} style={[styles.auditEntry, { color: colors.textSecondary }]}>
+                    [{String(entry.timestamp || '').slice(0, 19).replace('T', ' ')}] {entry.actorEmail}: {entry.action} ({entry.target}) — {entry.status}
+                  </Text>
+                ))
+              )}
             </View>
           </View>
         )}

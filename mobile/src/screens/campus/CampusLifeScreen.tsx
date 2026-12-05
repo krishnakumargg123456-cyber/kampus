@@ -62,6 +62,7 @@ export const CampusLifeScreen = ({ navigation }: any) => {
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'events' | 'clubs' | 'notices' | 'lostfound'>('events');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedEventCategory, setSelectedEventCategory] = useState('All');
@@ -90,6 +91,7 @@ export const CampusLifeScreen = ({ navigation }: any) => {
   const LF_CATEGORIES = ['Electronics', 'IDs & Cards', 'Books & Notes', 'Accessories', 'Keys', 'Other'];
 
   const fetchCampusLife = useCallback(async (isRefresh = false) => {
+    setLoadError(null);
     try {
       if (isRefresh) setRefreshing(true);
       else setLoading(true);
@@ -102,7 +104,7 @@ export const CampusLifeScreen = ({ navigation }: any) => {
       setOverview(overviewData);
       setUnreadNotifCount(unread);
     } catch (err: any) {
-      console.warn('Campus Life fetch error:', err.message);
+      setLoadError(err?.message || 'Unable to load Campus Life data.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -458,6 +460,15 @@ export const CampusLifeScreen = ({ navigation }: any) => {
       </View>
 
       {/* Main Content Body */}
+      {loadError ? (
+        <TouchableOpacity
+          onPress={() => void fetchCampusLife()}
+          style={{ marginHorizontal: 16, marginTop: 10, padding: 10, borderRadius: 10, backgroundColor: '#FEF2F2', borderColor: '#FECACA', borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
+        >
+          <Text style={{ color: '#B91C1C', fontSize: 12, flex: 1 }}>{loadError}</Text>
+          <Text style={{ color: '#F7941D', fontSize: 12, fontWeight: '700', marginLeft: 8 }}>Retry</Text>
+        </TouchableOpacity>
+      ) : null}
       {loading ? (
         <View style={styles.centerContainer}>
           <ActivityIndicator size="large" color={colors.primary} />

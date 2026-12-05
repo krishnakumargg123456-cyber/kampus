@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { ModuleStorage } from '../database/moduleStorage.ts';
 import { query, isDatabaseConnected } from '../database/db.ts';
+import { registerAdminSessionValidator } from './middleware/auth.ts';
 import type {
   AcademicCourseRecord,
   AcademicResourceRecord,
@@ -1697,6 +1698,20 @@ export function registerSuperAdminBackend(app: Express): void {
   // Seed file on boot if absent
   loadDb();
 
+  // Wire shared Admin Session validator for cross-module admin route protection
+  registerAdminSessionValidator((req: Request) => {
+    const db = loadDb();
+    const rawAuth = req.header('X-Admin-Token') || req.header('Authorization')?.replace(/^Bearer\s+/i, '') || '';
+    const verified = verifySessionToken(db, rawAuth.trim());
+    if (!verified) return { valid: false };
+    return {
+      valid: true,
+      adminId: verified.member.id,
+      email: verified.member.email,
+      roleName: verified.member.roleId,
+    };
+  });
+
   const requireAdminAuth =
     (requiredPermission?: AdminPermission, requireSuperAdminOnly = false) =>
     (req: Request, res: Response, next: NextFunction) => {
@@ -1977,7 +1992,7 @@ export function registerSuperAdminBackend(app: Express): void {
   // =========================================================
   // OVERVIEW, GLOBAL SEARCH & ANALYTICS
   // =========================================================
-  app.get('/api/admin/overview', requireAdminAuth('view'), (_req: Request, res: Response) => {
+  const handleAdminOverview = (_req: Request, res: Response) => {
     const db = loadDb();
     const users = aggregateUnifiedUsers(db);
     const content = aggregateUnifiedContent(db);
@@ -2005,7 +2020,8 @@ export function registerSuperAdminBackend(app: Express): void {
     const health = getSystemHealth(db);
     const integrations = getIntegrationStatuses();
 
-    res.json({
+    return res.json({
+      success: true,
       metrics: {
         totalUsers: users.length,
         activeUsers,
@@ -2018,18 +2034,68 @@ export function registerSuperAdminBackend(app: Express): void {
         pendingReports,
         pendingSupportTickets: openSupportTickets,
       },
+      kpis: {
+        totalUsers: users.length,
+        activeUsers,
+        suspendedUsers,
+        newRegistrations,
+        activeFeatures,
+        totalFeatures: db.features.length,
+        totalContentItems: content.length,
+        pendingReports,
+        openSupportTickets,
+        eventsCount: (eventsDb.events || []).length,
+      },
       featureBreakdown,
       recentUsers: users.slice(0, 6),
       recentContent: content.slice(0, 6),
       recentAuditLogs: db.auditLogs.slice(0, 12),
+      recentAudits: db.auditLogs.slice(0, 15),
       recentTickets: tickets.slice(0, 6),
       systemHealth: health,
+      health,
       integrationsSummary: {
         total: integrations.length,
         connected: integrations.filter((i) => i.connectionStatus === 'Connected').length,
         notConfigured: integrations.filter((i) => i.connectionStatus === 'Not Configured').length,
       },
     });
+  };
+
+  app.get('/api/admin/overview', requireAdminAuth('view'), handleAdminOverview);
+  app.get('/api/admin/dashboard', requireAdminAuth('view'), handleAdminOverview);
+
+  app.get('/api/admin/verifications', requireAdminAuth('view'), (_req: Request, res: Response) => {
+    const idDb = safeReadJson<any>(STORE_PATHS.kampusId) || { verificationRequests: [], cards: [] };
+    res.json({
+      success: true,
+      verifications: idDb.verificationRequests || [],
+      cards: idDb.cards || [],
+    });
+  });
+
+  app.patch('/api/admin/verifications/:id', requireAdminAuth('approve'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const idDb = safeReadJson<any>(STORE_PATHS.kampusId) || { verificationRequests: [], cards: [] };
+    const reqList = idDb.verificationRequests || [];
+    const target = reqList.find((r: any) => r.id === req.params.id || r.cardId === req.params.id);
+    if (!target) {
+      return res.status(404).json({ success: false, message: 'Verification request not found.' });
+    }
+    const status = req.body?.status === 'Rejected' ? 'Rejected' : 'Approved';
+    target.status = status;
+    target.reviewedBy = member.email;
+    target.reviewedAt = new Date().toISOString();
+    const card = (idDb.cards || []).find((c: any) => c.id === target.cardId || c.userId === target.userId);
+    if (card) {
+      card.verificationStatus = status === 'Approved' ? 'Verified' : 'Rejected';
+      card.updatedAt = target.reviewedAt;
+    }
+    writeJsonSafe(STORE_PATHS.kampusId, idDb);
+    appendAudit(db, member.email, member.roleId, `VERIFICATION_${status.toUpperCase()}`, req.params.id, 'Success');
+    saveDb(db);
+    return res.json({ success: true, verification: target, card });
   });
 
   app.get('/api/admin/analytics', requireAdminAuth('view'), (req: Request, res: Response) => {
@@ -2471,6 +2537,28 @@ export function registerSuperAdminBackend(app: Express): void {
     res.json({ users: aggregateUnifiedUsers(db) });
   });
 
+  app.get('/api/admin/users/:id', requireAdminAuth('view'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const found = aggregateUnifiedUsers(db).find((u) => u.userId === req.params.id);
+    if (!found) return res.status(404).json({ success: false, message: 'User not found.' });
+    return res.json({ success: true, user: found });
+  });
+
+  app.patch('/api/admin/users/:userId/status', requireAdminAuth('manage_users'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const uid = req.params.userId;
+    const status = req.body?.status === 'Suspended' || req.body?.accountStatus === 'Suspended' ? 'Suspended' : 'Active';
+    if (status === 'Suspended') {
+      if (!db.suspendedUserIds.includes(uid)) db.suspendedUserIds.push(uid);
+    } else {
+      db.suspendedUserIds = db.suspendedUserIds.filter((x) => x !== uid);
+    }
+    appendAudit(db, member.email, member.roleId, `USER_STATUS_${status.toUpperCase()}`, uid, 'Success');
+    saveDb(db);
+    return res.json({ success: true, userId: uid, accountStatus: status });
+  });
+
   app.patch('/api/admin/users/:userId', requireAdminAuth('manage_users'), (req: Request, res: Response) => {
     const db = loadDb();
     const member = (req as any).adminMember as AdminTeamMember;
@@ -2553,6 +2641,29 @@ export function registerSuperAdminBackend(app: Express): void {
   app.get('/api/admin/content', requireAdminAuth('view'), (_req: Request, res: Response) => {
     const db = loadDb();
     res.json({ items: aggregateUnifiedContent(db) });
+  });
+
+  app.patch('/api/admin/content/:id', requireAdminAuth('edit'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const id = req.params.id;
+    const prev = db.contentStatusOverrides[id] || { status: 'Published', featured: false };
+    if (req.body?.status) prev.status = req.body.status;
+    if (typeof req.body?.featured === 'boolean') prev.featured = req.body.featured;
+    db.contentStatusOverrides[id] = prev;
+    appendAudit(db, member.email, member.roleId, 'UPDATE_CONTENT_STATUS', id, 'Success', prev);
+    saveDb(db);
+    return res.json({ success: true, id, override: prev });
+  });
+
+  app.delete('/api/admin/content/:id', requireAdminAuth('delete'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const id = req.params.id;
+    db.contentStatusOverrides[id] = { status: 'Archived', featured: false };
+    appendAudit(db, member.email, member.roleId, 'ARCHIVE_CONTENT_ITEM', id, 'Success');
+    saveDb(db);
+    return res.json({ success: true, id, status: 'Archived' });
   });
 
   app.post('/api/admin/content/action', requireAdminAuth('approve'), (req: Request, res: Response) => {
@@ -3130,6 +3241,48 @@ export function registerSuperAdminBackend(app: Express): void {
   app.get('/api/admin/support', requireAdminAuth('view'), (_req: Request, res: Response) => {
     const db = loadDb();
     res.json({ tickets: aggregateSupportTickets(db), team: db.teamMembers });
+  });
+
+  app.get('/api/admin/reports', requireAdminAuth('view'), (_req: Request, res: Response) => {
+    const db = loadDb();
+    const reports = aggregateSupportTickets(db).filter(
+      (t) => t.type === 'Content Report' || t.type === 'Safety Report'
+    );
+    res.json({ success: true, reports });
+  });
+
+  app.patch('/api/admin/reports/:id', requireAdminAuth('edit'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const id = req.params.id;
+    const status = (req.body?.status || 'Resolved') as AdminSupportTicket['status'];
+    const tickets = aggregateSupportTickets(db);
+    const found = tickets.find((t) => t.id === id);
+    const now = new Date().toISOString();
+    const updated: AdminSupportTicket = found
+      ? { ...found, status, updatedAt: now }
+      : {
+          id,
+          sourceModule: 'Community & Safety',
+          type: 'Content Report',
+          subject: `Report ${id}`,
+          description: '',
+          requesterName: 'Student',
+          requesterId: 'student_default',
+          priority: 'Medium',
+          status,
+          assignedTo: member.email,
+          createdAt: now,
+          updatedAt: now,
+          internalNotes: [],
+          replies: [],
+        };
+    const idx = db.supportTickets.findIndex((t) => t.id === id);
+    if (idx >= 0) db.supportTickets[idx] = updated;
+    else db.supportTickets.unshift(updated);
+    appendAudit(db, member.email, member.roleId, 'UPDATE_REPORT_STATUS', id, 'Success', { status });
+    saveDb(db);
+    res.json({ success: true, report: updated });
   });
 
   app.post('/api/admin/support/:id/action', requireAdminAuth('edit'), (req: Request, res: Response) => {

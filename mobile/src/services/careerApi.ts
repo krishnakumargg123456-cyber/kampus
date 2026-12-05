@@ -1,4 +1,7 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import API_BASE_URL from '../config/api';
+
+const CAREER_CACHE_KEY = 'kampus_career_bootstrap_cache_v1';
 import type {
   CareerOpportunity,
   JobApplication,
@@ -145,10 +148,10 @@ const FALLBACK_CAREER: CareerBootstrapResponse = {
 };
 
 export const careerApi = {
-  async getBootstrap(token?: string | null, userId?: string | null): Promise<CareerBootstrapResponse> {
+  async getBootstrap(token?: string | null, userId?: string | null): Promise<CareerBootstrapResponse & { isOfflineCache?: boolean }> {
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000);
+      const timeoutId = setTimeout(() => controller.abort(), 8000);
 
       const res = await fetch(`${API_BASE_URL}/api/career/bootstrap`, {
         method: 'POST',
@@ -158,22 +161,28 @@ export const careerApi = {
       });
       clearTimeout(timeoutId);
 
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.opportunities && data.opportunities.length > 0) {
-          return {
-            opportunities: data.opportunities,
-            applications: data.applications || [],
-            savedOpportunityIds: data.savedOpportunityIds || [],
-            resumes: data.resumes && data.resumes.length > 0 ? data.resumes : FALLBACK_CAREER.resumes,
-            roadmap: data.roadmap || FALLBACK_CAREER.roadmap,
-            role: data.role || 'Student',
-          };
-        }
+      if (!res.ok) {
+        throw new Error(`Career server returned HTTP ${res.status}`);
       }
-      return FALLBACK_CAREER;
-    } catch {
-      return FALLBACK_CAREER;
+      const data = await res.json();
+      const payload: CareerBootstrapResponse = {
+        opportunities: Array.isArray(data?.opportunities) ? data.opportunities : [],
+        applications: Array.isArray(data?.applications) ? data.applications : [],
+        savedOpportunityIds: Array.isArray(data?.savedOpportunityIds) ? data.savedOpportunityIds : [],
+        resumes: Array.isArray(data?.resumes) ? data.resumes : [],
+        roadmap: data?.roadmap || FALLBACK_CAREER.roadmap,
+        role: data?.role || 'Student',
+      };
+      await AsyncStorage.setItem(CAREER_CACHE_KEY, JSON.stringify(payload)).catch(() => {});
+      return payload;
+    } catch (err) {
+      try {
+        const cached = await AsyncStorage.getItem(CAREER_CACHE_KEY);
+        if (cached) {
+          return { ...JSON.parse(cached), isOfflineCache: true };
+        }
+      } catch {}
+      throw err instanceof Error ? err : new Error('Unable to load Career data.');
     }
   },
 
@@ -233,6 +242,7 @@ export const careerApi = {
       headers: getHeaders(token, userId),
       body: JSON.stringify({
         userId,
+        versionName: title,
         title,
         summary,
         skills,
@@ -250,10 +260,10 @@ export const careerApi = {
     token?: string | null,
     userId?: string | null
   ): Promise<boolean> {
-    const res = await fetch(`${API_BASE_URL}/api/career/resumes/${resumeId}`, {
+    const uid = userId ? `?userId=${encodeURIComponent(userId)}` : '';
+    const res = await fetch(`${API_BASE_URL}/api/career/resumes/${encodeURIComponent(resumeId)}${uid}`, {
       method: 'DELETE',
       headers: getHeaders(token, userId),
-      body: JSON.stringify({ userId }),
     });
     if (!res.ok) {
       throw new Error('Failed to delete resume.');

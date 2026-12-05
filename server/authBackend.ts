@@ -750,11 +750,12 @@ export function registerAuthBackend(app: Express): void {
         lastSentAt: Date.now(),
       });
 
+      // Check PostgreSQL persistent OTP tokens for forgot_password
       if (isDatabaseConnected()) {
         try {
           const expiresDate = new Date(expiresAt);
           await query(
-            `INSERT INTO otp_tokens (identifier, token_hash, purpose, expires_at, attempts)
+            `INSERT INTO otp_tokens (email, code_hash, purpose, expires_at, attempts)
              VALUES ($1, $2, 'forgot_password', $3, 0)`,
             [normalizedEmail, codeHash, expiresDate.toISOString()]
           );
@@ -795,9 +796,9 @@ export function registerAuthBackend(app: Express): void {
       if (isDatabaseConnected()) {
         try {
           const otpRes = await query(
-            `SELECT id, token_hash, expires_at, attempts
+            `SELECT id, code_hash, expires_at, attempts
              FROM otp_tokens
-             WHERE identifier = $1 AND purpose = 'forgot_password'
+             WHERE email = $1 AND purpose = 'forgot_password'
              ORDER BY created_at DESC LIMIT 1`,
             [normalizedEmail]
           );
@@ -812,13 +813,13 @@ export function registerAuthBackend(app: Express): void {
               return;
             }
             const inputHash = hashString(code.trim());
-            if (inputHash !== row.token_hash) {
+            if (inputHash !== row.code_hash) {
               await query('UPDATE otp_tokens SET attempts = attempts + 1 WHERE id = $1', [row.id]);
               res.status(400).json({ success: false, error: 'Invalid reset code.' });
               return;
             }
             isValidResetCode = true;
-            await query("DELETE FROM otp_tokens WHERE identifier = $1 AND purpose = 'forgot_password'", [normalizedEmail]);
+            await query("DELETE FROM otp_tokens WHERE email = $1 AND purpose = 'forgot_password'", [normalizedEmail]);
           }
         } catch (dbErr: any) {
           console.warn('[Reset Password DB Check Notice]:', dbErr.message);

@@ -4,6 +4,7 @@ import type { Express, Request, Response } from 'express';
 import path from 'path';
 import jwt from 'jsonwebtoken';
 import { dispatchNotification } from './notificationsBackend.ts';
+import { extractAuthenticatedUserId } from './middleware/auth.ts';
 
 export interface CampusLifeEvent {
   id: string;
@@ -394,25 +395,7 @@ function saveDb(db: CampusLifeDatabase): void {
 }
 
 function getAuthenticatedUserId(req: Request): string {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.split(' ')[1];
-    try {
-      const decoded = jwt.decode(token) as any;
-      if (decoded && (decoded.sub || decoded.userId)) {
-        return decoded.sub || decoded.userId;
-      }
-    } catch {}
-  }
-  const headerUserId = req.headers['x-user-id'] || req.headers['x-clerk-user-id'];
-  if (headerUserId && typeof headerUserId === 'string' && headerUserId.trim().length > 0) {
-    return headerUserId.trim();
-  }
-  const queryUid = req.query.userId || req.body?.userId;
-  if (queryUid && typeof queryUid === 'string' && queryUid.trim().length > 0) {
-    return queryUid.trim();
-  }
-  return 'student_default';
+  return extractAuthenticatedUserId(req, 'student_default');
 }
 
 export function registerCampusLifeBackend(app: Express) {
@@ -749,6 +732,79 @@ export function registerCampusLifeBackend(app: Express) {
   // 7. Announcements List
   app.get('/api/campus-life/announcements', (_req: Request, res: Response) => {
     return res.json({ announcements: db.announcements, count: db.announcements.length });
+  });
+
+  // REST aliases for /api/campus/*
+  app.get('/api/campus/events', (_req: Request, res: Response) => {
+    return res.json({ success: true, events: db.events });
+  });
+
+  app.get('/api/campus/events/:id', (req: Request, res: Response) => {
+    const ev = db.events.find((e) => e.id === req.params.id);
+    if (!ev) return res.status(404).json({ success: false, message: 'Event not found.' });
+    return res.json({ success: true, event: ev });
+  });
+
+  app.post('/api/campus/events/:id/register', (req: Request, res: Response) => {
+    const uid = getAuthenticatedUserId(req);
+    const ev = db.events.find((e) => e.id === req.params.id);
+    if (!ev) return res.status(404).json({ success: false, message: 'Event not found.' });
+    const existingReg = db.registrations.find(
+      (r) => r.eventId === ev.id && r.userId === uid && r.status === 'Confirmed'
+    );
+    if (!existingReg) {
+      if (!ev.registrationOpen) {
+        return res.status(400).json({ success: false, message: 'Registrations are closed for this event.' });
+      }
+      if (ev.registeredCount >= ev.capacity) {
+        return res.status(400).json({ success: false, message: 'This event has reached full seating capacity.' });
+      }
+      db.registrations.push({
+        id: `reg_${crypto.randomUUID().slice(0, 10)}`,
+        eventId: ev.id,
+        userId: uid,
+        userName: String(req.body?.userName || 'KAMPUS Student'),
+        userEmail: req.body?.userEmail ? String(req.body.userEmail) : undefined,
+        registeredAt: new Date().toISOString(),
+        status: 'Confirmed',
+      });
+      ev.registeredCount += 1;
+      saveDb(db);
+    }
+    return res.json({
+      success: true,
+      event: {
+        ...ev,
+        isRegistered: true,
+        spotsLeft: Math.max(0, ev.capacity - ev.registeredCount),
+      },
+    });
+  });
+
+  app.delete('/api/campus/events/:id/register', (req: Request, res: Response) => {
+    const uid = getAuthenticatedUserId(req);
+    const ev = db.events.find((e) => e.id === req.params.id);
+    if (!ev) return res.status(404).json({ success: false, message: 'Event not found.' });
+    const regIndex = db.registrations.findIndex(
+      (r) => r.eventId === ev.id && r.userId === uid && r.status === 'Confirmed'
+    );
+    if (regIndex !== -1) {
+      db.registrations[regIndex].status = 'Cancelled';
+      ev.registeredCount = Math.max(0, ev.registeredCount - 1);
+      saveDb(db);
+    }
+    return res.json({
+      success: true,
+      event: {
+        ...ev,
+        isRegistered: false,
+        spotsLeft: Math.max(0, ev.capacity - ev.registeredCount),
+      },
+    });
+  });
+
+  app.get('/api/campus/announcements', (_req: Request, res: Response) => {
+    return res.json({ success: true, announcements: db.announcements, count: db.announcements.length });
   });
 
   // 8. Lost & Found List

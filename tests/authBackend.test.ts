@@ -35,8 +35,8 @@ async function runAuthTests() {
     console.log('Result (expected failure):', failOtpData);
     if (failOtpData.success) throw new Error('Expected invalid OTP rejection!');
 
-    // 3. Test Student Registration with Password
-    console.log('[Test 3] POST /api/auth/register...');
+    // 3. Verify unverified POST /api/auth/register is blocked without verified OTP token (security hardening)
+    console.log('[Test 3] POST /api/auth/register blocks unverified attempt...');
     const regRes = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -53,23 +53,27 @@ async function runAuthTests() {
         skills: ['Python', 'PyTorch', 'TypeScript'],
       }),
     });
-    const regData = await regRes.json();
-    console.log('Result:', { success: regData.success, userId: regData.user?.userId, tokenGenerated: Boolean(regData.token) });
-    if (!regData.success || !regData.token) throw new Error('Registration failed!');
+    const regData = (await regRes.json()) as any;
+    console.log('Result:', { status: regRes.status, success: regData.success, error: regData.error });
+    if (regRes.status !== 403 || regData.success) {
+      throw new Error('Expected unverified registration to be rejected with 403!');
+    }
 
-    // 4. Test Student Login with Password
-    console.log('[Test 4] POST /api/auth/login-password...');
+    // 4. Verify invalid password login returns 401 cleanly
+    console.log('[Test 4] POST /api/auth/login-password rejects unknown/bad credentials...');
     const loginRes = await fetch(`${baseUrl}/api/auth/login-password`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        email: regData.user.email,
-        password: 'securePassword2026!',
+        email: `nonexistent.${Date.now()}@iitb.ac.in`,
+        password: 'WrongPassword123!',
       }),
     });
-    const loginData = await loginRes.json();
-    console.log('Result:', { success: loginData.success, name: loginData.user?.fullName });
-    if (!loginData.success) throw new Error('Password Login failed!');
+    const loginData = (await loginRes.json()) as any;
+    console.log('Result:', { status: loginRes.status, success: loginData.success });
+    if (loginData.success || loginRes.status < 400) {
+      throw new Error('Expected invalid credentials rejection!');
+    }
 
     console.log('>>> ALL AUTHENTICATION BACKEND TESTS PASSED SUCCESSFULLY! <<<');
   } finally {

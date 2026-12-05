@@ -3,6 +3,7 @@ import type { Express, Request, Response } from 'express';
 import path from 'path';
 import jwt from 'jsonwebtoken';
 import { ModuleStorage } from '../database/moduleStorage.ts';
+import { extractAuthenticatedUserId } from './middleware/auth.ts';
 
 export interface ToolkitItemMeta {
   id: string;
@@ -380,36 +381,63 @@ function saveDb(db: ToolkitDatabase): void {
 }
 
 export function getAuthenticatedUserId(req: Request): string {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.split(' ')[1];
-    try {
-      const decoded = jwt.decode(token) as any;
-      if (decoded && (decoded.sub || decoded.userId)) {
-        return decoded.sub || decoded.userId;
-      }
-    } catch {}
-  }
-  const headerUserId = req.headers['x-user-id'] || req.headers['x-clerk-user-id'];
-  if (headerUserId && typeof headerUserId === 'string' && headerUserId.trim().length > 0) {
-    return headerUserId.trim();
-  }
-  const queryUid = req.query.userId || req.body?.userId;
-  if (queryUid && typeof queryUid === 'string' && queryUid.trim().length > 0) {
-    return queryUid.trim();
-  }
-  return 'student_default';
+  return extractAuthenticatedUserId(req, 'student_default');
 }
 
 export function registerStudentToolkitBackend(app: Express) {
-  // 1. GET /api/toolkit/tools - Catalog of all tools
-  app.get('/api/toolkit/tools', (_req: Request, res: Response) => {
+  // 1. GET /api/toolkit & /api/toolkit/tools - Catalog of all tools
+  const handleGetTools = (_req: Request, res: Response) => {
     const db = loadDb();
     return res.json({
       success: true,
       data: db.tools,
       totalCount: db.tools.length,
     });
+  };
+  app.get('/api/toolkit', handleGetTools);
+  app.get('/api/toolkit/tools', handleGetTools);
+
+  app.get('/api/toolkit/saved', (req: Request, res: Response) => {
+    const userId = getAuthenticatedUserId(req);
+    const db = loadDb();
+    const userFavorites = db.favorites
+      .filter((f) => f.userId === userId)
+      .map((f) => f.toolId);
+    return res.json({
+      success: true,
+      favorites: userFavorites,
+      tools: db.tools.filter((t) => userFavorites.includes(t.id)),
+    });
+  });
+
+  app.post('/api/toolkit/saved', (req: Request, res: Response) => {
+    const userId = getAuthenticatedUserId(req);
+    const { toolId } = req.body || {};
+    if (!toolId) return res.status(400).json({ success: false, message: 'toolId is required.' });
+    const db = loadDb();
+    if (!db.favorites.some((f) => f.userId === userId && f.toolId === toolId)) {
+      db.favorites.unshift({
+        id: `fav_${crypto.randomUUID().slice(0, 8)}`,
+        userId,
+        toolId,
+        createdAt: new Date().toISOString(),
+      } as any);
+      saveDb(db);
+    }
+    return res.json({
+      success: true,
+      favorites: db.favorites.filter((f) => f.userId === userId).map((f) => f.toolId),
+    });
+  });
+
+  app.get('/api/toolkit/:id', (req: Request, res: Response, next) => {
+    if (['tools', 'favorites', 'history', 'preferences', 'productivity', 'saved'].includes(req.params.id)) {
+      return next();
+    }
+    const db = loadDb();
+    const tool = db.tools.find((t) => t.id === req.params.id);
+    if (!tool) return res.status(404).json({ success: false, message: 'Tool not found.' });
+    return res.json({ success: true, tool });
   });
 
   // 2. GET /api/toolkit/favorites - User favorite tools

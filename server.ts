@@ -30,6 +30,9 @@ import { registerStudyHubBackend } from './server/studyHubBackend.ts';
 import { registerCommunityBackend } from './server/communityBackend.ts';
 import { registerNotesExchangeBackend } from './server/notesExchangeBackend.ts';
 import { registerStudyPartnerBackend } from './server/studyPartnerBackend.ts';
+import { registerHomeBackend } from './server/homeBackend.ts';
+import { attachAuthContext } from './server/middleware/auth.ts';
+import { apiRequestLogger, apiErrorHandler, createRateLimiter } from './server/middleware/errorHandler.ts';
 import { registerKampusAiBackend } from './server/kampusAiBackend.ts';
 import { registerCampusLifeBackend } from './server/campusLifeBackend.ts';
 import { registerStudentToolkitBackend } from './server/studentToolkitBackend.ts';
@@ -151,6 +154,10 @@ async function startServer() {
   const httpServer = createHttpServer(app);
   app.use(cors());
   app.use(express.json({ limit: '16mb' }));
+  app.use(apiRequestLogger);
+  app.use('/api', attachAuthContext);
+  app.use('/api/auth', createRateLimiter({ windowMs: 10 * 60 * 1000, maxRequests: 120, keyPrefix: 'auth' }));
+  app.use('/api/ai', createRateLimiter({ windowMs: 60 * 1000, maxRequests: 40, keyPrefix: 'ai' }));
 
   // Serve static uploads for study materials, attachments, and student docs
   const userUploadsDir = path.join(process.cwd(), 'uploads');
@@ -187,6 +194,7 @@ async function startServer() {
   registerCommunityBackend(app);
   registerNotesExchangeBackend(app);
   registerStudyPartnerBackend(app);
+  registerHomeBackend(app);
 
   // Initialize and synchronize all 21 module stores from PostgreSQL module_state
   await initializeAllModules();
@@ -710,9 +718,21 @@ Use valid YYYY-MM-DD dates anchored to Today's Date (${payload.todayISO}), HH:MM
       }
     }
 
+    const clerkConfigured = Boolean(process.env.CLERK_SECRET_KEY);
+    const geminiConfigured = Boolean(
+      process.env.GEMINI_API_KEY?.trim() &&
+        !process.env.GEMINI_API_KEY.includes('your_') &&
+        process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'
+    );
+    const smtpConfigured = Boolean(
+      process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS
+    );
+
     res.json({
       ok: true,
       service: 'kampus-api',
+      version: '1.0.0',
+      apiVersion: '2026.12',
       uptimeSeconds: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
       database: {
@@ -723,15 +743,24 @@ Use valid YYYY-MM-DD dates anchored to Today's Date (${payload.todayISO}), HH:MM
         schemaReady: dbStatus.isPostgresConnected ? schemaReady : true,
         tablesCount: tablesChecked,
       },
+      services: {
+        clerk: clerkConfigured ? 'configured' : 'unconfigured',
+        gemini: geminiConfigured ? 'configured' : 'unconfigured',
+        smtp: smtpConfigured ? 'configured' : 'console_fallback',
+        storage: 'local_uploads_and_postgres',
+      },
     });
   });
 
   app.all('/api/*', (req, res) => {
     res.status(404).json({
+      success: false,
       code: 'API_NOT_FOUND',
       message: `API endpoint not found: ${req.method} ${req.originalUrl}`,
     });
   });
+
+  app.use(apiErrorHandler);
 
   // Serve uploaded media (e.g. profile avatars) in both dev and production
   const staticUploadsDir = path.resolve(__dirname, 'uploads');

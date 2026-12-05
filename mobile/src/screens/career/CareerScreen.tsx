@@ -50,6 +50,7 @@ export const CareerScreen = ({ navigation }: any) => {
   const [activeTab, setActiveTab] = useState<'internships' | 'jobs' | 'saved' | 'applications' | 'resumes'>('internships');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
   // Backend state
@@ -67,6 +68,7 @@ export const CareerScreen = ({ navigation }: any) => {
   const [creatingResume, setCreatingResume] = useState(false);
 
   const loadCareerData = useCallback(async () => {
+    setLoadError(null);
     try {
       const data = await careerApi.getBootstrap(token, user?.userId);
       setOpportunities(data.opportunities || []);
@@ -74,7 +76,7 @@ export const CareerScreen = ({ navigation }: any) => {
       setSavedJobIds(data.savedOpportunityIds || []);
       setResumes(data.resumes || []);
     } catch (err: any) {
-      console.warn('[CareerScreen] Load error:', err.message);
+      setLoadError(err?.message || 'Unable to load career opportunities.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -293,6 +295,15 @@ export const CareerScreen = ({ navigation }: any) => {
           contentContainerStyle={styles.scrollContent}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#3b82f6" />}
         >
+          {loadError ? (
+            <TouchableOpacity
+              onPress={() => void loadCareerData()}
+              style={{ padding: 12, marginBottom: 12, borderRadius: 10, backgroundColor: '#FEF2F2', borderColor: '#FECACA', borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
+            >
+              <Text style={{ color: '#B91C1C', fontSize: 12, flex: 1 }}>{loadError}</Text>
+              <Text style={{ color: '#F7941D', fontSize: 12, fontWeight: '700', marginLeft: 8 }}>Retry</Text>
+            </TouchableOpacity>
+          ) : null}
           {/* Opportunities View */}
           {(activeTab === 'internships' || activeTab === 'jobs' || activeTab === 'saved') && (
             <>

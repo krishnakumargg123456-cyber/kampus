@@ -47,7 +47,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { useAuth } from '../context/AuthContext';
-import { notificationsApi } from '../services/notificationsApi';
+import { apiClient } from '../config/api';
 import { campusLifeApi, type CampusEvent } from '../services/campusLifeApi';
 import { toolkitApi, type ToolkitProductivityData } from '../services/toolkitApi';
 import { studyHubApi, type StudyOverviewData } from '../services/studyHubApi';
@@ -79,24 +79,61 @@ export const HomeScreen = ({ navigation }: any) => {
   const [activeHeroIndex, setActiveHeroIndex] = useState(0);
   const [activeEventIndex, setActiveEventIndex] = useState(0);
 
-  // Live backend state with safe defaults
+  // Live backend state with honest defaults (no fake data)
   const [unreadNotifs, setUnreadNotifs] = useState(0);
   const [liveEvents, setLiveEvents] = useState<CampusEvent[]>([]);
   const [toolkitStats, setToolkitStats] = useState<ToolkitProductivityData | null>(null);
   const [studyOverview, setStudyOverview] = useState<StudyOverviewData | null>(null);
+  const [rewardsBalance, setRewardsBalance] = useState<number | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   const heroScrollRef = useRef<ScrollView>(null);
   const isInteractingWithHeroRef = useRef(false);
 
   const loadDashboardData = useCallback(async () => {
+    setSyncError(null);
     try {
-      const [notifs, campusOverview, prodData, overviewData] = await Promise.all([
-        notificationsApi.getUnreadCount(token, user?.userId).catch(() => 0),
+      const dashRes = await apiClient
+        .get<any>('/api/home/dashboard', { token, userId: user?.userId })
+        .catch(() => null);
+
+      if (dashRes?.success && dashRes?.data) {
+        const d = dashRes.data;
+        setUnreadNotifs(Number(d.unreadNotifications) || 0);
+        if (Array.isArray(d.upcomingEvents)) {
+          setLiveEvents(d.upcomingEvents);
+        }
+        if (d.snapshot) {
+          setStudyOverview({
+            notesCount: Number(d.snapshot.notesCount) || 0,
+            materialsCount: Number(d.snapshot.materialsCount) || 0,
+            pendingAssignmentsCount: Number(d.snapshot.pendingTasksCount) || 0,
+            todaySessionsCount: 0,
+          } as any);
+          setToolkitStats({
+            tasks: [],
+            timetable: [],
+            exams: [],
+            quickNotes: [],
+            pomodoroStats: {
+              totalSessionsCompleted: Number(d.snapshot.focusSessions) || 0,
+              totalFocusMinutes: (Number(d.snapshot.focusSessions) || 0) * 25,
+              lastActiveDate: '',
+            },
+          });
+          setRewardsBalance(Number(d.snapshot.karmaCoins) || 0);
+        }
+        return;
+      }
+
+      const [campusOverview, prodData, overviewData] = await Promise.all([
         campusLifeApi.getOverview(token, user?.userId).catch(() => null),
         toolkitApi.getProductivityBootstrap(token, user?.userId).catch(() => null),
         studyHubApi.getOverview(token, user?.userId).catch(() => null),
       ]);
-      setUnreadNotifs(notifs);
+      if (!campusOverview && !prodData && !overviewData) {
+        setSyncError('Unable to reach KAMPUS server. Pull to refresh.');
+      }
       if (campusOverview?.events?.length) {
         setLiveEvents(campusOverview.events);
       }
@@ -107,7 +144,7 @@ export const HomeScreen = ({ navigation }: any) => {
         setStudyOverview(overviewData);
       }
     } catch {
-      // keep clean visual fallbacks offline
+      setSyncError('Unable to sync dashboard. Pull to refresh.');
     }
   }, [token, user?.userId]);
 
@@ -127,9 +164,9 @@ export const HomeScreen = ({ navigation }: any) => {
     return 'Good Evening';
   };
 
-  const studentFirstName = user?.fullName ? user.fullName.trim().split(' ')[0] : 'Krishna';
-  const studentCollege = user?.college || 'GLA University';
-  const studentSem = user?.semester || '3';
+  const studentFirstName = user?.fullName ? user.fullName.trim().split(' ')[0] : 'Student';
+  const studentCollege = user?.college || 'Campus Community';
+  const studentSem = user?.semester || '1';
 
   const heroSlides = useMemo(
     () => [
@@ -239,57 +276,17 @@ export const HomeScreen = ({ navigation }: any) => {
     [quickModuleTiles]
   );
 
-  // Today on KAMPUS events (live API events merged with workshop fallback)
+  // Today on KAMPUS events (sourced strictly from live backend API)
   const todayEvents = useMemo(() => {
-    if (liveEvents.length > 0) {
-      return liveEvents.slice(0, 4).map((e) => ({
-        id: e.id,
-        category: e.category || 'Workshop',
-        title: e.title,
-        timeLabel: `${e.date}${e.time ? `, ${e.time}` : ''}`,
-        venue: e.venue || `Seminar Hall, ${studentCollege}`,
-        description: e.description || 'Get expert guidance for your campus journey.',
-        imageUri: e.image,
-      }));
-    }
-    return [
-      {
-        id: 'default-evt-1',
-        category: 'Workshop',
-        title: 'Career Guidance Session',
-        timeLabel: 'Today, 02:00 PM - 04:00 PM',
-        venue: `Seminar Hall, ${studentCollege}`,
-        description: 'Get expert guidance for your career journey.',
-        imageUri: 'https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=500&auto=format&fit=crop&q=80',
-      },
-      {
-        id: 'default-evt-2',
-        category: 'Hackathon',
-        title: 'CodeStorm Tech Fest 2026',
-        timeLabel: 'Tomorrow, 10:00 AM - 05:00 PM',
-        venue: `Main Auditorium, ${studentCollege}`,
-        description: 'Team up with peers and build real campus solutions.',
-        imageUri: 'https://images.unsplash.com/photo-1504384308090-c894fdcc538d?w=500&auto=format&fit=crop&q=80',
-      },
-      {
-        id: 'default-evt-3',
-        category: 'Placement',
-        title: 'Mock Interview & Resume Clinic',
-        timeLabel: 'This Friday, 03:30 PM',
-        venue: `Placement Cell, ${studentCollege}`,
-        description: '1-on-1 ATS resume reviews with alumni mentors.',
-        imageUri: 'https://images.unsplash.com/photo-1521737711867-e3b97375f902?w=500&auto=format&fit=crop&q=80',
-      },
-      {
-        id: 'default-evt-4',
-        category: 'Club',
-        title: 'AI & Robotics Society Meetup',
-        timeLabel: 'Saturday, 11:00 AM',
-        venue: `Innovation Lab, ${studentCollege}`,
-        description: 'Hands-on ML demos and open project registrations.',
-        imageUri: 'https://images.unsplash.com/photo-1531482615713-2afd69097998?w=500&auto=format&fit=crop&q=80',
-      },
-    ];
+    return liveEvents.slice(0, 6).map((e) => ({
+      id: e.id,
+      category: e.category || 'Campus Event',
+      title: e.title,
+      timeLabel: `${e.date}${e.time ? `, ${e.time}` : ''}`,
+      venue: e.venue || studentCollege,
+      description: e.description || 'Tap to view details and register on Campus Life.',
+      imageUri: e.image,
+    }));
   }, [liveEvents, studentCollege]);
 
   const opportunities = useMemo(
@@ -343,18 +340,16 @@ export const HomeScreen = ({ navigation }: any) => {
     []
   );
 
-  // Live Academic Snapshot metrics
+  // Live Academic Snapshot metrics (authentic counts from backend)
   const doneTasks = toolkitStats?.tasks?.filter((t) => t.completed).length || 0;
-  const focusSessions = toolkitStats?.pomodoroStats?.totalSessionsCompleted || 5;
-  const karmaCoins = doneTasks * 25 + focusSessions * 25 + 325;
+  const focusSessions = toolkitStats?.pomodoroStats?.totalSessionsCompleted || 0;
+  const karmaCoins = rewardsBalance !== null ? rewardsBalance : doneTasks * 25 + focusSessions * 25;
 
-  const displayNotesCount =
-    studyOverview && studyOverview.notesCount > 0 ? `${studyOverview.notesCount}+` : '12+';
-  const displayMaterialsCount =
-    studyOverview && studyOverview.materialsCount > 0 ? `${studyOverview.materialsCount}+` : '8+';
+  const displayNotesCount = `${studyOverview?.notesCount ?? 0}`;
+  const displayMaterialsCount = `${studyOverview?.materialsCount ?? 0}`;
   const displayUpcomingCount = studyOverview
     ? studyOverview.pendingAssignmentsCount + studyOverview.todaySessionsCount
-    : 2;
+    : 0;
 
   // Search filtering
   const cleanSearch = searchQuery.trim().toLowerCase();
@@ -513,6 +508,33 @@ export const HomeScreen = ({ navigation }: any) => {
             </TouchableOpacity>
           )}
         </View>
+
+        {/* OFFLINE / SYNC ERROR BANNER */}
+        {syncError ? (
+          <TouchableOpacity
+            onPress={() => void loadDashboardData()}
+            style={{
+              marginHorizontal: PADDING_HORIZONTAL,
+              marginBottom: 10,
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              borderRadius: 10,
+              backgroundColor: pal.isDark ? '#2A1D18' : '#FEF2F2',
+              borderWidth: 1,
+              borderColor: pal.isDark ? '#7F1D1D' : '#FECACA',
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <Text style={{ color: pal.isDark ? '#FCA5A5' : '#B91C1C', fontSize: 12, flex: 1 }}>
+              {syncError}
+            </Text>
+            <Text style={{ color: KAMPUS_BRAND.orange, fontSize: 12, fontWeight: '700', marginLeft: 8 }}>
+              Retry
+            </Text>
+          </TouchableOpacity>
+        ) : null}
 
         {/* Live Filtered Search Results Panel */}
         {cleanSearch ? (
@@ -729,7 +751,31 @@ export const HomeScreen = ({ navigation }: any) => {
           scrollEventThrottle={16}
           contentContainerStyle={{ paddingHorizontal: PADDING_HORIZONTAL }}
         >
-          {todayEvents.map((evt, index) => (
+          {todayEvents.length === 0 ? (
+            <TouchableOpacity
+              activeOpacity={0.88}
+              onPress={() => navigation.navigate('CampusLife')}
+              style={[
+                styles.todayEventCard,
+                {
+                  width: EVENT_CARD_WIDTH,
+                  backgroundColor: pal.surface,
+                  borderColor: pal.isDark ? pal.border : '#E2E8F0',
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  paddingVertical: 20,
+                },
+              ]}
+            >
+              <Text style={[styles.todayEventTitle, { color: pal.text, textAlign: 'center' }]}>
+                No campus events loaded right now
+              </Text>
+              <Text style={[styles.todayEventDesc, { color: pal.textSecondary, textAlign: 'center', marginTop: 4 }]}>
+                Open Campus Life to browse upcoming campus events & clubs →
+              </Text>
+            </TouchableOpacity>
+          ) : (
+            todayEvents.map((evt, index) => (
             <TouchableOpacity
               key={evt.id}
               activeOpacity={0.92}
@@ -791,7 +837,8 @@ export const HomeScreen = ({ navigation }: any) => {
                 {evt.description}
               </Text>
             </TouchableOpacity>
-          ))}
+            ))
+          )}
         </ScrollView>
 
         <View style={styles.centerDotsRow}>

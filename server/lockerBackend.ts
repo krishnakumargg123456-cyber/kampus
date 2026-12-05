@@ -4,6 +4,7 @@ import type { Express, Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
 import JSZip from 'jszip';
+import { extractAuthenticatedUserId } from './middleware/auth.ts';
 import type {
   LockerActivityAction,
   LockerActivityEntry,
@@ -176,7 +177,18 @@ const lockerStorage = new ModuleStorage<LockerDatabase>(
 );
 
 function loadDb(): LockerDatabase {
-  return lockerStorage.get();
+  const data = lockerStorage.get() as LockerDatabase;
+  if (!Array.isArray(data.documents)) data.documents = [];
+  if (!Array.isArray(data.folders)) data.folders = [];
+  if (!Array.isArray(data.reminders)) data.reminders = [];
+  if (!Array.isArray(data.activity)) data.activity = [];
+  if (!data.recentSearchesByUser || typeof data.recentSearchesByUser !== 'object') {
+    data.recentSearchesByUser = {};
+  }
+  if (!data.admissionDocAttachments || typeof data.admissionDocAttachments !== 'object') {
+    data.admissionDocAttachments = {};
+  }
+  return data;
 }
 
 function saveDb(db: LockerDatabase): void {
@@ -321,8 +333,8 @@ export function registerLockerBackend(app: Express): void {
   const db = loadDb();
 
   // 1. Bootstrap (Private to authenticated userId + items actively shared with userId)
-  app.post('/api/locker/bootstrap', (req: Request, res: Response) => {
-    const userId = String(req.body?.userId || '').trim();
+  const handleLockerBootstrap = (req: Request, res: Response) => {
+    const userId = String(req.body?.userId || req.query?.userId || extractAuthenticatedUserId(req, '') || '').trim();
     if (!userId) return res.status(400).json({ message: 'Authenticated userId is required.' });
 
     const now = Date.now();
@@ -355,22 +367,41 @@ export function registerLockerBackend(app: Express): void {
       storage: computeStorageForUser(db, userId),
       crossModule: readCrossModuleData(db, userId),
     });
-  });
+  };
+
+  app.post('/api/locker/bootstrap', handleLockerBootstrap);
+  app.get('/api/locker/documents', handleLockerBootstrap);
 
   // 2. Upload Private Encrypted Document
   app.post('/api/locker/documents', async (req: Request, res: Response) => {
     try {
       const b = req.body || {};
-      const ownerId = String(b.ownerId || '').trim();
+      const ownerId = String(b.ownerId || b.userId || extractAuthenticatedUserId(req, '') || '').trim();
       const ownerName = String(b.ownerName || 'Student').trim();
-      const fileName = String(b.fileName || '').trim();
-      const base64Data = String(b.base64Data || '').trim();
+      const rawTitle = String(b.title || '').trim();
+      let fileName = String(b.fileName || '').trim();
+      let base64Data = String(b.base64Data || '').trim();
+      const isMetadataRecord = !base64Data && Boolean(rawTitle);
 
-      if (!ownerId || !fileName || !base64Data) {
-        return res.status(400).json({ message: 'ownerId, fileName, and file content are required.' });
+      if (!ownerId || (!fileName && !rawTitle)) {
+        return res.status(400).json({ message: 'Authenticated ownerId and document title or file are required.' });
       }
 
-      const ext = path.extname(fileName).toLowerCase();
+      if (isMetadataRecord) {
+        // Quick vault reference entry: store an encrypted JSON summary payload so vault invariants hold
+        if (!fileName) {
+          fileName = `${rawTitle.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40) || 'document'}.pdf`;
+        }
+        const metaPayload = JSON.stringify({
+          title: rawTitle,
+          category: b.category || 'Academic Records',
+          description: b.description || '',
+          createdAt: new Date().toISOString(),
+        });
+        base64Data = Buffer.from(`%PDF-1.4\n% KAMPUS Vault Record\n% ${metaPayload}\n%%EOF`, 'utf8').toString('base64');
+      }
+
+      const ext = path.extname(fileName).toLowerCase() || '.pdf';
       const formatInfo = MIME_BY_EXT[ext];
       if (!formatInfo) {
         return res.status(400).json({
@@ -381,7 +412,7 @@ export function registerLockerBackend(app: Express): void {
       const cleanBase64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
       const buffer = Buffer.from(cleanBase64, 'base64');
 
-      if (!validateDocumentMagicBytes(buffer, ext)) {
+      if (!isMetadataRecord && !validateDocumentMagicBytes(buffer, ext)) {
         return res.status(400).json({
           message: `Invalid or corrupted ${formatInfo.format} file signature. Upload rejected.`,
         });
@@ -572,7 +603,7 @@ export function registerLockerBackend(app: Express): void {
     if (idx === -1) return res.status(404).json({ message: 'Document not found.' });
 
     const doc = db.documents[idx];
-    const userId = String(req.query.userId || '').trim();
+    const userId = String(req.query.userId || extractAuthenticatedUserId(req, '') || '').trim();
     if (!userId || doc.ownerId !== userId) {
       return res.status(403).json({ message: '403 Forbidden: Only the document owner may delete it.' });
     }

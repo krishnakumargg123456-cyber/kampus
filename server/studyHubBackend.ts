@@ -4,6 +4,7 @@ import type { Express, Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
 import jwt from 'jsonwebtoken';
+import { extractAuthenticatedUserId, isVerifiedAdminRequest } from './middleware/auth.ts';
 
 // ==========================================
 // 1. DATA MODELS FOR THE 6 CORE MODULES
@@ -419,21 +420,7 @@ function saveDb(db: StudyHubDatabase): void {
  * Extracts student userId from Clerk token or custom authorization header.
  */
 function getAuthenticatedUserId(req: Request): string {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.split(' ')[1];
-    try {
-      const decoded = jwt.decode(token) as any;
-      if (decoded && (decoded.sub || decoded.userId)) {
-        return decoded.sub || decoded.userId;
-      }
-    } catch {}
-  }
-  const headerUserId = req.headers['x-user-id'] || req.headers['x-clerk-user-id'];
-  if (headerUserId && typeof headerUserId === 'string' && headerUserId.trim().length > 0) {
-    return headerUserId.trim();
-  }
-  return 'student_default';
+  return extractAuthenticatedUserId(req, 'student_default');
 }
 
 // ==========================================
@@ -705,8 +692,14 @@ export function registerStudyHubBackend(app: Express): void {
         const targetPath = path.join(UPLOADS_DIR, safeSavedName);
         fs.writeFileSync(targetPath, fileBuffer);
         storedUri = `/uploads/study-materials/${safeSavedName}`;
+      } else if (req.body.fileUri && typeof req.body.fileUri === 'string' && req.body.fileUri.trim()) {
+        storedUri = req.body.fileUri.trim();
       } else {
-        storedUri = req.body.fileUri || 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf';
+        res.status(400).json({
+          success: false,
+          error: 'Please upload a valid study file (fileBase64) or provide a valid document URL.',
+        });
+        return;
       }
 
       const formattedSize =
@@ -1509,14 +1502,7 @@ export function registerStudyHubBackend(app: Express): void {
   });
 
   function isUserAdmin(userId: string, req: Request): boolean {
-    if (req.headers['x-admin-role'] === 'super_admin' || req.headers['x-admin-role'] === 'admin') return true;
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      try {
-        const decoded = jwt.decode(authHeader.split(' ')[1]) as any;
-        if (decoded?.role === 'admin' || decoded?.role === 'super_admin') return true;
-      } catch {}
-    }
+    if (isVerifiedAdminRequest(req)) return true;
     try {
       const accPath = path.join(process.cwd(), '.kampus_account_db.json');
       if (fs.existsSync(accPath)) {
@@ -1796,5 +1782,173 @@ export function registerStudyHubBackend(app: Express): void {
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }
+  });
+
+  // ------------------------------------------
+  // MODULE 9: CLEAN REST ALIASES (/api/study/*)
+  // ------------------------------------------
+  app.get('/api/study/subjects', (req: Request, res: Response): void => {
+    try {
+      const userId = getAuthenticatedUserId(req);
+      const db = loadDb() as any;
+      const subjects = (Array.isArray(db.subjects) ? db.subjects : []).filter(
+        (s: any) => s.isCommon === true || !s.ownerId || s.ownerId === userId
+      );
+      res.json({ success: true, count: subjects.length, subjects, data: subjects });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.post('/api/study/subjects', (req: Request, res: Response): void => {
+    try {
+      const userId = getAuthenticatedUserId(req);
+      const db = loadDb() as any;
+      if (!Array.isArray(db.subjects)) db.subjects = [];
+      const name = String(req.body?.name || req.body?.title || '').trim();
+      if (!name) {
+        res.status(400).json({ success: false, error: 'Subject name is required.' });
+        return;
+      }
+      const created = {
+        id: `subj_${Date.now().toString(36)}`,
+        name,
+        code: String(req.body?.code || '').trim(),
+        semester: String(req.body?.semester || ''),
+        ownerId: userId,
+        isCommon: false,
+        createdAt: new Date().toISOString(),
+      };
+      db.subjects.unshift(created);
+      saveDb(db);
+      res.status(201).json({ success: true, subject: created, data: created });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.get('/api/study/materials', (req: Request, res: Response): void => {
+    try {
+      const userId = getAuthenticatedUserId(req);
+      const subject = req.query.subject ? String(req.query.subject).toLowerCase() : null;
+      const db = loadDb();
+      let list = db.materials.filter((m) => m.isPublic || m.userId === userId);
+      if (subject && subject !== 'all') {
+        list = list.filter((m) => m.subject.toLowerCase() === subject);
+      }
+      res.json({ success: true, count: list.length, materials: list, data: list });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.post('/api/study/materials', (req: Request, res: Response): void => {
+    try {
+      const userId = getAuthenticatedUserId(req);
+      const { title, subject, fileName, fileType, fileUri, fileSize } = req.body || {};
+      if (!String(title || '').trim() || !String(fileUri || '').trim()) {
+        res.status(400).json({ success: false, error: 'title and fileUri are required.' });
+        return;
+      }
+      const db = loadDb();
+      const created: StudyMaterial = {
+        id: `mat_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+        userId,
+        title: String(title).trim(),
+        subject: String(subject || 'General').trim(),
+        fileName: String(fileName || 'study_material.pdf'),
+        fileType: (fileType as any) || 'PDF',
+        fileSize: String(fileSize || 'Unknown'),
+        fileSizeBytes: Number(req.body?.fileSizeBytes) || 0,
+        fileUri: String(fileUri).trim(),
+        isPublic: Boolean(req.body?.isPublic),
+        uploadedBy: String(req.body?.uploadedBy || 'Student'),
+        createdAt: new Date().toISOString(),
+      };
+      db.materials.unshift(created);
+      saveDb(db);
+      res.status(201).json({ success: true, material: created, data: created });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.get('/api/study/progress', (req: Request, res: Response): void => {
+    try {
+      const userId = getAuthenticatedUserId(req);
+      const db = loadDb() as any;
+      const assignments = db.assignments.filter((a: any) => a.userId === userId);
+      const sessions = db.plannerSessions.filter((s: any) => s.userId === userId);
+      const completedAssignments = assignments.filter((a: any) => a.status === 'Completed').length;
+      const completedSessions = sessions.filter((s: any) => s.status === 'Completed').length;
+      const stored = db.progressByUser?.[userId] || {};
+      res.json({
+        success: true,
+        progress: {
+          ...stored,
+          completedAssignments,
+          totalAssignments: assignments.length,
+          completedSessions,
+          totalSessions: sessions.length,
+          notesCount: db.notes.filter((n: any) => n.userId === userId).length,
+        },
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.patch('/api/study/progress', (req: Request, res: Response): void => {
+    try {
+      const userId = getAuthenticatedUserId(req);
+      const db = loadDb() as any;
+      if (!db.progressByUser) db.progressByUser = {};
+      db.progressByUser[userId] = {
+        ...(db.progressByUser[userId] || {}),
+        ...(req.body || {}),
+        updatedAt: new Date().toISOString(),
+      };
+      saveDb(db);
+      res.json({ success: true, progress: db.progressByUser[userId] });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.get('/api/study/saved', (req: Request, res: Response): void => {
+    const userId = getAuthenticatedUserId(req);
+    const db = loadDb() as any;
+    const savedIds: string[] = Array.isArray(db.savedMaterialsByUser?.[userId])
+      ? db.savedMaterialsByUser[userId]
+      : [];
+    const savedMaterials = db.materials.filter((m: any) => savedIds.includes(m.id));
+    res.json({ success: true, savedIds, materials: savedMaterials, data: savedMaterials });
+  });
+
+  app.post('/api/study/saved', (req: Request, res: Response): void => {
+    const userId = getAuthenticatedUserId(req);
+    const materialId = String(req.body?.materialId || req.body?.id || '').trim();
+    if (!materialId) {
+      res.status(400).json({ success: false, error: 'materialId is required.' });
+      return;
+    }
+    const db = loadDb() as any;
+    if (!db.savedMaterialsByUser) db.savedMaterialsByUser = {};
+    const list: string[] = db.savedMaterialsByUser[userId] || [];
+    if (!list.includes(materialId)) list.unshift(materialId);
+    db.savedMaterialsByUser[userId] = list;
+    saveDb(db);
+    res.status(201).json({ success: true, savedIds: list });
+  });
+
+  app.delete('/api/study/saved/:id', (req: Request, res: Response): void => {
+    const userId = getAuthenticatedUserId(req);
+    const db = loadDb() as any;
+    if (!db.savedMaterialsByUser) db.savedMaterialsByUser = {};
+    db.savedMaterialsByUser[userId] = (db.savedMaterialsByUser[userId] || []).filter(
+      (id: string) => id !== req.params.id
+    );
+    saveDb(db);
+    res.json({ success: true, savedIds: db.savedMaterialsByUser[userId] });
   });
 }

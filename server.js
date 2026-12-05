@@ -1101,7 +1101,7 @@ function registerAuthBackend(app) {
         try {
           const expiresDate = new Date(expiresAt);
           await query(
-            `INSERT INTO otp_tokens (identifier, token_hash, purpose, expires_at, attempts)
+            `INSERT INTO otp_tokens (email, code_hash, purpose, expires_at, attempts)
              VALUES ($1, $2, 'forgot_password', $3, 0)`,
             [normalizedEmail, codeHash, expiresDate.toISOString()]
           );
@@ -1135,9 +1135,9 @@ function registerAuthBackend(app) {
       if (isDatabaseConnected()) {
         try {
           const otpRes = await query(
-            `SELECT id, token_hash, expires_at, attempts
+            `SELECT id, code_hash, expires_at, attempts
              FROM otp_tokens
-             WHERE identifier = $1 AND purpose = 'forgot_password'
+             WHERE email = $1 AND purpose = 'forgot_password'
              ORDER BY created_at DESC LIMIT 1`,
             [normalizedEmail]
           );
@@ -1152,13 +1152,13 @@ function registerAuthBackend(app) {
               return;
             }
             const inputHash = hashString(code.trim());
-            if (inputHash !== row.token_hash) {
+            if (inputHash !== row.code_hash) {
               await query("UPDATE otp_tokens SET attempts = attempts + 1 WHERE id = $1", [row.id]);
               res.status(400).json({ success: false, error: "Invalid reset code." });
               return;
             }
             isValidResetCode = true;
-            await query("DELETE FROM otp_tokens WHERE identifier = $1 AND purpose = 'forgot_password'", [normalizedEmail]);
+            await query("DELETE FROM otp_tokens WHERE email = $1 AND purpose = 'forgot_password'", [normalizedEmail]);
           }
         } catch (dbErr) {
           console.warn("[Reset Password DB Check Notice]:", dbErr.message);
@@ -8213,14 +8213,159 @@ function registerEventsClubsBackend(app) {
 import crypto5 from "crypto";
 import fs4 from "fs";
 import path10 from "path";
-import jwt3 from "jsonwebtoken";
 
 // server/notificationsBackend.ts
 import crypto4 from "crypto";
 import fs3 from "fs";
 import path9 from "path";
-import jwt2 from "jsonwebtoken";
 import { WebSocket as WebSocket3, WebSocketServer as WebSocketServer3 } from "ws";
+
+// server/middleware/auth.ts
+import jwt2 from "jsonwebtoken";
+import { verifyToken as verifyToken2 } from "@clerk/backend";
+var CLERK_SECRET_KEY2 = process.env.CLERK_SECRET_KEY || "";
+function getJwtSecret() {
+  return process.env.JWT_SECRET || "";
+}
+var registeredAdminValidator = null;
+function registerAdminSessionValidator(validator) {
+  registeredAdminValidator = validator;
+}
+async function verifyBearerToken(authHeader) {
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    return null;
+  }
+  const token = authHeader.slice(7).trim();
+  if (!token) {
+    return null;
+  }
+  if (CLERK_SECRET_KEY2) {
+    try {
+      const payload = await verifyToken2(token, { secretKey: CLERK_SECRET_KEY2 });
+      if (payload && payload.sub) {
+        const metaRole = payload.publicMetadata?.role || payload.metadata?.role || "student";
+        return {
+          userId: payload.sub,
+          clerkId: payload.sub,
+          email: typeof payload.email === "string" ? payload.email : void 0,
+          role: String(metaRole).toLowerCase(),
+          authSource: "clerk"
+        };
+      }
+    } catch {
+    }
+  }
+  const secret = getJwtSecret();
+  if (secret) {
+    try {
+      const decoded = jwt2.verify(token, secret);
+      if (decoded && (decoded.userId || decoded.sub)) {
+        return {
+          userId: String(decoded.userId || decoded.sub),
+          clerkId: decoded.clerkId ? String(decoded.clerkId) : void 0,
+          email: decoded.email ? String(decoded.email) : void 0,
+          role: String(decoded.role || "student").toLowerCase(),
+          authSource: "kampus_jwt"
+        };
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+function getVerifiedRequestIdentity(req) {
+  const preVerified = req.authIdentity;
+  if (preVerified?.userId) {
+    return preVerified;
+  }
+  const authHeader = req?.headers?.authorization;
+  if (authHeader && authHeader.startsWith("Bearer ")) {
+    const token = authHeader.slice(7).trim();
+    const secret = getJwtSecret();
+    if (token && secret) {
+      try {
+        const decoded = jwt2.verify(token, secret);
+        if (decoded && (decoded.userId || decoded.sub)) {
+          return {
+            userId: String(decoded.userId || decoded.sub),
+            clerkId: decoded.clerkId ? String(decoded.clerkId) : void 0,
+            email: decoded.email ? String(decoded.email) : void 0,
+            role: String(decoded.role || "student").toLowerCase(),
+            authSource: "kampus_jwt"
+          };
+        }
+      } catch {
+      }
+    }
+  }
+  return null;
+}
+async function attachAuthContext(req, res, next) {
+  const authHeader = req?.headers?.authorization;
+  if (authHeader && authHeader.startsWith("Bearer ")) {
+    const verified = await verifyBearerToken(authHeader);
+    if (verified) {
+      req.authIdentity = verified;
+    } else if (process.env.STRICT_AUTH === "true") {
+      res.status(401).json({
+        success: false,
+        code: "INVALID_AUTH_TOKEN",
+        message: "Session token is invalid or expired. Please sign in again."
+      });
+      return;
+    }
+  }
+  next();
+}
+function isVerifiedAdminRequest(req) {
+  if (registeredAdminValidator) {
+    const adminCheck = registeredAdminValidator(req);
+    if (adminCheck.valid) {
+      return true;
+    }
+  }
+  const identity = getVerifiedRequestIdentity(req);
+  if (identity && ["admin", "superadmin", "super_admin", "platform_admin"].includes(identity.role)) {
+    return true;
+  }
+  return false;
+}
+function requireVerifiedAdmin(req, res, next) {
+  if (!isVerifiedAdminRequest(req)) {
+    res.status(403).json({
+      success: false,
+      code: "ADMIN_FORBIDDEN",
+      message: "Verified administrator privileges required."
+    });
+    return;
+  }
+  next();
+}
+function extractAuthenticatedUserId(req, fallback = "student_default") {
+  const verified = getVerifiedRequestIdentity(req);
+  if (verified?.userId) {
+    return verified.userId;
+  }
+  const preAuthUid = req?.auth?.userId;
+  if (typeof preAuthUid === "string" && preAuthUid.trim().length > 0) {
+    return preAuthUid.trim();
+  }
+  if (process.env.STRICT_AUTH === "true") {
+    return "";
+  }
+  const headerUid = req?.headers?.["x-user-id"] || req?.headers?.["x-clerk-user-id"];
+  if (typeof headerUid === "string" && headerUid.trim().length > 0) {
+    return headerUid.trim();
+  }
+  const bodyUid = req?.body?.userId || req?.query?.userId;
+  if (typeof bodyUid === "string" && bodyUid.trim().length > 0) {
+    return bodyUid.trim();
+  }
+  return fallback;
+}
+
+// server/notificationsBackend.ts
 var DB_PATH3 = path9.join(process.cwd(), ".kampus_notifications_db.json");
 var PUBLISHER_ADMIN_PASSKEY = "KAMPUS_PUBLISHER_2026";
 var PLANNER_DB_PATH = path9.join(process.cwd(), ".kampus_planner_db.json");
@@ -8951,31 +9096,83 @@ function registerNotificationsBackend(app) {
     emitToUser(uid, { type: "notification:bulk", action, affected });
     return res.json({ affected, notifications: db.notifications.filter((n) => n.userId === uid) });
   });
-  app.put("/api/notifications/preferences", (req, res) => {
-    const { userId, preferences } = req.body || {};
-    const uid = String(userId || "").trim();
+  const handleUpdatePreferences = (req, res) => {
+    const body = req.body || {};
+    const uid = String(body.userId || "").trim() || getUid(req);
+    const preferences = body.preferences || (body.categories || body.channels ? body : null);
     if (!uid || !preferences) {
       return res.status(400).json({ message: "userId and preferences are required." });
     }
     const current = ensurePreferences(db, uid);
+    const mappedModules = {
+      ...current.modules,
+      ...preferences.modules || {}
+    };
+    if (body.categories) {
+      if (body.categories.Academic !== void 0) {
+        mappedModules.academic = {
+          ...mappedModules.academic,
+          studyReminders: Boolean(body.categories.Academic),
+          assignmentUpdates: Boolean(body.categories.Academic)
+        };
+      }
+      if (body.categories.Campus !== void 0) {
+        mappedModules.events = {
+          ...mappedModules.events,
+          eventReminders: Boolean(body.categories.Campus)
+        };
+      }
+      if (body.categories.Community !== void 0) {
+        mappedModules.community = {
+          ...mappedModules.community,
+          replies: Boolean(body.categories.Community),
+          mentions: Boolean(body.categories.Community)
+        };
+      }
+      if (body.categories.Market !== void 0) {
+        mappedModules.market = {
+          ...mappedModules.market,
+          buyerInquiries: Boolean(body.categories.Market),
+          offers: Boolean(body.categories.Market)
+        };
+      }
+      if (body.categories.Career !== void 0) {
+        mappedModules.career = {
+          ...mappedModules.career,
+          applicationReminders: Boolean(body.categories.Career),
+          opportunityUpdates: Boolean(body.categories.Career)
+        };
+      }
+      if (body.categories.System !== void 0) {
+        mappedModules.system = {
+          ...mappedModules.system,
+          serviceUpdates: Boolean(body.categories.System)
+        };
+      }
+    }
+    const mappedChannels = {
+      ...current.channels,
+      ...preferences.channels || {}
+    };
+    if (body.channels?.push !== void 0) {
+      mappedChannels.browserPush = Boolean(body.channels.push);
+    }
+    if (body.channels?.email !== void 0) {
+      mappedChannels.email = Boolean(body.channels.email);
+    }
     const next = {
       ...current,
       ...preferences,
       userId: uid,
       modules: {
-        ...current.modules,
-        ...preferences.modules || {},
+        ...mappedModules,
         system: {
-          ...current.modules.system,
-          ...preferences.modules?.system || {},
+          ...mappedModules.system,
           securityAlerts: true
           // Strictly enforced mandatory policy
         }
       },
-      channels: {
-        ...current.channels,
-        ...preferences.channels || {}
-      },
+      channels: mappedChannels,
       quietHours: {
         ...current.quietHours,
         ...preferences.quietHours || {}
@@ -8988,8 +9185,10 @@ function registerNotificationsBackend(app) {
     };
     db.preferencesByUser[uid] = next;
     saveDb4(db);
-    return res.json({ preferences: next, channelCapabilities: getChannelCapabilities() });
-  });
+    return res.json({ success: true, preferences: next, channelCapabilities: getChannelCapabilities() });
+  };
+  app.put("/api/notifications/preferences", handleUpdatePreferences);
+  app.patch("/api/notifications/preferences", handleUpdatePreferences);
   app.post("/api/notifications/push-subscription", (req, res) => {
     const { userId, permissionState, platform, active } = req.body || {};
     const uid = String(userId || "").trim();
@@ -9192,28 +9391,7 @@ function registerNotificationsBackend(app) {
     saveDb4(db);
     return res.json({ announcement: ann });
   });
-  const getUid = (req) => {
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith("Bearer ")) {
-      const token = authHeader.split(" ")[1];
-      try {
-        const decoded = jwt2.decode(token);
-        if (decoded && (decoded.sub || decoded.userId)) {
-          return decoded.sub || decoded.userId;
-        }
-      } catch {
-      }
-    }
-    const headerUserId = req.headers["x-user-id"] || req.headers["x-clerk-user-id"];
-    if (headerUserId && typeof headerUserId === "string" && headerUserId.trim().length > 0) {
-      return headerUserId.trim();
-    }
-    const queryUid = req.query.userId || req.body?.userId;
-    if (queryUid && typeof queryUid === "string" && queryUid.trim().length > 0) {
-      return queryUid.trim();
-    }
-    return "student_default";
-  };
+  const getUid = (req) => extractAuthenticatedUserId(req, "student_default");
   const seedDefaultNotificationsForUser = (uid) => {
     const existing = db.notifications.filter((n) => n.userId === uid && !n.deleted);
     if (existing.length > 0) return;
@@ -9399,21 +9577,42 @@ function registerNotificationsBackend(app) {
   app.get("/api/notifications/preferences", (req, res) => {
     const uid = getUid(req);
     const prefs = ensurePreferences(db, uid);
-    return res.json({ preferences: prefs });
+    const compat = {
+      ...prefs,
+      categories: {
+        Academic: Boolean(prefs.modules?.academic?.studyReminders ?? true),
+        Campus: Boolean(prefs.modules?.events?.eventReminders ?? true),
+        Community: Boolean(prefs.modules?.community?.replies ?? true),
+        Market: Boolean(prefs.modules?.market?.buyerInquiries ?? true),
+        Career: Boolean(prefs.modules?.career?.applicationReminders ?? true),
+        System: Boolean(prefs.modules?.system?.serviceUpdates ?? true)
+      },
+      channels: {
+        ...prefs.channels,
+        push: Boolean(prefs.channels?.browserPush ?? true),
+        email: Boolean(prefs.channels?.email ?? false)
+      }
+    };
+    return res.json({ preferences: compat });
   });
-  app.post("/api/notifications/push-token", (req, res) => {
+  const handleRegisterDeviceToken = (req, res) => {
     const uid = getUid(req);
-    const { token, platform } = req.body || {};
-    if (!token) return res.status(400).json({ message: "Token is required." });
-    const existingIdx = db.pushSubscriptions.findIndex((s) => s.userId === uid && s.deviceToken === token);
+    const { token, deviceToken, platform } = req.body || {};
+    const resolvedToken = token || deviceToken;
+    if (!resolvedToken) return res.status(400).json({ message: "Token is required." });
+    const existingIdx = db.pushSubscriptions.findIndex(
+      (s) => s.userId === uid && (s.deviceToken === resolvedToken || s.endpointLabel === resolvedToken)
+    );
     const now = (/* @__PURE__ */ new Date()).toISOString();
     if (existingIdx >= 0) {
       db.pushSubscriptions[existingIdx].updatedAt = now;
+      db.pushSubscriptions[existingIdx].active = true;
     } else {
       db.pushSubscriptions.push({
         id: `sub_${crypto4.randomUUID().slice(0, 8)}`,
         userId: uid,
-        endpointLabel: token,
+        deviceToken: resolvedToken,
+        endpointLabel: resolvedToken,
         deviceLabel: platform ? `${platform} Device` : "Mobile Device",
         permissionState: "granted",
         platform: platform || "mobile",
@@ -9423,7 +9622,9 @@ function registerNotificationsBackend(app) {
     }
     saveDb4(db);
     return res.json({ success: true, registered: true });
-  });
+  };
+  app.post("/api/notifications/push-token", handleRegisterDeviceToken);
+  app.post("/api/notifications/device-token", handleRegisterDeviceToken);
   globalThis.__kampusEmitToUser = emitToUser;
   return wss;
 }
@@ -9459,6 +9660,28 @@ function dispatchNotification(params) {
   saveDb4(db);
   if (typeof globalThis.__kampusEmitToUser === "function") {
     globalThis.__kampusEmitToUser(userId, { type: "notification:created", notification: notif });
+  }
+  const prefs = db.preferencesByUser[userId];
+  const pushAllowed = prefs?.channels?.browserPush !== false;
+  const expoTokens = (db.pushSubscriptions || []).filter((s) => s.userId === userId && s.active).map((s) => String(s.deviceToken || s.endpointLabel || "")).filter((tok) => tok.startsWith("ExponentPushToken[") || tok.startsWith("ExpoPushToken["));
+  if (pushAllowed && expoTokens.length > 0 && typeof fetch === "function") {
+    const messages = expoTokens.map((to) => ({
+      to,
+      sound: "default",
+      title: notif.title,
+      body: notif.description,
+      data: { notificationId: notif.id, route: notif.linkRoute || "Notifications" }
+    }));
+    fetch("https://exp.host/--/api/v2/push/send", {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(messages),
+      signal: AbortSignal.timeout(5e3)
+    }).catch(() => {
+    });
   }
   return notif;
 }
@@ -9542,44 +9765,14 @@ function syncIdentityFromAccountProfile(rec, userId) {
   return rec;
 }
 function getAuthenticatedUserId(req) {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith("Bearer ")) {
-    const token = authHeader.split(" ")[1];
-    try {
-      const decoded = jwt3.decode(token);
-      if (decoded && (decoded.sub || decoded.userId)) {
-        return decoded.sub || decoded.userId;
-      }
-    } catch {
-    }
-  }
-  const headerUserId = req.headers["x-user-id"] || req.headers["x-clerk-user-id"];
-  if (headerUserId && typeof headerUserId === "string" && headerUserId.trim().length > 0) {
-    return headerUserId.trim();
-  }
-  const queryUid = req.query.userId || req.body?.userId;
-  if (queryUid && typeof queryUid === "string" && queryUid.trim().length > 0) {
-    return queryUid.trim();
-  }
-  return "student_default";
+  return extractAuthenticatedUserId(req, "student_default");
 }
 function isUserAdmin(req, db) {
-  const userId = getAuthenticatedUserId(req);
-  if (db.verifierOverrides[userId]?.role === "Platform Admin" || db.verifierOverrides[userId]?.role === "Authorized Verifier") {
+  if (isVerifiedAdminRequest(req)) {
     return true;
   }
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith("Bearer ")) {
-    try {
-      const decoded = jwt3.decode(authHeader.split(" ")[1]);
-      if (decoded && (decoded.role === "admin" || decoded.publicMetadata?.role === "admin" || decoded.org_role === "admin")) {
-        return true;
-      }
-    } catch {
-    }
-  }
-  const roleHeader = req.headers["x-user-role"] || req.headers["x-kampus-role"];
-  if (roleHeader === "admin" || roleHeader === "superadmin" || roleHeader === "Platform Admin" || roleHeader === "Authorized Verifier") {
+  const userId = getAuthenticatedUserId(req);
+  if (db.verifierOverrides[userId]?.role === "Platform Admin" || db.verifierOverrides[userId]?.role === "Authorized Verifier") {
     return true;
   }
   return false;
@@ -10443,6 +10636,79 @@ function registerKampusIdBackend(app) {
     const userId = getAuthenticatedUserId(req);
     const rec = db.identitiesByUser[userId];
     if (!rec) return res.status(404).json({ message: "KAMPUS ID record not found." });
+    const pdfBuffer = buildKampusIdPdf(rec);
+    const filename = `${rec.kampusIdNumber.replace(/[^A-Za-z0-9_-]/g, "_")}_ID_CARD.pdf`;
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.setHeader("Content-Length", pdfBuffer.length);
+    return res.send(pdfBuffer);
+  });
+  app.get("/api/campus-id", (req, res) => {
+    const userId = getAuthenticatedUserId(req);
+    const rec = ensureIdentity(userId);
+    const connected = readGenuineConnectedSummary(userId);
+    const myRequests = db.verificationRequests.filter((r) => r.userId === userId);
+    const iat = Date.now();
+    const exp = iat + 3e5;
+    const nonce = crypto5.randomBytes(8).toString("hex");
+    const token = signIdentityQrToken({ kid: rec.kampusIdNumber, nonce, iat, exp });
+    return res.json({
+      success: true,
+      identity: rec,
+      connectedSummary: connected,
+      verificationRequests: myRequests,
+      qrPayload: { token, expiresAt: new Date(exp).toISOString(), verifyUrl: `/verify/id/${rec.kampusIdNumber}`, nonce }
+    });
+  });
+  app.get("/api/campus-id/status", (req, res) => {
+    const userId = getAuthenticatedUserId(req);
+    const rec = ensureIdentity(userId);
+    return res.json({
+      success: true,
+      kampusIdNumber: rec.kampusIdNumber,
+      accountStatus: rec.accountStatus,
+      verification: rec.verification
+    });
+  });
+  app.post("/api/campus-id/verification", verificationRequestHandler);
+  app.post("/api/campus-id/qr/generate", (req, res) => {
+    const userId = getAuthenticatedUserId(req);
+    const rec = ensureIdentity(userId);
+    const iat = Date.now();
+    const exp = iat + 3e5;
+    const nonce = crypto5.randomBytes(8).toString("hex");
+    const token = signIdentityQrToken({ kid: rec.kampusIdNumber, nonce, iat, exp });
+    return res.json({
+      success: true,
+      token,
+      expiresAt: new Date(exp).toISOString(),
+      qrPayload: { token, expiresAt: new Date(exp).toISOString(), verifyUrl: `/verify/id/${rec.kampusIdNumber}`, nonce }
+    });
+  });
+  app.post("/api/campus-id/qr/verify", (req, res) => {
+    const { token } = req.body || {};
+    const parsed = verifyIdentityQrToken(String(token || ""), db);
+    if (!parsed.valid || !parsed.payload) {
+      return res.status(400).json({
+        success: false,
+        status: parsed.revoked ? "Revoked" : parsed.expired ? "Expired" : "Invalid",
+        message: parsed.revoked ? "Token revoked" : parsed.expired ? "Token expired" : "Invalid verification token"
+      });
+    }
+    const rec = Object.values(db.identitiesByUser).find((r) => r.kampusIdNumber === parsed.payload.kid);
+    if (!rec) return res.status(404).json({ success: false, status: "Invalid", message: "KAMPUS ID not found." });
+    const connected = readGenuineConnectedSummary(rec.userId);
+    const payload = buildPublicIdentityPayload(rec, connected, new Date(parsed.payload.exp).toISOString());
+    return res.json({ success: true, ...payload, status: "Verified", identity: rec, profile: payload });
+  });
+  app.get("/api/campus-id/history", (req, res) => {
+    const userId = getAuthenticatedUserId(req);
+    const rec = ensureIdentity(userId);
+    return res.json({ success: true, history: rec.activityHistory || [] });
+  });
+  app.get("/api/campus-id/download", (req, res) => {
+    const userId = getAuthenticatedUserId(req);
+    const rec = db.identitiesByUser[userId] || ensureIdentity(userId);
     const pdfBuffer = buildKampusIdPdf(rec);
     const filename = `${rec.kampusIdNumber.replace(/[^A-Za-z0-9_-]/g, "_")}_ID_CARD.pdf`;
     res.setHeader("Content-Type", "application/pdf");
@@ -11344,7 +11610,7 @@ function registerCareerBackend(app) {
       ...b,
       id: `res_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
       userId,
-      versionName: String(b.versionName || "New Resume Version").trim(),
+      versionName: String(b.versionName || b.title || "New Resume Version").trim(),
       updatedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
     db.resumes.unshift(created);
@@ -11372,7 +11638,8 @@ function registerCareerBackend(app) {
   app.delete("/api/career/resumes/:id", (req, res) => {
     const existing = db.resumes.find((r) => r.id === req.params.id);
     if (!existing) return res.status(404).json({ message: "Resume not found." });
-    if (existing.userId !== String(req.query.userId || "")) {
+    const reqUid = String(req.query.userId || req.body?.userId || extractAuthenticatedUserId(req, "") || "").trim();
+    if (!reqUid || existing.userId !== reqUid) {
       return res.status(403).json({ message: "Only the owner can delete this resume." });
     }
     db.resumes = db.resumes.filter((r) => r.id !== existing.id);
@@ -11653,6 +11920,39 @@ function registerCareerBackend(app) {
     rp.status = "Reviewed";
     saveDb6(db);
     return res.json({ report: rp });
+  });
+  app.get("/api/career/opportunities", (req, res) => {
+    const q = String(req.query.q || "").trim().toLowerCase();
+    const category = String(req.query.category || "All");
+    const type = String(req.query.type || "All");
+    let list = db.opportunities.filter((o) => o.status !== "Removed");
+    if (category !== "All") list = list.filter((o) => o.category.toLowerCase() === category.toLowerCase());
+    if (type !== "All") list = list.filter((o) => o.opportunityType.toLowerCase() === type.toLowerCase());
+    if (q) {
+      list = list.filter(
+        (o) => o.title.toLowerCase().includes(q) || o.organizationName.toLowerCase().includes(q) || o.requiredSkills.some((s) => s.toLowerCase().includes(q))
+      );
+    }
+    return res.json({ success: true, count: list.length, opportunities: list });
+  });
+  app.get("/api/career/opportunities/:id", (req, res) => {
+    const opp = db.opportunities.find((o) => o.id === req.params.id && o.status !== "Removed");
+    if (!opp) return res.status(404).json({ success: false, message: "Opportunity not found." });
+    return res.json({ success: true, opportunity: opp });
+  });
+  app.get("/api/career/applications", (req, res) => {
+    const uid = extractAuthenticatedUserId(req, "");
+    if (!uid) return res.status(401).json({ success: false, message: "Authentication required." });
+    const apps = db.applications.filter((a) => a.userId === uid);
+    return res.json({ success: true, count: apps.length, applications: apps });
+  });
+  app.delete("/api/career/saved/:id", (req, res) => {
+    const uid = String(req.query.userId || extractAuthenticatedUserId(req, "") || "").trim();
+    if (!uid) return res.status(401).json({ success: false, message: "Authentication required." });
+    const list = db.savedOppIdsByUser[uid] || [];
+    db.savedOppIdsByUser[uid] = list.filter((id) => id !== req.params.id);
+    saveDb6(db);
+    return res.json({ success: true, savedOpportunityIds: db.savedOppIdsByUser[uid] });
   });
 }
 
@@ -12554,8 +12854,6 @@ function registerStudentVoiceBackend(app) {
 // server/collegeExplorerBackend.ts
 import fs6 from "fs";
 import path13 from "path";
-import jwt4 from "jsonwebtoken";
-import { verifyToken as verifyToken2 } from "@clerk/backend";
 import { GoogleGenAI } from "@google/genai";
 
 // server/collegeExplorerDataset.ts
@@ -14660,7 +14958,7 @@ var DB_FILE7 = path13.join(process.cwd(), ".kampus_college_explorer_db.json");
 var KAMPUS_ID_DB_FILE2 = path13.join(process.cwd(), ".kampus_kampus_id_db.json");
 var CAREER_DB_FILE = path13.join(process.cwd(), ".kampus_career_db.json");
 var MAX_UPLOAD_BYTES6 = 5 * 1024 * 1024;
-var CLERK_SECRET_KEY2 = process.env.CLERK_SECRET_KEY || "";
+var CLERK_SECRET_KEY3 = process.env.CLERK_SECRET_KEY || "";
 var EXPLORER_PASSKEYS = {
   "KMP-EXPLORER-ADMIN-2026": {
     role: "Platform Admin",
@@ -14824,35 +15122,11 @@ function saveDb8(db) {
   collegeExplorerStorage.saveSync(db);
 }
 async function resolveAuthenticatedUserId(req) {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith("Bearer ")) {
-    const token = authHeader.slice(7).trim();
-    if (token) {
-      if (CLERK_SECRET_KEY2) {
-        try {
-          const verified = await verifyToken2(token, { secretKey: CLERK_SECRET_KEY2 });
-          if (verified?.sub) return String(verified.sub);
-        } catch {
-        }
-      }
-      try {
-        const decoded = jwt4.decode(token);
-        if (decoded && (decoded.sub || decoded.userId)) {
-          return String(decoded.sub || decoded.userId);
-        }
-      } catch {
-      }
-    }
+  const verified = await verifyBearerToken(req.headers.authorization);
+  if (verified?.userId) {
+    return verified.userId;
   }
-  const headerUid = req.headers["x-user-id"] || req.headers["x-clerk-user-id"];
-  if (typeof headerUid === "string" && headerUid.trim()) {
-    return headerUid.trim();
-  }
-  const bodyOrQueryUid = req.body?.userId || req.query?.userId;
-  if (typeof bodyOrQueryUid === "string" && bodyOrQueryUid.trim()) {
-    return bodyOrQueryUid.trim();
-  }
-  return "";
+  return extractAuthenticatedUserId(req, "");
 }
 function isPrivilegedExplorerRole(role) {
   return ["Education Data Editor", "Moderator", "Platform Admin"].includes(role);
@@ -17565,7 +17839,18 @@ var lockerStorage = new ModuleStorage(
   () => ({ documents: [], folders: [], reminders: [], activity: [], recentSearchesByUser: {}, admissionDocAttachments: {} })
 );
 function loadDb10() {
-  return lockerStorage.get();
+  const data = lockerStorage.get();
+  if (!Array.isArray(data.documents)) data.documents = [];
+  if (!Array.isArray(data.folders)) data.folders = [];
+  if (!Array.isArray(data.reminders)) data.reminders = [];
+  if (!Array.isArray(data.activity)) data.activity = [];
+  if (!data.recentSearchesByUser || typeof data.recentSearchesByUser !== "object") {
+    data.recentSearchesByUser = {};
+  }
+  if (!data.admissionDocAttachments || typeof data.admissionDocAttachments !== "object") {
+    data.admissionDocAttachments = {};
+  }
+  return data;
 }
 function saveDb10(db) {
   lockerStorage.saveSync(db);
@@ -17666,8 +17951,8 @@ function canUserAccessDoc(doc, userId, requiredPermission = "view") {
 }
 function registerLockerBackend(app) {
   const db = loadDb10();
-  app.post("/api/locker/bootstrap", (req, res) => {
-    const userId = String(req.body?.userId || "").trim();
+  const handleLockerBootstrap = (req, res) => {
+    const userId = String(req.body?.userId || req.query?.userId || extractAuthenticatedUserId(req, "") || "").trim();
     if (!userId) return res.status(400).json({ message: "Authenticated userId is required." });
     const now = Date.now();
     const myDocuments = db.documents.filter((d) => d.ownerId === userId);
@@ -17691,18 +17976,37 @@ function registerLockerBackend(app) {
       storage: computeStorageForUser(db, userId),
       crossModule: readCrossModuleData(db, userId)
     });
-  });
+  };
+  app.post("/api/locker/bootstrap", handleLockerBootstrap);
+  app.get("/api/locker/documents", handleLockerBootstrap);
   app.post("/api/locker/documents", async (req, res) => {
     try {
       const b = req.body || {};
-      const ownerId = String(b.ownerId || "").trim();
+      const ownerId = String(b.ownerId || b.userId || extractAuthenticatedUserId(req, "") || "").trim();
       const ownerName = String(b.ownerName || "Student").trim();
-      const fileName = String(b.fileName || "").trim();
-      const base64Data = String(b.base64Data || "").trim();
-      if (!ownerId || !fileName || !base64Data) {
-        return res.status(400).json({ message: "ownerId, fileName, and file content are required." });
+      const rawTitle = String(b.title || "").trim();
+      let fileName = String(b.fileName || "").trim();
+      let base64Data = String(b.base64Data || "").trim();
+      const isMetadataRecord = !base64Data && Boolean(rawTitle);
+      if (!ownerId || !fileName && !rawTitle) {
+        return res.status(400).json({ message: "Authenticated ownerId and document title or file are required." });
       }
-      const ext = path15.extname(fileName).toLowerCase();
+      if (isMetadataRecord) {
+        if (!fileName) {
+          fileName = `${rawTitle.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 40) || "document"}.pdf`;
+        }
+        const metaPayload = JSON.stringify({
+          title: rawTitle,
+          category: b.category || "Academic Records",
+          description: b.description || "",
+          createdAt: (/* @__PURE__ */ new Date()).toISOString()
+        });
+        base64Data = Buffer.from(`%PDF-1.4
+% KAMPUS Vault Record
+% ${metaPayload}
+%%EOF`, "utf8").toString("base64");
+      }
+      const ext = path15.extname(fileName).toLowerCase() || ".pdf";
       const formatInfo = MIME_BY_EXT[ext];
       if (!formatInfo) {
         return res.status(400).json({
@@ -17711,7 +18015,7 @@ function registerLockerBackend(app) {
       }
       const cleanBase64 = base64Data.includes(",") ? base64Data.split(",")[1] : base64Data;
       const buffer = Buffer.from(cleanBase64, "base64");
-      if (!validateDocumentMagicBytes(buffer, ext)) {
+      if (!isMetadataRecord && !validateDocumentMagicBytes(buffer, ext)) {
         return res.status(400).json({
           message: `Invalid or corrupted ${formatInfo.format} file signature. Upload rejected.`
         });
@@ -17869,7 +18173,7 @@ function registerLockerBackend(app) {
     const idx = db.documents.findIndex((d) => d.id === req.params.id);
     if (idx === -1) return res.status(404).json({ message: "Document not found." });
     const doc = db.documents[idx];
-    const userId = String(req.query.userId || "").trim();
+    const userId = String(req.query.userId || extractAuthenticatedUserId(req, "") || "").trim();
     if (!userId || doc.ownerId !== userId) {
       return res.status(403).json({ message: "403 Forbidden: Only the document owner may delete it." });
     }
@@ -20154,7 +20458,6 @@ function registerPlannerBackend(app) {
 import crypto10 from "crypto";
 import fs11 from "fs";
 import path18 from "path";
-import jwt5 from "jsonwebtoken";
 var DB_PATH8 = path18.join(process.cwd(), ".kampus_account_db.json");
 var PROFILE_MOD_PASSKEY = "KAMPUS_PROFILE_MOD_2026";
 var COMMUNITY_DB_PATH2 = path18.join(process.cwd(), ".kampus_community_db.json");
@@ -20169,26 +20472,7 @@ var CHAT_DB_PATH2 = path18.join(process.cwd(), ".kampus_chat_db.json");
 var NOTIF_DB_PATH = path18.join(process.cwd(), ".kampus_notifications_db.json");
 var AVATARS_DIR = path18.join(process.cwd(), "uploads", "avatars");
 function getAuthenticatedUserId2(req) {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith("Bearer ")) {
-    const token = authHeader.split(" ")[1];
-    try {
-      const decoded = jwt5.decode(token);
-      if (decoded && (decoded.sub || decoded.userId)) {
-        return decoded.sub || decoded.userId;
-      }
-    } catch {
-    }
-  }
-  const headerUserId = req.headers["x-user-id"] || req.headers["x-clerk-user-id"];
-  if (headerUserId && typeof headerUserId === "string" && headerUserId.trim().length > 0) {
-    return headerUserId.trim();
-  }
-  const bodyOrQuery = req.body?.userId || req.query?.userId;
-  if (bodyOrQuery && typeof bodyOrQuery === "string" && bodyOrQuery.trim().length > 0) {
-    return bodyOrQuery.trim();
-  }
-  return "student_default";
+  return extractAuthenticatedUserId(req, "student_default");
 }
 function createEmptyDb3() {
   return {
@@ -20202,7 +20486,8 @@ function createEmptyDb3() {
     supportTickets: [],
     passwordMetaByUser: {},
     disconnectedServicesByUser: {},
-    modRoleOverrides: {}
+    modRoleOverrides: {},
+    avatarFiles: {}
   };
 }
 var accountStorage2 = new ModuleStorage(
@@ -20813,7 +21098,7 @@ function registerAccountProfileSettingsBackend(app) {
       ...current,
       ...patch,
       userId: canonicalUserId,
-      clerkId: current.clerkId,
+      clerkId: current.clerkId || (typeof patch.clerkId === "string" && patch.clerkId.trim() ? patch.clerkId.trim() : void 0),
       isVerified: current.isVerified,
       verificationSource: current.verificationSource,
       privacy: {
@@ -20880,29 +21165,96 @@ function registerAccountProfileSettingsBackend(app) {
       ...aggregateCrossModuleData(canonicalUserId, updated)
     });
   });
-  app.post("/api/profile/avatar", (req, res) => {
+  const validateImageMagicBytes2 = (buf, ext) => {
+    if (buf.length < 4) return false;
+    if (ext === ".png") {
+      return buf[0] === 137 && buf[1] === 80 && buf[2] === 78 && buf[3] === 71;
+    }
+    if (ext === ".jpg" || ext === ".jpeg") {
+      return buf[0] === 255 && buf[1] === 216;
+    }
+    if (ext === ".webp") {
+      return buf.subarray(0, 4).toString("ascii") === "RIFF";
+    }
+    return false;
+  };
+  const handleAvatarUpload = async (req, res) => {
     try {
       const reqUserId = getAuthenticatedUserId2(req);
-      const { fileBase64, fileName = "avatar.jpg" } = req.body || {};
+      const body = req.body || {};
+      const fileBase64 = body.fileBase64 || body.photoBase64;
+      const fileName = body.fileName || "avatar.jpg";
       if (!fileBase64 || typeof fileBase64 !== "string") {
         return res.status(400).json({ success: false, message: "Image base64 data is required." });
       }
       const rawBase64 = fileBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, "");
       const buffer = Buffer.from(rawBase64, "base64");
+      if (buffer.length === 0) {
+        return res.status(400).json({ success: false, message: "Image file cannot be empty." });
+      }
       if (buffer.length > 5 * 1024 * 1024) {
         return res.status(400).json({ success: false, message: "Image size exceeds maximum 5MB limit." });
       }
-      const cleanExt = path18.extname(fileName).toLowerCase() || ".jpg";
+      const cleanExt = path18.extname(String(fileName)).toLowerCase() || ".jpg";
       if (![".png", ".jpg", ".jpeg", ".webp"].includes(cleanExt)) {
         return res.status(400).json({ success: false, message: "Supported formats: PNG, JPG, JPEG, WEBP." });
       }
+      if (!validateImageMagicBytes2(buffer, cleanExt)) {
+        return res.status(400).json({ success: false, message: "Invalid image file signature for the selected format." });
+      }
       const profile = ensureProfile(db, { userId: reqUserId });
-      const safeFileName = `avatar_${profile.userId.replace(/[^a-zA-Z0-9_-]/g, "_")}_${Date.now()}${cleanExt}`;
-      const targetPath = path18.join(AVATARS_DIR, safeFileName);
-      fs11.writeFileSync(targetPath, buffer);
-      const host = req.get("host");
-      const proto = req.headers["x-forwarded-proto"]?.toString().split(",")[0] || req.protocol || "https";
-      const avatarUrl = host ? `${proto}://${host}/uploads/avatars/${safeFileName}` : `/uploads/avatars/${safeFileName}`;
+      const mimeType = cleanExt === ".png" ? "image/png" : cleanExt === ".webp" ? "image/webp" : "image/jpeg";
+      let avatarUrl = "";
+      const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+      const cloudApiKey = process.env.CLOUDINARY_API_KEY;
+      const cloudApiSecret = process.env.CLOUDINARY_API_SECRET;
+      if (cloudName && cloudApiKey && cloudApiSecret) {
+        const timestamp = Math.floor(Date.now() / 1e3).toString();
+        const publicId = `kampus_avatar_${profile.userId.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+        const sigBase = `folder=kampus/avatars&overwrite=true&public_id=${publicId}&timestamp=${timestamp}${cloudApiSecret}`;
+        const signature = crypto10.createHash("sha1").update(sigBase).digest("hex");
+        const form = new FormData();
+        form.append("file", `data:${mimeType};base64,${buffer.toString("base64")}`);
+        form.append("api_key", cloudApiKey);
+        form.append("timestamp", timestamp);
+        form.append("folder", "kampus/avatars");
+        form.append("public_id", publicId);
+        form.append("overwrite", "true");
+        form.append("signature", signature);
+        const cloudRes = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
+          method: "POST",
+          body: form,
+          signal: AbortSignal.timeout(12e3)
+        });
+        const cloudJson = await cloudRes.json().catch(() => ({}));
+        if (!cloudRes.ok || !cloudJson?.secure_url) {
+          return res.status(502).json({
+            success: false,
+            message: cloudJson?.error?.message || "Cloud storage upload failed; profile photo was not changed."
+          });
+        }
+        avatarUrl = String(cloudJson.secure_url);
+      } else {
+        const safeFileName = `avatar_${profile.userId.replace(/[^a-zA-Z0-9_-]/g, "_")}_${Date.now()}${cleanExt}`;
+        const targetPath = path18.join(AVATARS_DIR, safeFileName);
+        if (!fs11.existsSync(AVATARS_DIR)) fs11.mkdirSync(AVATARS_DIR, { recursive: true });
+        fs11.writeFileSync(targetPath, buffer);
+        if (!db.avatarFiles) db.avatarFiles = {};
+        const prevPrefix = `avatar_${profile.userId.replace(/[^a-zA-Z0-9_-]/g, "_")}_`;
+        for (const k of Object.keys(db.avatarFiles)) {
+          if (k.startsWith(prevPrefix)) delete db.avatarFiles[k];
+        }
+        if (buffer.length <= 2 * 1024 * 1024) {
+          db.avatarFiles[safeFileName] = {
+            mimeType,
+            base64Data: buffer.toString("base64"),
+            updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+          };
+        }
+        const host = req.get("host");
+        const proto = req.headers["x-forwarded-proto"]?.toString().split(",")[0] || req.protocol || "https";
+        avatarUrl = host ? `${proto}://${host}/api/profile/photo/${safeFileName}` : `/api/profile/photo/${safeFileName}`;
+      }
       profile.avatarUrl = avatarUrl;
       profile.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
       db.profiles[profile.userId] = profile;
@@ -20917,20 +21269,41 @@ function registerAccountProfileSettingsBackend(app) {
     } catch (err) {
       return res.status(500).json({ success: false, message: err.message });
     }
-  });
-  app.delete("/api/profile/avatar", (req, res) => {
+  };
+  app.post("/api/profile/avatar", handleAvatarUpload);
+  app.post("/api/profile/photo", handleAvatarUpload);
+  const handleServeAvatar = (req, res) => {
+    const fileId = path18.basename(String(req.params.id || req.params.filename || ""));
+    if (!fileId) return res.status(400).json({ success: false, message: "Invalid photo ID." });
+    const localPath = path18.join(AVATARS_DIR, fileId);
+    if (fs11.existsSync(localPath)) {
+      return res.sendFile(localPath);
+    }
+    const stored = db.avatarFiles?.[fileId];
+    if (stored?.base64Data) {
+      res.setHeader("Content-Type", stored.mimeType || "image/jpeg");
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      return res.send(Buffer.from(stored.base64Data, "base64"));
+    }
+    return res.status(404).json({ success: false, message: "Profile photo not found." });
+  };
+  app.get("/api/profile/photo/:id", handleServeAvatar);
+  app.get("/uploads/avatars/:filename", handleServeAvatar);
+  const handleAvatarDelete = (req, res) => {
     const reqUserId = getAuthenticatedUserId2(req);
     const profile = ensureProfile(db, { userId: reqUserId });
     if (profile.avatarUrl) {
-      const uploadsIdx = profile.avatarUrl.indexOf("/uploads/avatars/");
-      if (uploadsIdx >= 0) {
-        const relPath = profile.avatarUrl.slice(uploadsIdx);
-        const localPath = path18.join(process.cwd(), relPath);
+      const filePart = profile.avatarUrl.split("/").pop();
+      if (filePart) {
+        const localPath = path18.join(AVATARS_DIR, filePart);
         if (fs11.existsSync(localPath)) {
           try {
             fs11.unlinkSync(localPath);
           } catch {
           }
+        }
+        if (db.avatarFiles?.[filePart]) {
+          delete db.avatarFiles[filePart];
         }
       }
     }
@@ -20940,7 +21313,9 @@ function registerAccountProfileSettingsBackend(app) {
     syncKampusIdentityFromProfile(profile);
     recordAudit(db, profile.userId, "Avatar Removed", "Student removed profile picture.");
     return res.json({ success: true, avatarUrl: "", message: "Profile photo removed." });
-  });
+  };
+  app.delete("/api/profile/avatar", handleAvatarDelete);
+  app.delete("/api/profile/photo", handleAvatarDelete);
   app.get("/api/profile/username-check", (req, res) => {
     const reqUserId = getAuthenticatedUserId2(req);
     const resolved = resolveProfileRecord(db, reqUserId);
@@ -20961,17 +21336,20 @@ function registerAccountProfileSettingsBackend(app) {
       message: conflict ? "Username is already taken." : "Username is available."
     });
   });
-  app.get("/api/settings", (req, res) => {
+  const handleGetSettings = (req, res) => {
     const userId = getAuthenticatedUserId2(req);
     const profile = ensureProfile(db, { userId });
-    const settings = ensureSettings(db, userId, profile);
-    return res.json({ success: true, settings });
-  });
-  app.patch("/api/settings", (req, res) => {
+    const settings = ensureSettings(db, profile.userId, profile);
+    return res.json({ success: true, settings, preferences: settings });
+  };
+  app.get("/api/settings", handleGetSettings);
+  app.get("/api/settings/preferences", handleGetSettings);
+  const handlePatchSettings = (req, res) => {
     const userId = getAuthenticatedUserId2(req);
     const patch = req.body || {};
     const profile = ensureProfile(db, { userId });
-    const current = ensureSettings(db, userId, profile);
+    const canonicalId = profile.userId;
+    const current = ensureSettings(db, canonicalId, profile);
     const nextPrivacy = patch.privacy ? {
       ...current.privacy,
       ...patch.privacy,
@@ -20995,7 +21373,7 @@ function registerAccountProfileSettingsBackend(app) {
       }, ...patch.notifications } : current.notifications,
       updatedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
-    db.settings[userId] = updated;
+    db.settings[canonicalId] = updated;
     if (patch.privacy?.profileVisibility) {
       profile.privacy.visibility = patch.privacy.profileVisibility;
       profile.updatedAt = updated.updatedAt;
@@ -21005,8 +21383,10 @@ function registerAccountProfileSettingsBackend(app) {
       profile.updatedAt = updated.updatedAt;
     }
     saveDb13(db);
-    return res.json({ success: true, settings: updated });
-  });
+    return res.json({ success: true, settings: updated, preferences: updated });
+  };
+  app.patch("/api/settings", handlePatchSettings);
+  app.patch("/api/settings/preferences", handlePatchSettings);
   app.get("/api/settings/privacy", (req, res) => {
     const userId = getAuthenticatedUserId2(req);
     const profile = ensureProfile(db, { userId });
@@ -23264,6 +23644,18 @@ function registerSuperAdminBackend(app) {
   ensureDir(MEDIA_DIR);
   ensureDir(BACKUP_DIR);
   loadDb14();
+  registerAdminSessionValidator((req) => {
+    const db = loadDb14();
+    const rawAuth = req.header("X-Admin-Token") || req.header("Authorization")?.replace(/^Bearer\s+/i, "") || "";
+    const verified = verifySessionToken(db, rawAuth.trim());
+    if (!verified) return { valid: false };
+    return {
+      valid: true,
+      adminId: verified.member.id,
+      email: verified.member.email,
+      roleName: verified.member.roleId
+    };
+  });
   const requireAdminAuth = (requiredPermission, requireSuperAdminOnly = false) => (req, res, next) => {
     const db = loadDb14();
     const rawAuth = req.header("X-Admin-Token") || req.header("Authorization")?.replace(/^Bearer\s+/i, "") || "";
@@ -23512,7 +23904,7 @@ function registerSuperAdminBackend(app) {
     saveDb14(db);
     res.json({ ok: true });
   });
-  app.get("/api/admin/overview", requireAdminAuth("view"), (_req, res) => {
+  const handleAdminOverview = (_req, res) => {
     const db = loadDb14();
     const users = aggregateUnifiedUsers(db);
     const content = aggregateUnifiedContent(db);
@@ -23536,7 +23928,8 @@ function registerSuperAdminBackend(app) {
     }));
     const health = getSystemHealth(db);
     const integrations = getIntegrationStatuses();
-    res.json({
+    return res.json({
+      success: true,
       metrics: {
         totalUsers: users.length,
         activeUsers,
@@ -23549,18 +23942,65 @@ function registerSuperAdminBackend(app) {
         pendingReports,
         pendingSupportTickets: openSupportTickets
       },
+      kpis: {
+        totalUsers: users.length,
+        activeUsers,
+        suspendedUsers,
+        newRegistrations,
+        activeFeatures,
+        totalFeatures: db.features.length,
+        totalContentItems: content.length,
+        pendingReports,
+        openSupportTickets,
+        eventsCount: (eventsDb.events || []).length
+      },
       featureBreakdown,
       recentUsers: users.slice(0, 6),
       recentContent: content.slice(0, 6),
       recentAuditLogs: db.auditLogs.slice(0, 12),
+      recentAudits: db.auditLogs.slice(0, 15),
       recentTickets: tickets.slice(0, 6),
       systemHealth: health,
+      health,
       integrationsSummary: {
         total: integrations.length,
         connected: integrations.filter((i) => i.connectionStatus === "Connected").length,
         notConfigured: integrations.filter((i) => i.connectionStatus === "Not Configured").length
       }
     });
+  };
+  app.get("/api/admin/overview", requireAdminAuth("view"), handleAdminOverview);
+  app.get("/api/admin/dashboard", requireAdminAuth("view"), handleAdminOverview);
+  app.get("/api/admin/verifications", requireAdminAuth("view"), (_req, res) => {
+    const idDb = safeReadJson3(STORE_PATHS.kampusId) || { verificationRequests: [], cards: [] };
+    res.json({
+      success: true,
+      verifications: idDb.verificationRequests || [],
+      cards: idDb.cards || []
+    });
+  });
+  app.patch("/api/admin/verifications/:id", requireAdminAuth("approve"), (req, res) => {
+    const db = loadDb14();
+    const member = req.adminMember;
+    const idDb = safeReadJson3(STORE_PATHS.kampusId) || { verificationRequests: [], cards: [] };
+    const reqList = idDb.verificationRequests || [];
+    const target = reqList.find((r) => r.id === req.params.id || r.cardId === req.params.id);
+    if (!target) {
+      return res.status(404).json({ success: false, message: "Verification request not found." });
+    }
+    const status = req.body?.status === "Rejected" ? "Rejected" : "Approved";
+    target.status = status;
+    target.reviewedBy = member.email;
+    target.reviewedAt = (/* @__PURE__ */ new Date()).toISOString();
+    const card = (idDb.cards || []).find((c) => c.id === target.cardId || c.userId === target.userId);
+    if (card) {
+      card.verificationStatus = status === "Approved" ? "Verified" : "Rejected";
+      card.updatedAt = target.reviewedAt;
+    }
+    writeJsonSafe(STORE_PATHS.kampusId, idDb);
+    appendAudit(db, member.email, member.roleId, `VERIFICATION_${status.toUpperCase()}`, req.params.id, "Success");
+    saveDb14(db);
+    return res.json({ success: true, verification: target, card });
   });
   app.get("/api/admin/analytics", requireAdminAuth("view"), (req, res) => {
     const db = loadDb14();
@@ -23936,6 +24376,26 @@ function registerSuperAdminBackend(app) {
     const db = loadDb14();
     res.json({ users: aggregateUnifiedUsers(db) });
   });
+  app.get("/api/admin/users/:id", requireAdminAuth("view"), (req, res) => {
+    const db = loadDb14();
+    const found = aggregateUnifiedUsers(db).find((u) => u.userId === req.params.id);
+    if (!found) return res.status(404).json({ success: false, message: "User not found." });
+    return res.json({ success: true, user: found });
+  });
+  app.patch("/api/admin/users/:userId/status", requireAdminAuth("manage_users"), (req, res) => {
+    const db = loadDb14();
+    const member = req.adminMember;
+    const uid = req.params.userId;
+    const status = req.body?.status === "Suspended" || req.body?.accountStatus === "Suspended" ? "Suspended" : "Active";
+    if (status === "Suspended") {
+      if (!db.suspendedUserIds.includes(uid)) db.suspendedUserIds.push(uid);
+    } else {
+      db.suspendedUserIds = db.suspendedUserIds.filter((x) => x !== uid);
+    }
+    appendAudit(db, member.email, member.roleId, `USER_STATUS_${status.toUpperCase()}`, uid, "Success");
+    saveDb14(db);
+    return res.json({ success: true, userId: uid, accountStatus: status });
+  });
   app.patch("/api/admin/users/:userId", requireAdminAuth("manage_users"), (req, res) => {
     const db = loadDb14();
     const member = req.adminMember;
@@ -24001,6 +24461,27 @@ function registerSuperAdminBackend(app) {
   app.get("/api/admin/content", requireAdminAuth("view"), (_req, res) => {
     const db = loadDb14();
     res.json({ items: aggregateUnifiedContent(db) });
+  });
+  app.patch("/api/admin/content/:id", requireAdminAuth("edit"), (req, res) => {
+    const db = loadDb14();
+    const member = req.adminMember;
+    const id = req.params.id;
+    const prev = db.contentStatusOverrides[id] || { status: "Published", featured: false };
+    if (req.body?.status) prev.status = req.body.status;
+    if (typeof req.body?.featured === "boolean") prev.featured = req.body.featured;
+    db.contentStatusOverrides[id] = prev;
+    appendAudit(db, member.email, member.roleId, "UPDATE_CONTENT_STATUS", id, "Success", prev);
+    saveDb14(db);
+    return res.json({ success: true, id, override: prev });
+  });
+  app.delete("/api/admin/content/:id", requireAdminAuth("delete"), (req, res) => {
+    const db = loadDb14();
+    const member = req.adminMember;
+    const id = req.params.id;
+    db.contentStatusOverrides[id] = { status: "Archived", featured: false };
+    appendAudit(db, member.email, member.roleId, "ARCHIVE_CONTENT_ITEM", id, "Success");
+    saveDb14(db);
+    return res.json({ success: true, id, status: "Archived" });
   });
   app.post("/api/admin/content/action", requireAdminAuth("approve"), (req, res) => {
     const db = loadDb14();
@@ -24520,6 +25001,44 @@ function registerSuperAdminBackend(app) {
     const db = loadDb14();
     res.json({ tickets: aggregateSupportTickets(db), team: db.teamMembers });
   });
+  app.get("/api/admin/reports", requireAdminAuth("view"), (_req, res) => {
+    const db = loadDb14();
+    const reports = aggregateSupportTickets(db).filter(
+      (t) => t.type === "Content Report" || t.type === "Safety Report"
+    );
+    res.json({ success: true, reports });
+  });
+  app.patch("/api/admin/reports/:id", requireAdminAuth("edit"), (req, res) => {
+    const db = loadDb14();
+    const member = req.adminMember;
+    const id = req.params.id;
+    const status = req.body?.status || "Resolved";
+    const tickets = aggregateSupportTickets(db);
+    const found = tickets.find((t) => t.id === id);
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const updated = found ? { ...found, status, updatedAt: now } : {
+      id,
+      sourceModule: "Community & Safety",
+      type: "Content Report",
+      subject: `Report ${id}`,
+      description: "",
+      requesterName: "Student",
+      requesterId: "student_default",
+      priority: "Medium",
+      status,
+      assignedTo: member.email,
+      createdAt: now,
+      updatedAt: now,
+      internalNotes: [],
+      replies: []
+    };
+    const idx = db.supportTickets.findIndex((t) => t.id === id);
+    if (idx >= 0) db.supportTickets[idx] = updated;
+    else db.supportTickets.unshift(updated);
+    appendAudit(db, member.email, member.roleId, "UPDATE_REPORT_STATUS", id, "Success", { status });
+    saveDb14(db);
+    res.json({ success: true, report: updated });
+  });
   app.post("/api/admin/support/:id/action", requireAdminAuth("edit"), (req, res) => {
     const db = loadDb14();
     const member = req.adminMember;
@@ -24754,7 +25273,6 @@ function registerSuperAdminBackend(app) {
 import crypto12 from "crypto";
 import fs13 from "fs";
 import path20 from "path";
-import jwt6 from "jsonwebtoken";
 var DB_PATH10 = path20.join(process.cwd(), ".kampus_studyhub_db.json");
 var UPLOADS_DIR = path20.join(process.cwd(), "uploads", "study-materials");
 var INITIAL_QUESTIONS = [
@@ -25055,22 +25573,7 @@ function saveDb15(db) {
   studyhubStorage.saveSync(db);
 }
 function getAuthenticatedUserId3(req) {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith("Bearer ")) {
-    const token = authHeader.split(" ")[1];
-    try {
-      const decoded = jwt6.decode(token);
-      if (decoded && (decoded.sub || decoded.userId)) {
-        return decoded.sub || decoded.userId;
-      }
-    } catch {
-    }
-  }
-  const headerUserId = req.headers["x-user-id"] || req.headers["x-clerk-user-id"];
-  if (headerUserId && typeof headerUserId === "string" && headerUserId.trim().length > 0) {
-    return headerUserId.trim();
-  }
-  return "student_default";
+  return extractAuthenticatedUserId(req, "student_default");
 }
 function registerStudyHubBackend(app) {
   if (!fs13.existsSync(UPLOADS_DIR)) {
@@ -25268,8 +25771,14 @@ function registerStudyHubBackend(app) {
         const targetPath = path20.join(UPLOADS_DIR, safeSavedName);
         fs13.writeFileSync(targetPath, fileBuffer);
         storedUri = `/uploads/study-materials/${safeSavedName}`;
+      } else if (req.body.fileUri && typeof req.body.fileUri === "string" && req.body.fileUri.trim()) {
+        storedUri = req.body.fileUri.trim();
       } else {
-        storedUri = req.body.fileUri || "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf";
+        res.status(400).json({
+          success: false,
+          error: "Please upload a valid study file (fileBase64) or provide a valid document URL."
+        });
+        return;
       }
       const formattedSize = fileSize || (calculatedBytes > 0 ? (calculatedBytes / (1024 * 1024)).toFixed(1) + " MB" : "1.5 MB");
       const newMaterial = {
@@ -25893,15 +26402,7 @@ function registerStudyHubBackend(app) {
     }
   });
   function isUserAdmin2(userId, req) {
-    if (req.headers["x-admin-role"] === "super_admin" || req.headers["x-admin-role"] === "admin") return true;
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith("Bearer ")) {
-      try {
-        const decoded = jwt6.decode(authHeader.split(" ")[1]);
-        if (decoded?.role === "admin" || decoded?.role === "super_admin") return true;
-      } catch {
-      }
-    }
+    if (isVerifiedAdminRequest(req)) return true;
     try {
       const accPath = path20.join(process.cwd(), ".kampus_account_db.json");
       if (fs13.existsSync(accPath)) {
@@ -26129,15 +26630,167 @@ function registerStudyHubBackend(app) {
       res.status(500).json({ success: false, error: err.message });
     }
   });
+  app.get("/api/study/subjects", (req, res) => {
+    try {
+      const userId = getAuthenticatedUserId3(req);
+      const db = loadDb15();
+      const subjects = (Array.isArray(db.subjects) ? db.subjects : []).filter(
+        (s) => s.isCommon === true || !s.ownerId || s.ownerId === userId
+      );
+      res.json({ success: true, count: subjects.length, subjects, data: subjects });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+  app.post("/api/study/subjects", (req, res) => {
+    try {
+      const userId = getAuthenticatedUserId3(req);
+      const db = loadDb15();
+      if (!Array.isArray(db.subjects)) db.subjects = [];
+      const name = String(req.body?.name || req.body?.title || "").trim();
+      if (!name) {
+        res.status(400).json({ success: false, error: "Subject name is required." });
+        return;
+      }
+      const created = {
+        id: `subj_${Date.now().toString(36)}`,
+        name,
+        code: String(req.body?.code || "").trim(),
+        semester: String(req.body?.semester || ""),
+        ownerId: userId,
+        isCommon: false,
+        createdAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      db.subjects.unshift(created);
+      saveDb15(db);
+      res.status(201).json({ success: true, subject: created, data: created });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+  app.get("/api/study/materials", (req, res) => {
+    try {
+      const userId = getAuthenticatedUserId3(req);
+      const subject = req.query.subject ? String(req.query.subject).toLowerCase() : null;
+      const db = loadDb15();
+      let list = db.materials.filter((m) => m.isPublic || m.userId === userId);
+      if (subject && subject !== "all") {
+        list = list.filter((m) => m.subject.toLowerCase() === subject);
+      }
+      res.json({ success: true, count: list.length, materials: list, data: list });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+  app.post("/api/study/materials", (req, res) => {
+    try {
+      const userId = getAuthenticatedUserId3(req);
+      const { title, subject, fileName, fileType, fileUri, fileSize } = req.body || {};
+      if (!String(title || "").trim() || !String(fileUri || "").trim()) {
+        res.status(400).json({ success: false, error: "title and fileUri are required." });
+        return;
+      }
+      const db = loadDb15();
+      const created = {
+        id: `mat_${Date.now().toString(36)}_${crypto12.randomBytes(2).toString("hex")}`,
+        userId,
+        title: String(title).trim(),
+        subject: String(subject || "General").trim(),
+        fileName: String(fileName || "study_material.pdf"),
+        fileType: fileType || "PDF",
+        fileSize: String(fileSize || "Unknown"),
+        fileSizeBytes: Number(req.body?.fileSizeBytes) || 0,
+        fileUri: String(fileUri).trim(),
+        isPublic: Boolean(req.body?.isPublic),
+        uploadedBy: String(req.body?.uploadedBy || "Student"),
+        createdAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      db.materials.unshift(created);
+      saveDb15(db);
+      res.status(201).json({ success: true, material: created, data: created });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+  app.get("/api/study/progress", (req, res) => {
+    try {
+      const userId = getAuthenticatedUserId3(req);
+      const db = loadDb15();
+      const assignments = db.assignments.filter((a) => a.userId === userId);
+      const sessions = db.plannerSessions.filter((s) => s.userId === userId);
+      const completedAssignments = assignments.filter((a) => a.status === "Completed").length;
+      const completedSessions = sessions.filter((s) => s.status === "Completed").length;
+      const stored = db.progressByUser?.[userId] || {};
+      res.json({
+        success: true,
+        progress: {
+          ...stored,
+          completedAssignments,
+          totalAssignments: assignments.length,
+          completedSessions,
+          totalSessions: sessions.length,
+          notesCount: db.notes.filter((n) => n.userId === userId).length
+        }
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+  app.patch("/api/study/progress", (req, res) => {
+    try {
+      const userId = getAuthenticatedUserId3(req);
+      const db = loadDb15();
+      if (!db.progressByUser) db.progressByUser = {};
+      db.progressByUser[userId] = {
+        ...db.progressByUser[userId] || {},
+        ...req.body || {},
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      saveDb15(db);
+      res.json({ success: true, progress: db.progressByUser[userId] });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+  app.get("/api/study/saved", (req, res) => {
+    const userId = getAuthenticatedUserId3(req);
+    const db = loadDb15();
+    const savedIds = Array.isArray(db.savedMaterialsByUser?.[userId]) ? db.savedMaterialsByUser[userId] : [];
+    const savedMaterials = db.materials.filter((m) => savedIds.includes(m.id));
+    res.json({ success: true, savedIds, materials: savedMaterials, data: savedMaterials });
+  });
+  app.post("/api/study/saved", (req, res) => {
+    const userId = getAuthenticatedUserId3(req);
+    const materialId = String(req.body?.materialId || req.body?.id || "").trim();
+    if (!materialId) {
+      res.status(400).json({ success: false, error: "materialId is required." });
+      return;
+    }
+    const db = loadDb15();
+    if (!db.savedMaterialsByUser) db.savedMaterialsByUser = {};
+    const list = db.savedMaterialsByUser[userId] || [];
+    if (!list.includes(materialId)) list.unshift(materialId);
+    db.savedMaterialsByUser[userId] = list;
+    saveDb15(db);
+    res.status(201).json({ success: true, savedIds: list });
+  });
+  app.delete("/api/study/saved/:id", (req, res) => {
+    const userId = getAuthenticatedUserId3(req);
+    const db = loadDb15();
+    if (!db.savedMaterialsByUser) db.savedMaterialsByUser = {};
+    db.savedMaterialsByUser[userId] = (db.savedMaterialsByUser[userId] || []).filter(
+      (id) => id !== req.params.id
+    );
+    saveDb15(db);
+    res.json({ success: true, savedIds: db.savedMaterialsByUser[userId] });
+  });
 }
 
 // server/communityBackend.ts
 import crypto13 from "crypto";
 import path21 from "path";
-import jwt7 from "jsonwebtoken";
-import { verifyToken as verifyToken3 } from "@clerk/backend";
 var DB_PATH11 = path21.join(process.cwd(), ".kampus_community_db.json");
-var CLERK_SECRET_KEY3 = process.env.CLERK_SECRET_KEY || "";
+var CLERK_SECRET_KEY4 = process.env.CLERK_SECRET_KEY || "";
 var COMMUNITY_ADMIN_PASSKEY = "KMP-COMMUNITY-ADMIN-2026";
 var MAX_MEDIA_BYTES = 5 * 1024 * 1024;
 var rateBuckets = /* @__PURE__ */ new Map();
@@ -26503,31 +27156,14 @@ function saveDb16(db) {
   communityStorage.saveSync(db);
 }
 async function resolveAuthenticatedUserId2(req) {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith("Bearer ")) {
-    const token = authHeader.slice(7).trim();
-    if (token) {
-      if (CLERK_SECRET_KEY3) {
-        try {
-          const verified = await verifyToken3(token, { secretKey: CLERK_SECRET_KEY3 });
-          if (verified?.sub) return String(verified.sub);
-        } catch {
-        }
-      }
-      try {
-        const decoded = jwt7.decode(token);
-        if (decoded && (decoded.sub || decoded.userId)) {
-          return String(decoded.sub || decoded.userId);
-        }
-      } catch {
-      }
-    }
+  const verified = await verifyBearerToken(req.headers.authorization);
+  if (verified?.userId) {
+    return verified.userId;
   }
-  const hUid = req.headers["x-user-id"] || req.headers["x-clerk-user-id"];
-  if (typeof hUid === "string" && hUid.trim()) return hUid.trim();
-  const qUid = req.body?.userId || req.body?.authorId || req.query?.userId;
-  if (typeof qUid === "string" && qUid.trim()) return qUid.trim();
-  return "";
+  const uid = extractAuthenticatedUserId(req, "");
+  if (uid) return uid;
+  const authorFallback = req.body?.authorId;
+  return typeof authorFallback === "string" && authorFallback.trim() ? authorFallback.trim() : "";
 }
 function isCommunityVisibleToUser(group, userId) {
   if (!group.visibility || group.visibility === "public") return true;
@@ -26868,7 +27504,7 @@ function registerCommunityBackend(app) {
     res.setHeader("Content-Type", file.mimeType);
     res.send(Buffer.from(file.base64Data, "base64"));
   });
-  app.post("/api/community/post", async (req, res) => {
+  const handleCreatePost = async (req, res) => {
     try {
       const userId = await resolveAuthenticatedUserId2(req) || "usr_live_student";
       if (!checkRateLimit3(`post_${userId}`, 20, 6e4)) {
@@ -26989,7 +27625,9 @@ function registerCommunityBackend(app) {
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
-  });
+  };
+  app.post("/api/community/post", handleCreatePost);
+  app.post("/api/community/posts", handleCreatePost);
   app.patch("/api/community/post/:id", async (req, res) => {
     const userId = await resolveAuthenticatedUserId2(req);
     const db = loadDb16();
@@ -27081,6 +27719,8 @@ function registerCommunityBackend(app) {
   };
   app.post("/api/community/post/:id/upvote", handleReactOrUpvote);
   app.post("/api/community/post/:id/react", handleReactOrUpvote);
+  app.post("/api/community/posts/:id/like", handleReactOrUpvote);
+  app.post("/api/community/posts/:id/react", handleReactOrUpvote);
   app.post("/api/community/post/:id/save", async (req, res) => {
     const userId = await resolveAuthenticatedUserId2(req);
     if (!userId) {
@@ -28000,6 +28640,83 @@ function registerCommunityBackend(app) {
       res.status(500).json({ success: false, error: err.message });
     }
   });
+  app.get("/api/community/posts", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req) || "student_default";
+    const db = loadDb16();
+    const posts = filterVisiblePosts(db, userId);
+    res.json({ success: true, count: posts.length, posts, data: posts });
+  });
+  app.get("/api/community/posts/:id", (req, res) => {
+    const db = loadDb16();
+    const post = db.posts.find((p) => p.id === req.params.id);
+    if (!post) {
+      res.status(404).json({ success: false, error: "Post not found." });
+      return;
+    }
+    res.json({ success: true, post, data: post });
+  });
+  app.get("/api/community/posts/:id/comments", (req, res) => {
+    const db = loadDb16();
+    const post = db.posts.find((p) => p.id === req.params.id);
+    if (!post) {
+      res.status(404).json({ success: false, error: "Post not found." });
+      return;
+    }
+    const comments = post.comments || [];
+    res.json({ success: true, comments, answers: post.answers || [], totalComments: comments.length });
+  });
+  app.post("/api/community/posts/:id/comments", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req) || "usr_live_student";
+    const { authorName, authorAvatar, authorCourse, content, parentId } = req.body || {};
+    if (!String(content || "").trim()) {
+      res.status(400).json({ success: false, error: "Comment content cannot be empty." });
+      return;
+    }
+    const db = loadDb16();
+    const post = db.posts.find((p) => p.id === req.params.id);
+    if (!post) {
+      res.status(404).json({ success: false, error: "Post not found." });
+      return;
+    }
+    const newComment = {
+      id: "com_" + Date.now().toString(36) + "_" + crypto13.randomBytes(2).toString("hex"),
+      parentId: parentId ? String(parentId) : void 0,
+      authorId: userId,
+      authorName: String(authorName || db.profilesByUser?.[userId]?.name || "Campus Scholar"),
+      authorAvatar: authorAvatar || db.profilesByUser?.[userId]?.avatarUrl || "",
+      authorCourse: String(authorCourse || db.profilesByUser?.[userId]?.course || "Student"),
+      content: String(content).trim().slice(0, 2e3),
+      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+      upvoterIds: []
+    };
+    if (!post.comments) post.comments = [];
+    post.comments.push(newComment);
+    saveDb16(db);
+    res.status(201).json({ success: true, comment: newComment });
+  });
+  app.post("/api/community/reports", async (req, res) => {
+    const userId = await resolveAuthenticatedUserId2(req) || "student_default";
+    const { targetType, targetId, targetTitle, reason, details } = req.body || {};
+    if (!targetId || !reason) {
+      res.status(400).json({ success: false, error: "targetId and reason are required." });
+      return;
+    }
+    const db = loadDb16();
+    const report = {
+      id: "rep_" + Date.now().toString(36),
+      targetType: targetType || "post",
+      targetId: String(targetId),
+      targetTitle: String(targetTitle || "Reported Item"),
+      reporterId: userId,
+      reason: String(reason),
+      details: String(details || "").slice(0, 1e3),
+      status: "Submitted",
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    db.reports.unshift(report);
+    saveDb16(db);
+    res.status(201).json({ success: true, report: { ...report, reporterId: void 0 } });
+  });
 }
 
 // server/notesExchangeBackend.ts
@@ -28558,11 +29275,226 @@ function registerStudyPartnerBackend(app) {
   });
 }
 
+// server/homeBackend.ts
+function readModuleState(key) {
+  try {
+    const mod = getRegisteredModule(key);
+    return mod ? mod.get() : null;
+  } catch {
+    return null;
+  }
+}
+function buildStudentHomeSummary(userId) {
+  const accountDb = readModuleState("account") || {};
+  const studyDb = readModuleState("studyhub") || {};
+  const notifsDb = readModuleState("notifications") || {};
+  const campusLifeDb = readModuleState("campus_life") || {};
+  const toolkitDb = readModuleState("toolkit") || {};
+  const rewardsDb = readModuleState("rewards") || {};
+  const communityDb = readModuleState("community") || {};
+  let profile = accountDb.profiles?.[userId] || null;
+  if (!profile && accountDb.profiles) {
+    profile = Object.values(accountDb.profiles).find((p) => p?.clerkId === userId) || null;
+  }
+  const candidateIds = new Set(
+    [userId, profile?.userId, profile?.clerkId].filter((v) => Boolean(v))
+  );
+  const belongs = (id) => Boolean(id && candidateIds.has(id));
+  const notes = (studyDb.notes || []).filter((n) => belongs(n.userId));
+  const materials = (studyDb.materials || []).filter(
+    (m) => belongs(m.userId) || m.isPublic !== false
+  );
+  const assignments = (studyDb.assignments || []).filter((a) => belongs(a.userId));
+  const pendingAssignments = assignments.filter((a) => a.status !== "Completed");
+  const todayISO = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  const todaySessions = (studyDb.plannerSessions || []).filter(
+    (s) => belongs(s.userId) && s.date === todayISO
+  );
+  const unreadNotifications = (notifsDb.notifications || []).filter(
+    (n) => belongs(n.userId) && !n.read && !n.deleted
+  ).length;
+  const events = Array.isArray(campusLifeDb.events) ? campusLifeDb.events : [];
+  const announcements = Array.isArray(campusLifeDb.announcements) ? campusLifeDb.announcements : [];
+  const tasks = (toolkitDb.tasks || []).filter((t) => belongs(t.userId));
+  const completedTasks = tasks.filter((t) => t.completed).length;
+  const pomodoroStats = toolkitDb.pomodoroByUser?.[userId] || (profile?.userId ? toolkitDb.pomodoroByUser?.[profile.userId] : null) || {
+    totalSessionsCompleted: 0,
+    totalFocusMinutes: 0
+  };
+  const wallet = rewardsDb.walletsByUser?.[userId] || (profile?.userId ? rewardsDb.walletsByUser?.[profile.userId] : null) || {
+    currentBalance: 0,
+    lifetimeEarned: 0,
+    currentTier: "Bronze Starter"
+  };
+  const recentActivity = [];
+  for (const note of notes.slice(0, 3)) {
+    recentActivity.push({
+      id: `home_note_${note.id}`,
+      module: "Study Hub",
+      title: note.title || "Study Note",
+      subtitle: note.subject || "Personal Note",
+      timestamp: note.updatedAt || note.createdAt || ""
+    });
+  }
+  for (const a of pendingAssignments.slice(0, 3)) {
+    recentActivity.push({
+      id: `home_asgn_${a.id}`,
+      module: "Assignments",
+      title: a.title || "Assignment",
+      subtitle: `Due ${a.dueDate || "Soon"} \u2022 ${a.status}`,
+      timestamp: a.updatedAt || a.createdAt || ""
+    });
+  }
+  const myPosts = (communityDb.posts || []).filter((p) => belongs(p.authorId));
+  for (const p of myPosts.slice(0, 3)) {
+    recentActivity.push({
+      id: `home_post_${p.id}`,
+      module: "Community",
+      title: p.title || "Discussion",
+      subtitle: p.category || "Campus Discussion",
+      timestamp: p.createdAt || ""
+    });
+  }
+  recentActivity.sort((a, b) => (b.timestamp || "").localeCompare(a.timestamp || ""));
+  return {
+    student: profile ? {
+      userId: profile.userId,
+      fullName: profile.fullName,
+      college: profile.college,
+      course: profile.course,
+      semester: profile.semester,
+      avatarUrl: profile.avatarUrl,
+      isVerified: Boolean(profile.isVerified)
+    } : null,
+    summary: {
+      unreadNotifications,
+      notesCount: notes.length,
+      materialsCount: materials.length,
+      pendingAssignmentsCount: pendingAssignments.length,
+      todaySessionsCount: todaySessions.length,
+      upcomingCount: pendingAssignments.length + todaySessions.length,
+      completedTasksCount: completedTasks,
+      focusSessionsCount: Number(pomodoroStats.totalSessionsCompleted) || 0,
+      karmaCoins: Number(wallet.currentBalance) || 0,
+      rewardTier: wallet.currentTier || "Bronze Starter"
+    },
+    events: events.slice(0, 6),
+    announcements: announcements.slice(0, 5),
+    recentActivity: recentActivity.slice(0, 8)
+  };
+}
+function registerHomeBackend(app) {
+  app.get("/api/home/dashboard", (req, res) => {
+    const userId = extractAuthenticatedUserId(req, "student_default");
+    const data = buildStudentHomeSummary(userId);
+    return res.json({
+      success: true,
+      ...data,
+      data: {
+        student: data.student,
+        unreadNotifications: data.summary.unreadNotifications,
+        upcomingEvents: data.events,
+        announcements: data.announcements,
+        recentActivity: data.recentActivity,
+        snapshot: {
+          notesCount: data.summary.notesCount,
+          materialsCount: data.summary.materialsCount,
+          pendingTasksCount: data.summary.pendingAssignmentsCount,
+          focusSessions: data.summary.focusSessionsCount,
+          karmaCoins: data.summary.karmaCoins,
+          rewardTier: data.summary.rewardTier
+        }
+      }
+    });
+  });
+  app.get("/api/home/summary", (req, res) => {
+    const userId = extractAuthenticatedUserId(req, "student_default");
+    const data = buildStudentHomeSummary(userId);
+    return res.json({
+      success: true,
+      student: data.student,
+      summary: data.summary
+    });
+  });
+  app.get("/api/home/recent-activity", (req, res) => {
+    const userId = extractAuthenticatedUserId(req, "student_default");
+    const data = buildStudentHomeSummary(userId);
+    return res.json({
+      success: true,
+      activity: data.recentActivity
+    });
+  });
+}
+
+// server/middleware/errorHandler.ts
+var rateBuckets2 = /* @__PURE__ */ new Map();
+function createRateLimiter(options) {
+  return (req, res, next) => {
+    const now = Date.now();
+    const clientIp = req.headers["x-forwarded-for"]?.toString().split(",")[0]?.trim() || req.ip || "unknown";
+    const key = `${options.keyPrefix}:${clientIp}`;
+    const existing = rateBuckets2.get(key);
+    if (!existing || now - existing.windowStart >= options.windowMs) {
+      rateBuckets2.set(key, { count: 1, windowStart: now });
+      next();
+      return;
+    }
+    if (existing.count >= options.maxRequests) {
+      const retryAfterSec = Math.ceil((options.windowMs - (now - existing.windowStart)) / 1e3);
+      res.setHeader("Retry-After", String(Math.max(1, retryAfterSec)));
+      res.status(429).json({
+        success: false,
+        code: "RATE_LIMIT_EXCEEDED",
+        message: "Too many requests. Please slow down and try again shortly."
+      });
+      return;
+    }
+    existing.count += 1;
+    next();
+  };
+}
+function apiRequestLogger(req, res, next) {
+  const start = Date.now();
+  res.on("finish", () => {
+    if (req.path.startsWith("/api/")) {
+      const durationMs = Date.now() - start;
+      if (process.env.NODE_ENV !== "test") {
+        console.log(`[API] ${req.method} ${req.path} -> ${res.statusCode} (${durationMs}ms)`);
+      }
+    }
+  });
+  next();
+}
+function apiErrorHandler(err, _req, res, _next) {
+  const status = typeof err?.status === "number" && err.status >= 400 && err.status < 600 ? err.status : typeof err?.statusCode === "number" && err.statusCode >= 400 && err.statusCode < 600 ? err.statusCode : 500;
+  if (err?.type === "entity.too.large") {
+    res.status(413).json({
+      success: false,
+      code: "PAYLOAD_TOO_LARGE",
+      message: "Uploaded payload exceeds the 16MB server request limit."
+    });
+    return;
+  }
+  if (err instanceof SyntaxError && "body" in err) {
+    res.status(400).json({
+      success: false,
+      code: "INVALID_JSON",
+      message: "Malformed JSON request body."
+    });
+    return;
+  }
+  console.error("[API Unhandled Error]:", err?.message || err);
+  res.status(status).json({
+    success: false,
+    code: typeof err?.code === "string" ? err.code : "INTERNAL_SERVER_ERROR",
+    message: status < 500 && err?.message ? String(err.message) : "An unexpected server error occurred. Please try again."
+  });
+}
+
 // server/kampusAiBackend.ts
 import fs14 from "fs";
 import path24 from "path";
 import crypto15 from "crypto";
-import jwt8 from "jsonwebtoken";
 import JSZip2 from "jszip";
 import { GoogleGenAI as GoogleGenAI2 } from "@google/genai";
 var DB_PATH14 = path24.join(process.cwd(), ".kampus_ai_db.json");
@@ -28619,25 +29551,8 @@ function saveAiDatabase(db) {
   }
 }
 function getAuthenticatedUserId4(req) {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith("Bearer ")) {
-    const rawToken = authHeader.substring(7).trim();
-    try {
-      const decoded = jwt8.decode(rawToken);
-      if (decoded && (decoded.sub || decoded.userId || decoded.id)) {
-        return decoded.sub || decoded.userId || decoded.id;
-      }
-    } catch {
-    }
-  }
-  const customHeader = req.headers["x-user-id"] || req.headers["x-clerk-user-id"];
-  if (customHeader) {
-    return String(customHeader).trim();
-  }
-  const queryOrBody = req.query?.userId || req.body?.userId;
-  if (queryOrBody) {
-    return String(queryOrBody).trim();
-  }
+  const verified = extractAuthenticatedUserId(req, "");
+  if (verified) return verified;
   const ip = req.headers["x-forwarded-for"] || req.socket.remoteAddress || "127.0.0.1";
   return "usr_guest_" + crypto15.createHash("md5").update(String(ip)).digest("hex").slice(0, 8);
 }
@@ -28856,7 +29771,8 @@ ${att.extractedText.slice(0, 25e3)}`;
       "Content-Type": "application/json",
       Authorization: `Bearer ${apiKey}`
     },
-    body: JSON.stringify(payload)
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(25e3)
   });
   if (!response.ok) {
     const errBody = await response.text();
@@ -29451,7 +30367,7 @@ ${txt}`);
     saveAiDatabase(db);
     return res.json({ success: true, message: "Feedback recorded. Thank you!" });
   });
-  app.get("/api/ai/admin/config", (req, res) => {
+  app.get("/api/ai/admin/config", requireVerifiedAdmin, (req, res) => {
     return res.json({
       success: true,
       settings: db.settings,
@@ -29462,7 +30378,7 @@ ${txt}`);
       }
     });
   });
-  app.patch("/api/ai/admin/config", (req, res) => {
+  app.patch("/api/ai/admin/config", requireVerifiedAdmin, (req, res) => {
     const patch = req.body || {};
     if (patch.aiEnabled !== void 0) db.settings.aiEnabled = Boolean(patch.aiEnabled);
     if (patch.defaultProvider === "openai" || patch.defaultProvider === "gemini") {
@@ -29482,7 +30398,6 @@ ${txt}`);
 // server/campusLifeBackend.ts
 import crypto16 from "crypto";
 import path25 from "path";
-import jwt9 from "jsonwebtoken";
 var DB_PATH15 = path25.join(process.cwd(), ".kampus_campus_life_db.json");
 function createSeedDatabase11() {
   return {
@@ -29763,26 +30678,7 @@ function saveDb19(db) {
   campusLifeStorage.saveSync(db);
 }
 function getAuthenticatedUserId5(req) {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith("Bearer ")) {
-    const token = authHeader.split(" ")[1];
-    try {
-      const decoded = jwt9.decode(token);
-      if (decoded && (decoded.sub || decoded.userId)) {
-        return decoded.sub || decoded.userId;
-      }
-    } catch {
-    }
-  }
-  const headerUserId = req.headers["x-user-id"] || req.headers["x-clerk-user-id"];
-  if (headerUserId && typeof headerUserId === "string" && headerUserId.trim().length > 0) {
-    return headerUserId.trim();
-  }
-  const queryUid = req.query.userId || req.body?.userId;
-  if (queryUid && typeof queryUid === "string" && queryUid.trim().length > 0) {
-    return queryUid.trim();
-  }
-  return "student_default";
+  return extractAuthenticatedUserId(req, "student_default");
 }
 function registerCampusLifeBackend(app) {
   const db = loadDb19();
@@ -30051,6 +30947,73 @@ function registerCampusLifeBackend(app) {
   app.get("/api/campus-life/announcements", (_req, res) => {
     return res.json({ announcements: db.announcements, count: db.announcements.length });
   });
+  app.get("/api/campus/events", (_req, res) => {
+    return res.json({ success: true, events: db.events });
+  });
+  app.get("/api/campus/events/:id", (req, res) => {
+    const ev = db.events.find((e) => e.id === req.params.id);
+    if (!ev) return res.status(404).json({ success: false, message: "Event not found." });
+    return res.json({ success: true, event: ev });
+  });
+  app.post("/api/campus/events/:id/register", (req, res) => {
+    const uid = getAuthenticatedUserId5(req);
+    const ev = db.events.find((e) => e.id === req.params.id);
+    if (!ev) return res.status(404).json({ success: false, message: "Event not found." });
+    const existingReg = db.registrations.find(
+      (r) => r.eventId === ev.id && r.userId === uid && r.status === "Confirmed"
+    );
+    if (!existingReg) {
+      if (!ev.registrationOpen) {
+        return res.status(400).json({ success: false, message: "Registrations are closed for this event." });
+      }
+      if (ev.registeredCount >= ev.capacity) {
+        return res.status(400).json({ success: false, message: "This event has reached full seating capacity." });
+      }
+      db.registrations.push({
+        id: `reg_${crypto16.randomUUID().slice(0, 10)}`,
+        eventId: ev.id,
+        userId: uid,
+        userName: String(req.body?.userName || "KAMPUS Student"),
+        userEmail: req.body?.userEmail ? String(req.body.userEmail) : void 0,
+        registeredAt: (/* @__PURE__ */ new Date()).toISOString(),
+        status: "Confirmed"
+      });
+      ev.registeredCount += 1;
+      saveDb19(db);
+    }
+    return res.json({
+      success: true,
+      event: {
+        ...ev,
+        isRegistered: true,
+        spotsLeft: Math.max(0, ev.capacity - ev.registeredCount)
+      }
+    });
+  });
+  app.delete("/api/campus/events/:id/register", (req, res) => {
+    const uid = getAuthenticatedUserId5(req);
+    const ev = db.events.find((e) => e.id === req.params.id);
+    if (!ev) return res.status(404).json({ success: false, message: "Event not found." });
+    const regIndex = db.registrations.findIndex(
+      (r) => r.eventId === ev.id && r.userId === uid && r.status === "Confirmed"
+    );
+    if (regIndex !== -1) {
+      db.registrations[regIndex].status = "Cancelled";
+      ev.registeredCount = Math.max(0, ev.registeredCount - 1);
+      saveDb19(db);
+    }
+    return res.json({
+      success: true,
+      event: {
+        ...ev,
+        isRegistered: false,
+        spotsLeft: Math.max(0, ev.capacity - ev.registeredCount)
+      }
+    });
+  });
+  app.get("/api/campus/announcements", (_req, res) => {
+    return res.json({ success: true, announcements: db.announcements, count: db.announcements.length });
+  });
   app.get("/api/campus-life/lost-found", (req, res) => {
     const type = req.query.type ? String(req.query.type).trim() : null;
     let list = [...db.lostAndFound];
@@ -30139,7 +31102,6 @@ function registerCampusLifeBackend(app) {
 // server/studentToolkitBackend.ts
 import crypto17 from "crypto";
 import path26 from "path";
-import jwt10 from "jsonwebtoken";
 var DB_PATH16 = path26.join(process.cwd(), ".kampus_toolkit_db.json");
 var DEFAULT_TOOLS = [
   // Academic Calculators
@@ -30415,35 +31377,56 @@ function saveDb20(db) {
   toolkitStorage.saveSync(db);
 }
 function getAuthenticatedUserId6(req) {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith("Bearer ")) {
-    const token = authHeader.split(" ")[1];
-    try {
-      const decoded = jwt10.decode(token);
-      if (decoded && (decoded.sub || decoded.userId)) {
-        return decoded.sub || decoded.userId;
-      }
-    } catch {
-    }
-  }
-  const headerUserId = req.headers["x-user-id"] || req.headers["x-clerk-user-id"];
-  if (headerUserId && typeof headerUserId === "string" && headerUserId.trim().length > 0) {
-    return headerUserId.trim();
-  }
-  const queryUid = req.query.userId || req.body?.userId;
-  if (queryUid && typeof queryUid === "string" && queryUid.trim().length > 0) {
-    return queryUid.trim();
-  }
-  return "student_default";
+  return extractAuthenticatedUserId(req, "student_default");
 }
 function registerStudentToolkitBackend(app) {
-  app.get("/api/toolkit/tools", (_req, res) => {
+  const handleGetTools = (_req, res) => {
     const db = loadDb20();
     return res.json({
       success: true,
       data: db.tools,
       totalCount: db.tools.length
     });
+  };
+  app.get("/api/toolkit", handleGetTools);
+  app.get("/api/toolkit/tools", handleGetTools);
+  app.get("/api/toolkit/saved", (req, res) => {
+    const userId = getAuthenticatedUserId6(req);
+    const db = loadDb20();
+    const userFavorites = db.favorites.filter((f) => f.userId === userId).map((f) => f.toolId);
+    return res.json({
+      success: true,
+      favorites: userFavorites,
+      tools: db.tools.filter((t) => userFavorites.includes(t.id))
+    });
+  });
+  app.post("/api/toolkit/saved", (req, res) => {
+    const userId = getAuthenticatedUserId6(req);
+    const { toolId } = req.body || {};
+    if (!toolId) return res.status(400).json({ success: false, message: "toolId is required." });
+    const db = loadDb20();
+    if (!db.favorites.some((f) => f.userId === userId && f.toolId === toolId)) {
+      db.favorites.unshift({
+        id: `fav_${crypto17.randomUUID().slice(0, 8)}`,
+        userId,
+        toolId,
+        createdAt: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      saveDb20(db);
+    }
+    return res.json({
+      success: true,
+      favorites: db.favorites.filter((f) => f.userId === userId).map((f) => f.toolId)
+    });
+  });
+  app.get("/api/toolkit/:id", (req, res, next) => {
+    if (["tools", "favorites", "history", "preferences", "productivity", "saved"].includes(req.params.id)) {
+      return next();
+    }
+    const db = loadDb20();
+    const tool = db.tools.find((t) => t.id === req.params.id);
+    if (!tool) return res.status(404).json({ success: false, message: "Tool not found." });
+    return res.json({ success: true, tool });
   });
   app.get("/api/toolkit/favorites", (req, res) => {
     const userId = getAuthenticatedUserId6(req);
@@ -30858,6 +31841,10 @@ async function startServer() {
   const httpServer = createHttpServer(app);
   app.use(cors());
   app.use(express.json({ limit: "16mb" }));
+  app.use(apiRequestLogger);
+  app.use("/api", attachAuthContext);
+  app.use("/api/auth", createRateLimiter({ windowMs: 10 * 60 * 1e3, maxRequests: 120, keyPrefix: "auth" }));
+  app.use("/api/ai", createRateLimiter({ windowMs: 60 * 1e3, maxRequests: 40, keyPrefix: "ai" }));
   const userUploadsDir = path27.join(process.cwd(), "uploads");
   if (!fs15.existsSync(userUploadsDir)) {
     fs15.mkdirSync(userUploadsDir, { recursive: true });
@@ -30887,6 +31874,7 @@ async function startServer() {
   registerCommunityBackend(app);
   registerNotesExchangeBackend(app);
   registerStudyPartnerBackend(app);
+  registerHomeBackend(app);
   await initializeAllModules();
   httpServer.on("upgrade", (request, socket, head) => {
     const url = new URL(request.url || "/", "http://localhost");
@@ -31402,9 +32390,18 @@ Use valid YYYY-MM-DD dates anchored to Today's Date (${payload.todayISO}), HH:MM
         schemaReady = false;
       }
     }
+    const clerkConfigured = Boolean(process.env.CLERK_SECRET_KEY);
+    const geminiConfigured = Boolean(
+      process.env.GEMINI_API_KEY?.trim() && !process.env.GEMINI_API_KEY.includes("your_") && process.env.GEMINI_API_KEY !== "MY_GEMINI_API_KEY"
+    );
+    const smtpConfigured = Boolean(
+      process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS
+    );
     res.json({
       ok: true,
       service: "kampus-api",
+      version: "1.0.0",
+      apiVersion: "2026.12",
       uptimeSeconds: Math.round(process.uptime()),
       timestamp: (/* @__PURE__ */ new Date()).toISOString(),
       database: {
@@ -31414,15 +32411,23 @@ Use valid YYYY-MM-DD dates anchored to Today's Date (${payload.todayISO}), HH:MM
         environment: dbStatus.environment,
         schemaReady: dbStatus.isPostgresConnected ? schemaReady : true,
         tablesCount: tablesChecked
+      },
+      services: {
+        clerk: clerkConfigured ? "configured" : "unconfigured",
+        gemini: geminiConfigured ? "configured" : "unconfigured",
+        smtp: smtpConfigured ? "configured" : "console_fallback",
+        storage: "local_uploads_and_postgres"
       }
     });
   });
   app.all("/api/*", (req, res) => {
     res.status(404).json({
+      success: false,
       code: "API_NOT_FOUND",
       message: `API endpoint not found: ${req.method} ${req.originalUrl}`
     });
   });
+  app.use(apiErrorHandler);
   const staticUploadsDir = path27.resolve(__dirname, "uploads");
   if (!fs15.existsSync(staticUploadsDir)) {
     fs15.mkdirSync(staticUploadsDir, { recursive: true });

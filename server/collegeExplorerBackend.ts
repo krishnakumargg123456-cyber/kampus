@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import jwt from 'jsonwebtoken';
 import { verifyToken } from '@clerk/backend';
+import { verifyBearerToken, extractAuthenticatedUserId } from './middleware/auth.ts';
 import { GoogleGenAI } from '@google/genai';
 import { dispatchNotification } from './notificationsBackend.ts';
 import {
@@ -267,38 +268,11 @@ function saveDb(db: CollegeExplorerDatabase): void {
  * without trusting any client-supplied admin role.
  */
 async function resolveAuthenticatedUserId(req: Request): Promise<string> {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.slice(7).trim();
-    if (token) {
-      if (CLERK_SECRET_KEY) {
-        try {
-          const verified = await verifyToken(token, { secretKey: CLERK_SECRET_KEY });
-          if (verified?.sub) return String(verified.sub);
-        } catch {
-          // Fall through to safe decode only if local JWT or non-Clerk dev token
-        }
-      }
-      try {
-        const decoded = jwt.decode(token) as any;
-        if (decoded && (decoded.sub || decoded.userId)) {
-          return String(decoded.sub || decoded.userId);
-        }
-      } catch {
-        // Ignore invalid token decode
-      }
-    }
+  const verified = await verifyBearerToken(req.headers.authorization);
+  if (verified?.userId) {
+    return verified.userId;
   }
-
-  const headerUid = req.headers['x-user-id'] || req.headers['x-clerk-user-id'];
-  if (typeof headerUid === 'string' && headerUid.trim()) {
-    return headerUid.trim();
-  }
-  const bodyOrQueryUid = req.body?.userId || req.query?.userId;
-  if (typeof bodyOrQueryUid === 'string' && bodyOrQueryUid.trim()) {
-    return bodyOrQueryUid.trim();
-  }
-  return '';
+  return extractAuthenticatedUserId(req, '');
 }
 
 function isPrivilegedExplorerRole(role: ExplorerRole): boolean {

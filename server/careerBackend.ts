@@ -2,6 +2,7 @@ import type { Express, Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
 import { ModuleStorage } from '../database/moduleStorage.ts';
+import { extractAuthenticatedUserId } from './middleware/auth.ts';
 import type {
   AssessmentAttempt,
   CareerOpportunity,
@@ -1071,7 +1072,7 @@ export function registerCareerBackend(app: Express) {
       ...b,
       id: `res_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
       userId,
-      versionName: String(b.versionName || 'New Resume Version').trim(),
+      versionName: String(b.versionName || b.title || 'New Resume Version').trim(),
       updatedAt: new Date().toISOString(),
     };
     db.resumes.unshift(created);
@@ -1101,7 +1102,8 @@ export function registerCareerBackend(app: Express) {
   app.delete('/api/career/resumes/:id', (req: Request, res: Response) => {
     const existing = db.resumes.find((r) => r.id === req.params.id);
     if (!existing) return res.status(404).json({ message: 'Resume not found.' });
-    if (existing.userId !== String(req.query.userId || '')) {
+    const reqUid = String(req.query.userId || req.body?.userId || extractAuthenticatedUserId(req, '') || '').trim();
+    if (!reqUid || existing.userId !== reqUid) {
       return res.status(403).json({ message: 'Only the owner can delete this resume.' });
     }
     db.resumes = db.resumes.filter((r) => r.id !== existing.id);
@@ -1410,5 +1412,46 @@ export function registerCareerBackend(app: Express) {
     rp.status = 'Reviewed';
     saveDb(db);
     return res.json({ report: rp });
+  });
+
+  // 14. Clean REST Aliases for Mobile & Web Clients
+  app.get('/api/career/opportunities', (req: Request, res: Response) => {
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const category = String(req.query.category || 'All');
+    const type = String(req.query.type || 'All');
+    let list = db.opportunities.filter((o) => o.status !== 'Removed');
+    if (category !== 'All') list = list.filter((o) => o.category.toLowerCase() === category.toLowerCase());
+    if (type !== 'All') list = list.filter((o) => o.opportunityType.toLowerCase() === type.toLowerCase());
+    if (q) {
+      list = list.filter(
+        (o) =>
+          o.title.toLowerCase().includes(q) ||
+          o.organizationName.toLowerCase().includes(q) ||
+          o.requiredSkills.some((s) => s.toLowerCase().includes(q))
+      );
+    }
+    return res.json({ success: true, count: list.length, opportunities: list });
+  });
+
+  app.get('/api/career/opportunities/:id', (req: Request, res: Response) => {
+    const opp = db.opportunities.find((o) => o.id === req.params.id && o.status !== 'Removed');
+    if (!opp) return res.status(404).json({ success: false, message: 'Opportunity not found.' });
+    return res.json({ success: true, opportunity: opp });
+  });
+
+  app.get('/api/career/applications', (req: Request, res: Response) => {
+    const uid = extractAuthenticatedUserId(req, '');
+    if (!uid) return res.status(401).json({ success: false, message: 'Authentication required.' });
+    const apps = db.applications.filter((a) => a.userId === uid);
+    return res.json({ success: true, count: apps.length, applications: apps });
+  });
+
+  app.delete('/api/career/saved/:id', (req: Request, res: Response) => {
+    const uid = String(req.query.userId || extractAuthenticatedUserId(req, '') || '').trim();
+    if (!uid) return res.status(401).json({ success: false, message: 'Authentication required.' });
+    const list = db.savedOppIdsByUser[uid] || [];
+    db.savedOppIdsByUser[uid] = list.filter((id) => id !== req.params.id);
+    saveDb(db);
+    return res.json({ success: true, savedOpportunityIds: db.savedOppIdsByUser[uid] });
   });
 }

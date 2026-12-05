@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import jwt from 'jsonwebtoken';
 import { ModuleStorage } from '../database/moduleStorage.ts';
+import { extractAuthenticatedUserId } from './middleware/auth.ts';
 import type {
   ConnectedServiceItem,
   ConsolidatedActivityItem,
@@ -33,6 +34,7 @@ interface AccountDatabase {
   passwordMetaByUser: Record<string, { lastChangedAt: string; minLengthVerified: boolean }>;
   disconnectedServicesByUser: Record<string, string[]>;
   modRoleOverrides: Record<string, { role: 'Student' | 'Moderator Admin'; label: string | null }>;
+  avatarFiles?: Record<string, { mimeType: string; base64Data: string; updatedAt: string }>;
 }
 
 const DB_PATH = path.join(process.cwd(), '.kampus_account_db.json');
@@ -51,25 +53,7 @@ const NOTIF_DB_PATH = path.join(process.cwd(), '.kampus_notifications_db.json');
 const AVATARS_DIR = path.join(process.cwd(), 'uploads', 'avatars');
 
 function getAuthenticatedUserId(req: Request): string {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.split(' ')[1];
-    try {
-      const decoded = jwt.decode(token) as any;
-      if (decoded && (decoded.sub || decoded.userId)) {
-        return decoded.sub || decoded.userId;
-      }
-    } catch {}
-  }
-  const headerUserId = req.headers['x-user-id'] || req.headers['x-clerk-user-id'];
-  if (headerUserId && typeof headerUserId === 'string' && headerUserId.trim().length > 0) {
-    return headerUserId.trim();
-  }
-  const bodyOrQuery = req.body?.userId || req.query?.userId;
-  if (bodyOrQuery && typeof bodyOrQuery === 'string' && bodyOrQuery.trim().length > 0) {
-    return bodyOrQuery.trim();
-  }
-  return 'student_default';
+  return extractAuthenticatedUserId(req, 'student_default');
 }
 
 function createEmptyDb(): AccountDatabase {
@@ -85,6 +69,7 @@ function createEmptyDb(): AccountDatabase {
     passwordMetaByUser: {},
     disconnectedServicesByUser: {},
     modRoleOverrides: {},
+    avatarFiles: {},
   };
 }
 
@@ -872,7 +857,9 @@ export function registerAccountProfileSettingsBackend(app: Express): void {
       ...current,
       ...patch,
       userId: canonicalUserId,
-      clerkId: current.clerkId,
+      clerkId:
+        current.clerkId ||
+        (typeof patch.clerkId === 'string' && patch.clerkId.trim() ? patch.clerkId.trim() : undefined),
       isVerified: current.isVerified,
       verificationSource: current.verificationSource,
       privacy: {
@@ -948,11 +935,27 @@ export function registerAccountProfileSettingsBackend(app: Express): void {
     });
   });
 
-  // 3. Upload Profile Avatar (PNG, JPG, WEBP <= 5MB)
-  app.post('/api/profile/avatar', (req: Request, res: Response) => {
+  // 3. Upload Profile Avatar / Photo (PNG, JPG, WEBP <= 5MB + magic-byte validation)
+  const validateImageMagicBytes = (buf: Buffer, ext: string): boolean => {
+    if (buf.length < 4) return false;
+    if (ext === '.png') {
+      return buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+    }
+    if (ext === '.jpg' || ext === '.jpeg') {
+      return buf[0] === 0xff && buf[1] === 0xd8;
+    }
+    if (ext === '.webp') {
+      return buf.subarray(0, 4).toString('ascii') === 'RIFF';
+    }
+    return false;
+  };
+
+  const handleAvatarUpload = async (req: Request, res: Response) => {
     try {
       const reqUserId = getAuthenticatedUserId(req);
-      const { fileBase64, fileName = 'avatar.jpg' } = req.body || {};
+      const body = req.body || {};
+      const fileBase64 = body.fileBase64 || body.photoBase64;
+      const fileName = body.fileName || 'avatar.jpg';
 
       if (!fileBase64 || typeof fileBase64 !== 'string') {
         return res.status(400).json({ success: false, message: 'Image base64 data is required.' });
@@ -961,25 +964,83 @@ export function registerAccountProfileSettingsBackend(app: Express): void {
       const rawBase64 = fileBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
       const buffer = Buffer.from(rawBase64, 'base64');
 
+      if (buffer.length === 0) {
+        return res.status(400).json({ success: false, message: 'Image file cannot be empty.' });
+      }
       if (buffer.length > 5 * 1024 * 1024) {
         return res.status(400).json({ success: false, message: 'Image size exceeds maximum 5MB limit.' });
       }
 
-      const cleanExt = path.extname(fileName).toLowerCase() || '.jpg';
+      const cleanExt = path.extname(String(fileName)).toLowerCase() || '.jpg';
       if (!['.png', '.jpg', '.jpeg', '.webp'].includes(cleanExt)) {
         return res.status(400).json({ success: false, message: 'Supported formats: PNG, JPG, JPEG, WEBP.' });
       }
+      if (!validateImageMagicBytes(buffer, cleanExt)) {
+        return res.status(400).json({ success: false, message: 'Invalid image file signature for the selected format.' });
+      }
 
       const profile = ensureProfile(db, { userId: reqUserId });
-      const safeFileName = `avatar_${profile.userId.replace(/[^a-zA-Z0-9_-]/g, '_')}_${Date.now()}${cleanExt}`;
-      const targetPath = path.join(AVATARS_DIR, safeFileName);
-      fs.writeFileSync(targetPath, buffer);
+      const mimeType =
+        cleanExt === '.png' ? 'image/png' : cleanExt === '.webp' ? 'image/webp' : 'image/jpeg';
 
-      const host = req.get('host');
-      const proto = req.headers['x-forwarded-proto']?.toString().split(',')[0] || req.protocol || 'https';
-      const avatarUrl = host
-        ? `${proto}://${host}/uploads/avatars/${safeFileName}`
-        : `/uploads/avatars/${safeFileName}`;
+      let avatarUrl = '';
+      const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+      const cloudApiKey = process.env.CLOUDINARY_API_KEY;
+      const cloudApiSecret = process.env.CLOUDINARY_API_SECRET;
+
+      if (cloudName && cloudApiKey && cloudApiSecret) {
+        const timestamp = Math.floor(Date.now() / 1000).toString();
+        const publicId = `kampus_avatar_${profile.userId.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+        const sigBase = `folder=kampus/avatars&overwrite=true&public_id=${publicId}&timestamp=${timestamp}${cloudApiSecret}`;
+        const signature = crypto.createHash('sha1').update(sigBase).digest('hex');
+
+        const form = new FormData();
+        form.append('file', `data:${mimeType};base64,${buffer.toString('base64')}`);
+        form.append('api_key', cloudApiKey);
+        form.append('timestamp', timestamp);
+        form.append('folder', 'kampus/avatars');
+        form.append('public_id', publicId);
+        form.append('overwrite', 'true');
+        form.append('signature', signature);
+
+        const cloudRes = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
+          method: 'POST',
+          body: form,
+          signal: AbortSignal.timeout(12000),
+        });
+        const cloudJson = (await cloudRes.json().catch(() => ({}))) as any;
+        if (!cloudRes.ok || !cloudJson?.secure_url) {
+          return res.status(502).json({
+            success: false,
+            message: cloudJson?.error?.message || 'Cloud storage upload failed; profile photo was not changed.',
+          });
+        }
+        avatarUrl = String(cloudJson.secure_url);
+      } else {
+        const safeFileName = `avatar_${profile.userId.replace(/[^a-zA-Z0-9_-]/g, '_')}_${Date.now()}${cleanExt}`;
+        const targetPath = path.join(AVATARS_DIR, safeFileName);
+        if (!fs.existsSync(AVATARS_DIR)) fs.mkdirSync(AVATARS_DIR, { recursive: true });
+        fs.writeFileSync(targetPath, buffer);
+
+        if (!db.avatarFiles) db.avatarFiles = {};
+        const prevPrefix = `avatar_${profile.userId.replace(/[^a-zA-Z0-9_-]/g, '_')}_`;
+        for (const k of Object.keys(db.avatarFiles)) {
+          if (k.startsWith(prevPrefix)) delete db.avatarFiles[k];
+        }
+        if (buffer.length <= 2 * 1024 * 1024) {
+          db.avatarFiles[safeFileName] = {
+            mimeType,
+            base64Data: buffer.toString('base64'),
+            updatedAt: new Date().toISOString(),
+          };
+        }
+
+        const host = req.get('host');
+        const proto = req.headers['x-forwarded-proto']?.toString().split(',')[0] || req.protocol || 'https';
+        avatarUrl = host
+          ? `${proto}://${host}/api/profile/photo/${safeFileName}`
+          : `/api/profile/photo/${safeFileName}`;
+      }
 
       profile.avatarUrl = avatarUrl;
       profile.updatedAt = new Date().toISOString();
@@ -997,19 +1058,43 @@ export function registerAccountProfileSettingsBackend(app: Express): void {
     } catch (err: any) {
       return res.status(500).json({ success: false, message: err.message });
     }
-  });
+  };
 
-  // 4. Remove Profile Avatar
-  app.delete('/api/profile/avatar', (req: Request, res: Response) => {
+  app.post('/api/profile/avatar', handleAvatarUpload);
+  app.post('/api/profile/photo', handleAvatarUpload);
+
+  // Serve profile photo from disk or persisted database fallback (survives ephemeral restarts)
+  const handleServeAvatar = (req: Request, res: Response) => {
+    const fileId = path.basename(String(req.params.id || req.params.filename || ''));
+    if (!fileId) return res.status(400).json({ success: false, message: 'Invalid photo ID.' });
+    const localPath = path.join(AVATARS_DIR, fileId);
+    if (fs.existsSync(localPath)) {
+      return res.sendFile(localPath);
+    }
+    const stored = db.avatarFiles?.[fileId];
+    if (stored?.base64Data) {
+      res.setHeader('Content-Type', stored.mimeType || 'image/jpeg');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      return res.send(Buffer.from(stored.base64Data, 'base64'));
+    }
+    return res.status(404).json({ success: false, message: 'Profile photo not found.' });
+  };
+  app.get('/api/profile/photo/:id', handleServeAvatar);
+  app.get('/uploads/avatars/:filename', handleServeAvatar);
+
+  // 4. Remove Profile Avatar / Photo
+  const handleAvatarDelete = (req: Request, res: Response) => {
     const reqUserId = getAuthenticatedUserId(req);
     const profile = ensureProfile(db, { userId: reqUserId });
     if (profile.avatarUrl) {
-      const uploadsIdx = profile.avatarUrl.indexOf('/uploads/avatars/');
-      if (uploadsIdx >= 0) {
-        const relPath = profile.avatarUrl.slice(uploadsIdx);
-        const localPath = path.join(process.cwd(), relPath);
+      const filePart = profile.avatarUrl.split('/').pop();
+      if (filePart) {
+        const localPath = path.join(AVATARS_DIR, filePart);
         if (fs.existsSync(localPath)) {
           try { fs.unlinkSync(localPath); } catch {}
+        }
+        if (db.avatarFiles?.[filePart]) {
+          delete db.avatarFiles[filePart];
         }
       }
     }
@@ -1019,7 +1104,10 @@ export function registerAccountProfileSettingsBackend(app: Express): void {
     syncKampusIdentityFromProfile(profile);
     recordAudit(db, profile.userId, 'Avatar Removed', 'Student removed profile picture.');
     return res.json({ success: true, avatarUrl: '', message: 'Profile photo removed.' });
-  });
+  };
+
+  app.delete('/api/profile/avatar', handleAvatarDelete);
+  app.delete('/api/profile/photo', handleAvatarDelete);
 
   // 5. Username Availability & Validation Check
   app.get('/api/profile/username-check', (req: Request, res: Response) => {
@@ -1046,20 +1134,23 @@ export function registerAccountProfileSettingsBackend(app: Express): void {
     });
   });
 
-  // 6. Get Settings
-  app.get('/api/settings', (req: Request, res: Response) => {
+  // 6. Get Settings & Preferences Aliases
+  const handleGetSettings = (req: Request, res: Response) => {
     const userId = getAuthenticatedUserId(req);
     const profile = ensureProfile(db, { userId });
-    const settings = ensureSettings(db, userId, profile);
-    return res.json({ success: true, settings });
-  });
+    const settings = ensureSettings(db, profile.userId, profile);
+    return res.json({ success: true, settings, preferences: settings });
+  };
+  app.get('/api/settings', handleGetSettings);
+  app.get('/api/settings/preferences', handleGetSettings);
 
-  // 7. Partial Update Settings
-  app.patch('/api/settings', (req: Request, res: Response) => {
+  // 7. Partial Update Settings & Preferences Aliases
+  const handlePatchSettings = (req: Request, res: Response) => {
     const userId = getAuthenticatedUserId(req);
     const patch = req.body || {};
     const profile = ensureProfile(db, { userId });
-    const current = ensureSettings(db, userId, profile);
+    const canonicalId = profile.userId;
+    const current = ensureSettings(db, canonicalId, profile);
 
     const nextPrivacy = patch.privacy
       ? {
@@ -1096,7 +1187,7 @@ export function registerAccountProfileSettingsBackend(app: Express): void {
       updatedAt: new Date().toISOString(),
     };
 
-    db.settings[userId] = updated;
+    db.settings[canonicalId] = updated;
     if (patch.privacy?.profileVisibility) {
       profile.privacy.visibility = patch.privacy.profileVisibility;
       profile.updatedAt = updated.updatedAt;
@@ -1106,8 +1197,10 @@ export function registerAccountProfileSettingsBackend(app: Express): void {
       profile.updatedAt = updated.updatedAt;
     }
     saveDb(db);
-    return res.json({ success: true, settings: updated });
-  });
+    return res.json({ success: true, settings: updated, preferences: updated });
+  };
+  app.patch('/api/settings', handlePatchSettings);
+  app.patch('/api/settings/preferences', handlePatchSettings);
 
   // 8. Privacy Settings Endpoints
   app.get('/api/settings/privacy', (req: Request, res: Response) => {

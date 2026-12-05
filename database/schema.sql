@@ -393,6 +393,214 @@ ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS password_salt VARCHAR(128);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS mobile VARCHAR(50);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT FALSE;
 
+-- Extended Normalized Domain Tables (Additive & Idempotent)
+CREATE TABLE IF NOT EXISTS student_profiles (
+    user_id VARCHAR(64) PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    clerk_id VARCHAR(128),
+    username VARCHAR(64) UNIQUE,
+    headline VARCHAR(255),
+    career_goals TEXT,
+    city VARCHAR(128),
+    state VARCHAR(128),
+    country VARCHAR(128) DEFAULT 'India',
+    preferred_language VARCHAR(32) DEFAULT 'English',
+    privacy JSONB DEFAULT '{}'::jsonb,
+    projects JSONB DEFAULT '[]'::jsonb,
+    achievements JSONB DEFAULT '[]'::jsonb,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS academic_details (
+    id VARCHAR(64) PRIMARY KEY,
+    user_id VARCHAR(64) REFERENCES users(id) ON DELETE CASCADE,
+    institution VARCHAR(255) NOT NULL,
+    university VARCHAR(255),
+    course_program VARCHAR(255) NOT NULL,
+    specialization VARCHAR(255),
+    semester_or_class VARCHAR(64),
+    is_current BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS profile_photos (
+    id VARCHAR(64) PRIMARY KEY,
+    user_id VARCHAR(64) REFERENCES users(id) ON DELETE CASCADE,
+    storage_key VARCHAR(255) NOT NULL,
+    public_url TEXT NOT NULL,
+    mime_type VARCHAR(64) NOT NULL,
+    size_bytes INT NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS campus_ids (
+    id VARCHAR(64) PRIMARY KEY,
+    user_id VARCHAR(64) REFERENCES users(id) ON DELETE CASCADE,
+    kampus_id_number VARCHAR(64) UNIQUE NOT NULL,
+    verification_status VARCHAR(32) DEFAULT 'Pending Verification',
+    card_data JSONB DEFAULT '{}'::jsonb,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS id_verifications (
+    id VARCHAR(64) PRIMARY KEY,
+    card_id VARCHAR(64) REFERENCES campus_ids(id) ON DELETE CASCADE,
+    user_id VARCHAR(64) REFERENCES users(id) ON DELETE CASCADE,
+    status VARCHAR(32) DEFAULT 'Pending Review',
+    reviewed_by VARCHAR(255),
+    notes TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    reviewed_at TIMESTAMP WITH TIME ZONE
+);
+
+CREATE TABLE IF NOT EXISTS qr_verification_tokens (
+    token VARCHAR(128) PRIMARY KEY,
+    card_id VARCHAR(64) REFERENCES campus_ids(id) ON DELETE CASCADE,
+    user_id VARCHAR(64) REFERENCES users(id) ON DELETE CASCADE,
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    used_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS subjects (
+    id VARCHAR(64) PRIMARY KEY,
+    user_id VARCHAR(64),
+    code VARCHAR(64),
+    name VARCHAR(255) NOT NULL,
+    semester VARCHAR(64),
+    is_common BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS study_progress (
+    user_id VARCHAR(64) PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    completed_sessions INT DEFAULT 0,
+    completed_assignments INT DEFAULT 0,
+    quiz_attempts INT DEFAULT 0,
+    average_score NUMERIC(5, 2) DEFAULT 0,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS saved_study_materials (
+    user_id VARCHAR(64) REFERENCES users(id) ON DELETE CASCADE,
+    material_id VARCHAR(64) NOT NULL,
+    saved_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, material_id)
+);
+
+CREATE TABLE IF NOT EXISTS ai_messages (
+    id VARCHAR(64) PRIMARY KEY,
+    conversation_id VARCHAR(64) REFERENCES ai_conversations(id) ON DELETE CASCADE,
+    role VARCHAR(32) NOT NULL,
+    content TEXT NOT NULL,
+    provider VARCHAR(64),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS announcements (
+    id VARCHAR(64) PRIMARY KEY,
+    title VARCHAR(255) NOT NULL,
+    message TEXT NOT NULL,
+    category VARCHAR(64) DEFAULT 'General',
+    priority VARCHAR(32) DEFAULT 'Normal',
+    audience VARCHAR(128) DEFAULT 'All Students',
+    published_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS job_applications (
+    id VARCHAR(64) PRIMARY KEY,
+    opportunity_id VARCHAR(64) NOT NULL,
+    user_id VARCHAR(64) REFERENCES users(id) ON DELETE CASCADE,
+    status VARCHAR(32) DEFAULT 'Applied',
+    applied_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS saved_opportunities (
+    user_id VARCHAR(64) REFERENCES users(id) ON DELETE CASCADE,
+    opportunity_id VARCHAR(64) NOT NULL,
+    saved_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, opportunity_id)
+);
+
+CREATE TABLE IF NOT EXISTS colleges (
+    id VARCHAR(64) PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    city VARCHAR(128),
+    state VARCHAR(128),
+    type VARCHAR(64),
+    website TEXT,
+    verification_status VARCHAR(32) DEFAULT 'Verified',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS college_courses (
+    id VARCHAR(64) PRIMARY KEY,
+    college_id VARCHAR(64) REFERENCES colleges(id) ON DELETE CASCADE,
+    course_name VARCHAR(255) NOT NULL,
+    degree_level VARCHAR(64),
+    duration VARCHAR(64)
+);
+
+CREATE TABLE IF NOT EXISTS community_likes (
+    post_id VARCHAR(64) NOT NULL,
+    user_id VARCHAR(64) NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (post_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS saved_market_listings (
+    user_id VARCHAR(64) REFERENCES users(id) ON DELETE CASCADE,
+    listing_id VARCHAR(64) NOT NULL,
+    saved_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, listing_id)
+);
+
+CREATE TABLE IF NOT EXISTS notification_preferences (
+    user_id VARCHAR(64) PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    modules JSONB DEFAULT '{}'::jsonb,
+    channels JSONB DEFAULT '{}'::jsonb,
+    quiet_hours JSONB DEFAULT '{}'::jsonb,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS user_settings (
+    user_id VARCHAR(64) PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    privacy JSONB DEFAULT '{}'::jsonb,
+    appearance JSONB DEFAULT '{}'::jsonb,
+    language_region JSONB DEFAULT '{}'::jsonb,
+    accessibility JSONB DEFAULT '{}'::jsonb,
+    notifications JSONB DEFAULT '{}'::jsonb,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS reports (
+    id VARCHAR(64) PRIMARY KEY,
+    reporter_id VARCHAR(64) NOT NULL,
+    target_module VARCHAR(64) NOT NULL,
+    target_id VARCHAR(128) NOT NULL,
+    reason TEXT NOT NULL,
+    status VARCHAR(32) DEFAULT 'Open',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id VARCHAR(64) PRIMARY KEY,
+    actor_id VARCHAR(128) NOT NULL,
+    module VARCHAR(64) NOT NULL,
+    action VARCHAR(128) NOT NULL,
+    details JSONB DEFAULT '{}'::jsonb,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS device_tokens (
+    id VARCHAR(64) PRIMARY KEY,
+    user_id VARCHAR(64) NOT NULL,
+    device_token TEXT NOT NULL,
+    platform VARCHAR(32) DEFAULT 'android',
+    active BOOLEAN DEFAULT TRUE,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS module_state (
     module_key VARCHAR(128) PRIMARY KEY,
     state JSONB NOT NULL,

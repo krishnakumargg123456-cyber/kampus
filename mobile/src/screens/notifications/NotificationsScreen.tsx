@@ -170,12 +170,18 @@ export const NotificationsScreen = ({ navigation }: any) => {
   };
 
   const handleTogglePref = async (key: keyof NotificationPreferences) => {
+    const prev = preferences;
     const updated = { ...preferences, [key]: !preferences[key] };
     setPreferences(updated);
     try {
-      await notificationsApi.updatePreferences(updated, token, user?.userId);
+      const ok = await notificationsApi.updatePreferences(updated, token, user?.userId);
+      if (!ok) {
+        setPreferences(prev);
+        Alert.alert('Update Failed', 'Could not save notification preference. Please try again.');
+      }
     } catch {
-      setPreferences(preferences);
+      setPreferences(prev);
+      Alert.alert('Network Error', 'Unable to update notification preferences right now.');
     }
   };
 

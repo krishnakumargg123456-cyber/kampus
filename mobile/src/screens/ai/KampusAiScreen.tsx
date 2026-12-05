@@ -13,6 +13,7 @@ import {
   Modal,
   Alert,
   Linking,
+  Share,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -284,10 +285,14 @@ export const KampusAiScreen = () => {
     Alert.alert('Thank you', 'Your feedback helps improve KAMPUS AI.');
   };
 
-  const handleCopyMessage = (msgId: string, content: string) => {
+  const handleCopyMessage = async (msgId: string, content: string) => {
     setCopyFeedbackId(msgId);
     setTimeout(() => setCopyFeedbackId(null), 2000);
-    Alert.alert('Copied', 'AI response text copied to clipboard.');
+    try {
+      await Share.share({ message: content });
+    } catch {
+      Alert.alert('AI Response', content.slice(0, 500));
+    }
   };
 
   const formatSafeDate = (d?: string | null) => {

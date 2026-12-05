@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import JSZip from 'jszip';
 import { GoogleGenAI, type Part } from '@google/genai';
+import { extractAuthenticatedUserId, requireVerifiedAdmin } from './middleware/auth.ts';
 
 // ----------------------------------------------------------------------
 // DATA TYPES
@@ -147,30 +148,9 @@ function saveAiDatabase(db: AiDatabase): void {
 // ----------------------------------------------------------------------
 
 export function getAuthenticatedUserId(req: Request): string {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const rawToken = authHeader.substring(7).trim();
-    try {
-      const decoded = jwt.decode(rawToken) as any;
-      if (decoded && (decoded.sub || decoded.userId || decoded.id)) {
-        return decoded.sub || decoded.userId || decoded.id;
-      }
-    } catch {
-      // fallback
-    }
-  }
+  const verified = extractAuthenticatedUserId(req, '');
+  if (verified) return verified;
 
-  const customHeader = req.headers['x-user-id'] || req.headers['x-clerk-user-id'];
-  if (customHeader) {
-    return String(customHeader).trim();
-  }
-
-  const queryOrBody = req.query?.userId || req.body?.userId;
-  if (queryOrBody) {
-    return String(queryOrBody).trim();
-  }
-
-  // Fallback guest identifier based on IP address
   const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
   return 'usr_guest_' + crypto.createHash('md5').update(String(ip)).digest('hex').slice(0, 8);
 }
@@ -464,6 +444,7 @@ async function callOpenAi(
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(25000),
   });
 
   if (!response.ok) {
@@ -1177,8 +1158,8 @@ export function registerKampusAiBackend(app: Express): void {
     return res.json({ success: true, message: 'Feedback recorded. Thank you!' });
   });
 
-  // 11. ADMIN CONFIGURATION (GET & PATCH)
-  app.get('/api/ai/admin/config', (req: Request, res: Response) => {
+  // 11. ADMIN CONFIGURATION (GET & PATCH — Protected by verified Admin auth)
+  app.get('/api/ai/admin/config', requireVerifiedAdmin, (req: Request, res: Response) => {
     return res.json({
       success: true,
       settings: db.settings,
@@ -1190,7 +1171,7 @@ export function registerKampusAiBackend(app: Express): void {
     });
   });
 
-  app.patch('/api/ai/admin/config', (req: Request, res: Response) => {
+  app.patch('/api/ai/admin/config', requireVerifiedAdmin, (req: Request, res: Response) => {
     const patch = req.body || {};
     if (patch.aiEnabled !== undefined) db.settings.aiEnabled = Boolean(patch.aiEnabled);
     if (patch.defaultProvider === 'openai' || patch.defaultProvider === 'gemini') {

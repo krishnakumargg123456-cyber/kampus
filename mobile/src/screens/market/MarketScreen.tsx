@@ -163,7 +163,9 @@ export const MarketScreen = ({ navigation }: any) => {
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
 
   // Initial Load
+  const [loadError, setLoadError] = useState<string | null>(null);
   const loadMarketData = useCallback(async () => {
+    setLoadError(null);
     try {
       const data = await MarketApi.bootstrap(currentUserId);
       setListings(data.listings || []);
@@ -171,7 +173,7 @@ export const MarketScreen = ({ navigation }: any) => {
       setCart(data.cart || []);
       setOrders(data.orders || []);
     } catch (err: any) {
-      console.warn('[MarketScreen] Bootstrap failed:', err.message);
+      setLoadError(err.message || 'Unable to load KAMPUS Market data.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -192,11 +194,11 @@ export const MarketScreen = ({ navigation }: any) => {
     const isSaved = wishlistIds.includes(listingId);
     setWishlistIds((prev) => (isSaved ? prev.filter((id) => id !== listingId) : [...prev, listingId]));
     try {
-      await MarketApi.toggleWishlist(listingId, currentUserId);
+      await MarketApi.toggleWishlist(currentUserId, listingId);
     } catch (err: any) {
       // Revert on error
       setWishlistIds((prev) => (isSaved ? [...prev, listingId] : prev.filter((id) => id !== listingId)));
-      Alert.alert('Error', 'Unable to update wishlist');
+      Alert.alert('Error', err?.message || 'Unable to update wishlist');
     }
   };
 
@@ -670,6 +672,16 @@ export const MarketScreen = ({ navigation }: any) => {
             );
           })}
         </ScrollView>
+
+        {loadError ? (
+          <TouchableOpacity
+            onPress={() => void loadMarketData()}
+            style={{ marginHorizontal: 16, marginBottom: 8, padding: 10, borderRadius: 10, backgroundColor: '#FEF2F2', borderColor: '#FECACA', borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
+          >
+            <Text style={{ color: '#B91C1C', fontSize: 12, flex: 1 }}>{loadError}</Text>
+            <Text style={{ color: '#F7941D', fontSize: 12, fontWeight: '700', marginLeft: 8 }}>Retry</Text>
+          </TouchableOpacity>
+        ) : null}
 
         {/* FILTER & SORT ROW */}
         <View style={styles.filterRow}>

@@ -1,14 +1,20 @@
 import express from 'express';
+import fs from 'fs';
+import path from 'path';
 import { registerStudyHubBackend } from '../server/studyHubBackend.ts';
 
 async function runStudyHubTests() {
   console.log('--- Running KAMPUS Study Hub Backend Unit Tests ---');
+  const dbPath = path.join(process.cwd(), '.kampus_studyhub_db.json');
+  const backup = fs.existsSync(dbPath) ? fs.readFileSync(dbPath, 'utf8') : null;
+
   const app = express();
   app.use(express.json());
   registerStudyHubBackend(app);
 
   // Directly test through Express app routing logic
   const mockReq = (body: any = {}, params: any = {}, query: any = {}) => ({
+    headers: { 'x-user-id': 'usr_studyhub_qa' },
     body,
     params,
     query,
@@ -43,10 +49,10 @@ async function runStudyHubTests() {
       throw new Error('Bootstrap failed to return valid data');
     }
 
-    // 2. Test Adding a Note
-    console.log('[Test 2] Testing /api/studyhub/note creation...');
+    // 2. Test Adding a Note on POST /api/studyhub/notes
+    console.log('[Test 2] Testing /api/studyhub/notes creation...');
     const noteHandler = (app._router.stack as any[])
-      .find((r) => r.route?.path === '/api/studyhub/note' && r.route?.methods?.post)?.route.stack[0].handle;
+      .find((r) => r.route?.path === '/api/studyhub/notes' && r.route?.methods?.post)?.route.stack[0].handle;
 
     if (!noteHandler) throw new Error('Note handler not registered');
 
@@ -54,11 +60,9 @@ async function runStudyHubTests() {
     noteHandler(
       mockReq({
         title: 'Master Theorem Test Note',
-        description: 'Test note description',
         content: '# Test Content\n\nTesting live note persistence.',
-        subjectId: 'subj-cs302',
+        subject: 'Computer Science',
         pinned: true,
-        bookmarked: true,
       }),
       res2
     );
@@ -67,24 +71,26 @@ async function runStudyHubTests() {
       throw new Error('Failed to create note');
     }
 
-    // 3. Test Logging Study Minutes
-    console.log('[Test 3] Testing /api/studyhub/log-minutes...');
-    const logHandler = (app._router.stack as any[])
-      .find((r) => r.route?.path === '/api/studyhub/log-minutes' && r.route?.methods?.post)?.route.stack[0].handle;
+    // 3. Test Updating Study Progress on PATCH /api/study/progress
+    console.log('[Test 3] Testing PATCH /api/study/progress...');
+    const progHandler = (app._router.stack as any[])
+      .find((r) => r.route?.path === '/api/study/progress' && r.route?.methods?.patch)?.route.stack[0].handle;
 
-    if (!logHandler) throw new Error('Log minutes handler not registered');
+    if (!progHandler) throw new Error('Study progress handler not registered');
 
     const res3 = mockRes();
-    logHandler(mockReq({ minutes: 30 }), res3);
-    console.log('Log minutes success:', res3.data?.success, 'Weekly logs count:', res3.data?.weeklyLogs?.length);
-    if (!res3.data?.success) {
-      throw new Error('Failed to log study minutes');
+    progHandler(mockReq({ minutesLogged: 30, streakDays: 4 }), res3);
+    console.log('Study progress success:', res3.data?.success, 'Minutes:', res3.data?.progress?.minutesLogged);
+    if (!res3.data?.success || res3.data?.progress?.minutesLogged !== 30) {
+      throw new Error('Failed to update study progress');
     }
 
     console.log('>>> ALL STUDY HUB BACKEND TESTS PASSED SUCCESSFULLY! <<<');
   } catch (err: any) {
     console.error('Study Hub Test Failed:', err.message);
     process.exit(1);
+  } finally {
+    if (backup !== null) fs.writeFileSync(dbPath, backup, 'utf8');
   }
 }
 

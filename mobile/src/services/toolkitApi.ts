@@ -222,161 +222,100 @@ export const toolkitApi = {
 
   // --- Locker Vault Integration ---
   async getLockerBootstrap(token?: string | null, userId?: string | null): Promise<any> {
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/locker/bootstrap`, {
-        method: 'POST',
-        headers: getHeaders(token, userId),
-        body: JSON.stringify({}),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return await res.json();
-    } catch {
-      return {
-        documents: [
-          {
-            id: 'doc_college_id',
-            title: 'Official Student College ID Card',
-            category: 'ID & Verification',
-            fileFormat: 'PDF',
-            fileSizeBytes: 1420000,
-            uploadedAt: new Date().toISOString(),
-            tags: ['ID', 'University', 'Verified'],
-          },
-          {
-            id: 'doc_sem_marksheet',
-            title: 'Semester 4 Consolidated Grade Report',
-            category: 'Academics',
-            fileFormat: 'PDF',
-            fileSizeBytes: 2150000,
-            uploadedAt: new Date().toISOString(),
-            tags: ['Grades', 'Academic', 'SGPA'],
-          },
-          {
-            id: 'doc_hackathon_cert',
-            title: 'National Hackathon Participation Certificate',
-            category: 'Certificates',
-            fileFormat: 'PNG',
-            fileSizeBytes: 850000,
-            uploadedAt: new Date().toISOString(),
-            tags: ['Hackathon', 'Certificate'],
-          },
-        ],
-        summary: {
-          totalFiles: 3,
-          usedBytes: 4420000,
-          quotaBytes: 104857600,
-          usedFormatted: '4.2 MB',
-          quotaFormatted: '100 MB',
-        },
-      };
-    }
+    const uid = userId || 'student_default';
+    const res = await fetch(`${API_BASE_URL}/api/locker/bootstrap`, {
+      method: 'POST',
+      headers: getHeaders(token, uid),
+      body: JSON.stringify({ userId: uid }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const s = data.storage || {};
+    const usedMb = ((Number(s.usedBytes) || 0) / (1024 * 1024)).toFixed(1);
+    const quotaMb = ((Number(s.quotaBytes) || 104857600) / (1024 * 1024)).toFixed(0);
+    return {
+      ...data,
+      summary: data.summary || {
+        totalFiles: (data.documents || []).length,
+        usedBytes: Number(s.usedBytes) || 0,
+        quotaBytes: Number(s.quotaBytes) || 104857600,
+        usedFormatted: `${usedMb} MB`,
+        quotaFormatted: `${quotaMb} MB`,
+      },
+    };
   },
 
-  async addLockerDocument(doc: { title: string; category: string; format?: string; tags?: string[] }, token?: string | null, userId?: string | null): Promise<any> {
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/locker/documents`, {
-        method: 'POST',
-        headers: getHeaders(token, userId),
-        body: JSON.stringify({
-          title: doc.title,
-          category: doc.category,
-          tags: doc.tags || ['Student Document'],
-          notes: 'Added via KAMPUS Student Toolkit Vault',
-        }),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return await res.json();
-    } catch {
-      return {
-        id: `doc_${Date.now()}`,
+  async addLockerDocument(
+    doc: {
+      title: string;
+      category: string;
+      format?: string;
+      tags?: string[];
+      fileName?: string;
+      base64Data?: string;
+      ownerName?: string;
+    },
+    token?: string | null,
+    userId?: string | null
+  ): Promise<any> {
+    const uid = userId || 'student_default';
+    const res = await fetch(`${API_BASE_URL}/api/locker/documents`, {
+      method: 'POST',
+      headers: getHeaders(token, uid),
+      body: JSON.stringify({
+        ownerId: uid,
+        userId: uid,
+        ownerName: doc.ownerName || 'Student',
         title: doc.title,
         category: doc.category,
-        fileFormat: doc.format || 'PDF',
-        fileSizeBytes: 1024000,
-        uploadedAt: new Date().toISOString(),
+        fileName: doc.fileName,
+        base64Data: doc.base64Data,
         tags: doc.tags || ['Student Document'],
-      };
-    }
+        description: 'Added via KAMPUS Student Toolkit Vault',
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.message || `HTTP ${res.status}`);
+    return json.document || json;
   },
 
   async deleteLockerDocument(id: string, token?: string | null, userId?: string | null): Promise<void> {
-    try {
-      await fetch(`${API_BASE_URL}/api/locker/documents/${id}`, {
+    const uid = userId || 'student_default';
+    const res = await fetch(
+      `${API_BASE_URL}/api/locker/documents/${encodeURIComponent(id)}?userId=${encodeURIComponent(uid)}`,
+      {
         method: 'DELETE',
-        headers: getHeaders(token, userId),
-      });
-    } catch {}
+        headers: getHeaders(token, uid),
+      }
+    );
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      throw new Error(json.message || `Failed to delete document (${res.status})`);
+    }
   },
 
   // --- Rewards & Karma Integration ---
   async getRewardsBootstrap(token?: string | null, userId?: string | null): Promise<any> {
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/rewards/bootstrap`, {
-        method: 'POST',
-        headers: getHeaders(token, userId),
-        body: JSON.stringify({}),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return await res.json();
-    } catch {
-      return {
-        wallet: {
-          currentBalance: 1450,
-          lifetimeEarned: 2200,
-          currentTier: 'Silver Scholar Level 3',
-          nextTier: 'Gold Scholar Level 4',
-          pointsToNextTier: 350,
-        },
-        achievements: [
-          {
-            id: 'ach_deep_focus',
-            title: 'Deep Focus Master',
-            description: 'Complete 10 Pomodoro focus sessions',
-            icon: 'Timer',
-            unlocked: true,
-            earnedPoints: 100,
-          },
-          {
-            id: 'ach_locker_guardian',
-            title: 'Locker Guardian',
-            description: 'Safely encrypt and store 3 essential documents in your vault',
-            icon: 'ShieldCheck',
-            unlocked: true,
-            earnedPoints: 75,
-          },
-          {
-            id: 'ach_study_streak',
-            title: '7-Day Academic Streak',
-            description: 'Maintain study activity across 7 consecutive days',
-            icon: 'Flame',
-            unlocked: true,
-            earnedPoints: 150,
-          },
-        ],
-        history: [
-          {
-            id: 'tx_1',
-            actionName: 'Completed 25m Pomodoro Focus Session',
-            points: 25,
-            date: 'Today',
-            type: 'earn',
-          },
-          {
-            id: 'tx_2',
-            actionName: 'Encrypted Academic Transcript to Vault',
-            points: 20,
-            date: 'Yesterday',
-            type: 'earn',
-          },
-          {
-            id: 'tx_3',
-            actionName: 'Verified Study Room Participation',
-            points: 30,
-            date: '2 days ago',
-            type: 'earn',
-          },
-        ],
-      };
-    }
+    const uid = userId || 'student_default';
+    const res = await fetch(`${API_BASE_URL}/api/rewards/bootstrap`, {
+      method: 'POST',
+      headers: getHeaders(token, uid),
+      body: JSON.stringify({ userId: uid }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const w = data.wallet || {};
+    return {
+      ...data,
+      wallet: {
+        currentBalance: Number(w.currentBalance ?? w.balance ?? 0),
+        lifetimeEarned: Number(w.lifetimeEarned ?? 0),
+        currentTier: w.currentTier || w.tier || 'Campus Starter',
+        nextTier: w.nextTier || 'Silver Scholar',
+        pointsToNextTier: Number(w.pointsToNextTier ?? 0),
+      },
+      achievements: data.achievements || data.unlockedBadges || [],
+      history: data.history || data.transactions || [],
+    };
   },
 };

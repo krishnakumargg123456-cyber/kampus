@@ -1,4 +1,7 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import API_BASE_URL from '../config/api';
+
+const CAMPUS_LIFE_CACHE_KEY = 'kampus_campus_life_cache_v1';
 
 export interface CampusEvent {
   id: string;
@@ -274,7 +277,7 @@ export const campusLifeApi = {
     try {
       const qs = userId ? `?userId=${encodeURIComponent(userId)}` : '';
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000);
+      const timeoutId = setTimeout(() => controller.abort(), 8000);
 
       const res = await fetch(`${API_BASE_URL}/api/campus-life/overview${qs}`, {
         headers: getHeaders(token, userId),
@@ -282,15 +285,18 @@ export const campusLifeApi = {
       });
       clearTimeout(timeoutId);
 
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.events && data.events.length > 0) {
-          return data;
-        }
+      if (!res.ok) {
+        throw new Error(`Campus Life server returned HTTP ${res.status}`);
       }
-      return FALLBACK_CAMPUS_LIFE;
-    } catch {
-      return FALLBACK_CAMPUS_LIFE;
+      const data = await res.json();
+      await AsyncStorage.setItem(CAMPUS_LIFE_CACHE_KEY, JSON.stringify(data)).catch(() => {});
+      return data;
+    } catch (err) {
+      try {
+        const cached = await AsyncStorage.getItem(CAMPUS_LIFE_CACHE_KEY);
+        if (cached) return JSON.parse(cached);
+      } catch {}
+      throw err instanceof Error ? err : new Error('Unable to load Campus Life data.');
     }
   },
 
