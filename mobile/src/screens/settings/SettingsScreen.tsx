@@ -49,6 +49,7 @@ import {
   Sparkles,
   RefreshCw,
 } from 'lucide-react-native';
+import * as Updates from 'expo-updates';
 import {
   getOtaDiagnostics,
   checkAndDownloadUpdateSafely,
@@ -126,6 +127,7 @@ export const SettingsScreen = ({ navigation }: any) => {
 
   const [isExporting, setIsExporting] = useState(false);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
+  const { isUpdatePending, isDownloading: isOtaDownloading } = Updates.useUpdates();
   const otaInfo = getOtaDiagnostics();
 
   const cacheKey = `@kampus_settings_cache_${user?.userId || 'default'}`;
@@ -481,6 +483,23 @@ export const SettingsScreen = ({ navigation }: any) => {
 
   const handleCheckUpdates = async () => {
     if (isCheckingUpdate) return;
+    if (isUpdatePending) {
+      Alert.alert(
+        'Update Ready to Apply',
+        'A newer KAMPUS update has already been downloaded in the background. Restart KAMPUS now to activate it.',
+        [
+          { text: 'Later', style: 'cancel' },
+          {
+            text: 'Restart & Update Now',
+            onPress: () => {
+              void applyPendingUpdateNow().catch(() => {});
+            },
+          },
+        ]
+      );
+      return;
+    }
+
     setIsCheckingUpdate(true);
     try {
       const result = await checkAndDownloadUpdateSafely();
@@ -501,7 +520,7 @@ export const SettingsScreen = ({ navigation }: any) => {
       } else if (result.status === 'up-to-date') {
         Alert.alert(
           'KAMPUS is Up to Date',
-          `Version ${otaInfo.appVersion} (Runtime ${otaInfo.runtimeVersion} • Channel: ${otaInfo.channel})`
+          `Version ${otaInfo.appVersion} (Runtime ${otaInfo.runtimeVersion} • Channel: ${otaInfo.channel}${otaInfo.updateId ? ` • OTA ${otaInfo.updateId.slice(0, 8)}` : ' • Embedded'})`
         );
       } else if (result.status === 'timeout') {
         Alert.alert('Network Timeout', 'Could not reach the update server right now. Try again on stable Wi-Fi or mobile data.');
@@ -1214,15 +1233,17 @@ export const SettingsScreen = ({ navigation }: any) => {
               <View style={styles.rowTexts}>
                 <Text style={[styles.rowTitle, { color: colors.text }]}>Check for Updates</Text>
                 <Text style={[styles.rowDesc, { color: colors.textMuted }]}>
-                  {isCheckingUpdate
+                  {isCheckingUpdate || isOtaDownloading
                     ? 'Updating KAMPUS...'
+                    : isUpdatePending
+                    ? 'Update downloaded — Tap to restart now'
                     : otaInfo.isEmergencyLaunch
                     ? 'Recovered to safe embedded version'
-                    : 'Automatic OTA updates enabled'}
+                    : 'Tap to check & install latest OTA update'}
                 </Text>
               </View>
             </View>
-            {isCheckingUpdate ? (
+            {isCheckingUpdate || isOtaDownloading ? (
               <ActivityIndicator size="small" color="#F7941D" />
             ) : (
               <ChevronRight size={18} color={colors.textMuted} />
