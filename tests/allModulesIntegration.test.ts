@@ -86,6 +86,31 @@ async function runTests() {
       assert.strictEqual(extractAuthenticatedUserId(mockReq), uid);
     });
 
+    await check('Android app release endpoints validate package and protect admin/adoption APIs', async () => {
+      const invalid = await fetch(`${baseUrl}/api/app-releases/latest?packageId=not-kampus&installedVersionCode=1`);
+      assert.strictEqual(invalid.status, 400);
+
+      const latest = await fetch(`${baseUrl}/api/app-releases/latest?packageId=com.kampus.studentlife&installedVersionCode=1`);
+      assert.strictEqual(latest.status, 200);
+      const latestData = (await latest.json()) as any;
+      assert.strictEqual(latestData.packageId, 'com.kampus.studentlife');
+      assert.strictEqual(typeof latestData.updateAvailable, 'boolean');
+
+      const history = await fetch(`${baseUrl}/api/app-releases/history`);
+      assert.strictEqual(history.status, 200);
+      assert.ok(Array.isArray(((await history.json()) as any).releases));
+
+      const unauthorizedAdoption = await fetch(`${baseUrl}/api/app-releases/adoptions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ releaseId: 'unknown', installedVersionCode: 1 }),
+      });
+      assert.strictEqual(unauthorizedAdoption.status, 401);
+
+      const unauthorizedAdmin = await fetch(`${baseUrl}/api/admin/app-releases`);
+      assert.strictEqual(unauthorizedAdmin.status, 401);
+    });
+
     await check('Home dashboard aggregates counts from live modules', async () => {
       const res = await fetch(`${baseUrl}/api/home/dashboard`, { headers });
       assert.strictEqual(res.status, 200);

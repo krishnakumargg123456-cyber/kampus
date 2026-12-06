@@ -23007,6 +23007,8 @@ function createInitialDb() {
         result: "Success"
       }
     ],
+    appReleases: [],
+    appReleaseAdoptions: [],
     backups: [],
     retentionConfig: {
       auditLogDays: 365,
@@ -23022,6 +23024,8 @@ var superAdminStorage = new ModuleStorage(
 );
 function loadDb14() {
   const db = superAdminStorage.get();
+  if (!Array.isArray(db.appReleases)) db.appReleases = [];
+  if (!Array.isArray(db.appReleaseAdoptions)) db.appReleaseAdoptions = [];
   const seededWebsiteConfig = db.websiteConfig?.updatedBy === "System Seed";
   const hasLegacySeedPalette = db.websiteConfig?.primaryColor === "#2563EB" && db.websiteConfig?.navyColor === "#172554" && db.websiteConfig?.accentColor === "#F97316";
   if (seededWebsiteConfig && hasLegacySeedPalette) {
@@ -23573,6 +23577,187 @@ function registerSuperAdminBackend(app) {
     req.adminPermissions = perms;
     next();
   };
+  const normalizeSha256 = (value) => value.replace(/[^a-fA-F0-9]/g, "").toLowerCase();
+  const DEFAULT_ANDROID_DEBUG_CERT_SHA256 = "fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c";
+  const toPublicRelease = (release) => ({
+    id: release.id,
+    versionName: release.versionName,
+    versionCode: release.versionCode,
+    packageId: release.packageId,
+    title: release.title,
+    description: release.description,
+    whatsNew: release.whatsNew,
+    releaseNotes: release.releaseNotes,
+    apkUrl: release.apkUrl,
+    apkSha256: release.apkSha256,
+    signingCertificateSha256: release.signingCertificateSha256,
+    apkSizeBytes: release.apkSizeBytes,
+    releaseDate: release.releaseDate,
+    minSupportedVersionCode: release.minSupportedVersionCode,
+    mandatory: release.mandatory
+  });
+  const parseReleaseBody = (body, existing) => {
+    const versionName = typeof body.versionName === "string" ? body.versionName.trim() : existing?.versionName || "";
+    const versionCode = Number(body.versionCode ?? existing?.versionCode);
+    const apkUrl = typeof body.apkUrl === "string" ? body.apkUrl.trim() : existing?.apkUrl || "";
+    const apkSha256 = typeof body.apkSha256 === "string" ? normalizeSha256(body.apkSha256) : existing?.apkSha256 || "";
+    const signingCertificateSha256 = typeof body.signingCertificateSha256 === "string" ? normalizeSha256(body.signingCertificateSha256) : existing?.signingCertificateSha256 || "";
+    const releaseDate = typeof body.releaseDate === "string" ? body.releaseDate : existing?.releaseDate || "";
+    const minSupportedVersionCode = Number(body.minSupportedVersionCode ?? existing?.minSupportedVersionCode ?? 1);
+    const apkSizeBytes = body.apkSizeBytes === null || body.apkSizeBytes === "" ? null : Number(body.apkSizeBytes ?? existing?.apkSizeBytes);
+    const notes = body.releaseNotes && typeof body.releaseNotes === "object" ? body.releaseNotes : existing?.releaseNotes;
+    let parsedUrl = null;
+    try {
+      parsedUrl = new URL(apkUrl);
+    } catch {
+      return null;
+    }
+    if (body.mandatory !== void 0 && typeof body.mandatory !== "boolean" || !versionName || versionName.length > 40 || !Number.isSafeInteger(versionCode) || versionCode < 1 || !parsedUrl || parsedUrl.protocol !== "https:" || parsedUrl.username || parsedUrl.password || !/^[a-f0-9]{64}$/.test(apkSha256) || !/^[a-f0-9]{64}$/.test(signingCertificateSha256) || !Number.isFinite(Date.parse(releaseDate)) || !Number.isSafeInteger(minSupportedVersionCode) || minSupportedVersionCode < 1 || minSupportedVersionCode > versionCode || apkSizeBytes !== null && (!Number.isSafeInteger(apkSizeBytes) || apkSizeBytes < 1 || apkSizeBytes > 1024 * 1024 * 1024) || !notes || !["newFeatures", "improvements", "bugFixes", "securityUpdates"].every(
+      (key) => Array.isArray(notes[key]) && notes[key].every((item) => typeof item === "string" && item.trim().length <= 500)
+    )) return null;
+    const title = typeof body.title === "string" ? body.title.trim() : existing?.title || "";
+    const description = typeof body.description === "string" ? body.description.trim() : existing?.description || "";
+    const whatsNew = typeof body.whatsNew === "string" ? body.whatsNew.trim() : existing?.whatsNew || "";
+    if (!title || title.length > 100 || !description || description.length > 1e3 || !whatsNew || whatsNew.length > 1e3) return null;
+    return {
+      id: existing?.id || crypto11.randomBytes(12).toString("hex"),
+      versionName,
+      versionCode,
+      packageId: "com.kampus.studentlife",
+      title,
+      description,
+      whatsNew,
+      releaseNotes: {
+        newFeatures: [...notes.newFeatures],
+        improvements: [...notes.improvements],
+        bugFixes: [...notes.bugFixes],
+        securityUpdates: [...notes.securityUpdates]
+      },
+      apkUrl,
+      apkSha256,
+      signingCertificateSha256,
+      apkSizeBytes,
+      releaseDate: new Date(releaseDate).toISOString(),
+      minSupportedVersionCode,
+      mandatory: Boolean(body.mandatory ?? existing?.mandatory),
+      status: existing?.status || "Draft",
+      createdAt: existing?.createdAt || (/* @__PURE__ */ new Date()).toISOString(),
+      createdBy: existing?.createdBy || "",
+      publishedAt: existing?.publishedAt || null,
+      publishedBy: existing?.publishedBy || null
+    };
+  };
+  app.get("/api/app-releases/latest", (req, res) => {
+    const installedVersionCode = Number(req.query.installedVersionCode);
+    const packageId = String(req.query.packageId || "");
+    if (packageId !== "com.kampus.studentlife" || !Number.isSafeInteger(installedVersionCode) || installedVersionCode < 1) {
+      return res.status(400).json({ code: "INVALID_APP_VERSION", message: "A valid app package and version code are required." });
+    }
+    const latest = loadDb14().appReleases.filter((release) => release.status === "Published").sort((a, b) => b.versionCode - a.versionCode)[0] || null;
+    return res.json({
+      packageId,
+      installedVersionCode,
+      release: latest ? toPublicRelease(latest) : null,
+      updateAvailable: Boolean(latest && latest.versionCode > installedVersionCode),
+      mandatory: Boolean(latest?.mandatory && latest.versionCode > installedVersionCode)
+    });
+  });
+  app.get("/api/app-releases/history", (_req, res) => {
+    const releases = loadDb14().appReleases.filter((release) => release.status === "Published").sort((a, b) => b.versionCode - a.versionCode).map(toPublicRelease);
+    return res.json({ releases });
+  });
+  app.post("/api/app-releases/adoptions", async (req, res) => {
+    const identity = await verifyBearerToken(req.header("Authorization"));
+    if (!identity) return res.status(401).json({ code: "UNAUTHORIZED", message: "Sign in to report an app update." });
+    const releaseId = typeof req.body?.releaseId === "string" ? req.body.releaseId : "";
+    const installedVersionCode = Number(req.body?.installedVersionCode);
+    const hashSecret = process.env.JWT_SECRET || process.env.CLERK_SECRET_KEY;
+    if (!hashSecret) return res.status(503).json({ code: "ADOPTION_REPORTING_UNAVAILABLE", message: "Update reporting is temporarily unavailable." });
+    if (!releaseId || !Number.isSafeInteger(installedVersionCode) || installedVersionCode < 1) {
+      return res.status(400).json({ code: "INVALID_ADOPTION", message: "A release and installed version are required." });
+    }
+    const db = loadDb14();
+    const release = db.appReleases.find((item) => item.id === releaseId && item.status === "Published");
+    if (!release || installedVersionCode !== release.versionCode) {
+      return res.status(400).json({ code: "INVALID_ADOPTION", message: "The installed app version does not match the selected release." });
+    }
+    const userHash = crypto11.createHmac("sha256", hashSecret).update(identity.userId).digest("hex");
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const adoption = db.appReleaseAdoptions.find((item) => item.releaseId === releaseId && item.userHash === userHash);
+    if (adoption) {
+      adoption.installedVersionCode = installedVersionCode;
+      adoption.lastSeenAt = now;
+    } else {
+      db.appReleaseAdoptions.push({ releaseId, userHash, installedVersionCode, firstSeenAt: now, lastSeenAt: now });
+    }
+    saveDb14(db);
+    return res.status(204).end();
+  });
+  app.get("/api/admin/app-releases", requireAdminAuth(void 0, true), (_req, res) => {
+    const db = loadDb14();
+    const adoptionCounts = db.appReleases.reduce((counts, release) => {
+      counts[release.id] = db.appReleaseAdoptions.filter((item) => item.releaseId === release.id).length;
+      return counts;
+    }, {});
+    return res.json({ releases: [...db.appReleases].sort((a, b) => b.versionCode - a.versionCode), adoptionCounts });
+  });
+  app.post("/api/admin/app-releases", requireAdminAuth(void 0, true), (req, res) => {
+    const db = loadDb14();
+    const release = parseReleaseBody(req.body || {});
+    if (!release) return res.status(400).json({ code: "INVALID_RELEASE", message: "Check the release details, HTTPS APK URL, SHA-256 values, and release notes." });
+    release.createdBy = String(req.adminMember.email);
+    db.appReleases.push(release);
+    appendAudit(db, release.createdBy, "super_admin", "CREATE_ANDROID_RELEASE_DRAFT", release.versionName, "Success");
+    saveDb14(db);
+    return res.status(201).json({ release });
+  });
+  app.put("/api/admin/app-releases/:releaseId", requireAdminAuth(void 0, true), (req, res) => {
+    const db = loadDb14();
+    const existing = db.appReleases.find((item) => item.id === req.params.releaseId);
+    if (!existing) return res.status(404).json({ code: "RELEASE_NOT_FOUND", message: "Release not found." });
+    if (existing.status !== "Draft") return res.status(409).json({ code: "RELEASE_NOT_EDITABLE", message: "Only draft releases can be edited." });
+    const updated = parseReleaseBody(req.body || {}, existing);
+    if (!updated) return res.status(400).json({ code: "INVALID_RELEASE", message: "Check the release details, HTTPS APK URL, SHA-256 values, and release notes." });
+    Object.assign(existing, updated);
+    saveDb14(db);
+    return res.json({ release: existing });
+  });
+  app.post("/api/admin/app-releases/:releaseId/publish", requireAdminAuth(void 0, true), (req, res) => {
+    const db = loadDb14();
+    const release = db.appReleases.find((item) => item.id === req.params.releaseId);
+    if (!release) return res.status(404).json({ code: "RELEASE_NOT_FOUND", message: "Release not found." });
+    if (release.status !== "Draft") return res.status(409).json({ code: "RELEASE_NOT_DRAFT", message: "Only draft releases can be published." });
+    const trustedFingerprint = normalizeSha256(process.env.ANDROID_RELEASE_CERT_SHA256 || "");
+    if (!/^[a-f0-9]{64}$/.test(trustedFingerprint)) {
+      return res.status(503).json({ code: "ANDROID_SIGNING_CERT_NOT_CONFIGURED", message: "Android release publishing is blocked until the production signing certificate fingerprint is configured." });
+    }
+    if (trustedFingerprint === DEFAULT_ANDROID_DEBUG_CERT_SHA256) {
+      return res.status(503).json({ code: "ANDROID_DEBUG_SIGNING_CERT_REJECTED", message: "Android release publishing cannot use the development debug signing certificate." });
+    }
+    if (release.signingCertificateSha256 !== trustedFingerprint) {
+      return res.status(400).json({ code: "ANDROID_SIGNING_CERT_MISMATCH", message: "The release signing certificate does not match the trusted production certificate." });
+    }
+    const latestVersionCode = Math.max(0, ...db.appReleases.filter((item) => item.status === "Published").map((item) => item.versionCode));
+    if (release.versionCode <= latestVersionCode) {
+      return res.status(409).json({ code: "ANDROID_VERSION_CODE_NOT_INCREASING", message: "Published Android version codes must increase." });
+    }
+    release.status = "Published";
+    release.publishedAt = (/* @__PURE__ */ new Date()).toISOString();
+    release.publishedBy = String(req.adminMember.email);
+    appendAudit(db, release.publishedBy, "super_admin", "PUBLISH_ANDROID_RELEASE", release.versionName, "Success");
+    saveDb14(db);
+    return res.json({ release });
+  });
+  app.post("/api/admin/app-releases/:releaseId/unpublish", requireAdminAuth(void 0, true), (req, res) => {
+    const db = loadDb14();
+    const release = db.appReleases.find((item) => item.id === req.params.releaseId);
+    if (!release) return res.status(404).json({ code: "RELEASE_NOT_FOUND", message: "Release not found." });
+    if (release.status !== "Published") return res.status(409).json({ code: "RELEASE_NOT_PUBLISHED", message: "Only published releases can be unpublished." });
+    release.status = "Unpublished";
+    appendAudit(db, String(req.adminMember.email), "super_admin", "UNPUBLISH_ANDROID_RELEASE", release.versionName, "Success");
+    saveDb14(db);
+    return res.json({ release });
+  });
   app.get("/api/public/site-config", (_req, res) => {
     const db = loadDb14();
     const now = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
@@ -23726,6 +23911,12 @@ function registerSuperAdminBackend(app) {
         message: "This administrator account is currently suspended."
       });
     }
+    if (!db.teamMembers.some((teamMember) => teamMember.id === member.id)) {
+      db.teamMembers.push(member);
+    }
+    if (!db.credentials.some((credential) => credential.adminId === member.id)) {
+      db.credentials.push(cred);
+    }
     const sessionId = `adm-sess-${crypto11.randomBytes(6).toString("hex")}`;
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const session = {
@@ -23793,6 +23984,8 @@ function registerSuperAdminBackend(app) {
     const content = aggregateUnifiedContent(db);
     const tickets = aggregateSupportTickets(db);
     const eventsDb = safeReadJson3(STORE_PATHS.eventsClubs) || {};
+    const collegesDb = safeReadJson3(STORE_PATHS.collegeExplorer) || {};
+    const careerDb = safeReadJson3(STORE_PATHS.career) || {};
     const usageMap = computeFeatureUsageMap(db);
     const nowMs = Date.now();
     const sevenDaysMs = 7 * 864e5;
@@ -23822,6 +24015,8 @@ function registerSuperAdminBackend(app) {
         totalActiveFeatures: activeFeatures,
         totalFeatures: db.features.length,
         totalEvents: (eventsDb.events || []).length,
+        totalColleges: (collegesDb.colleges || []).length,
+        totalJobPostings: (careerDb.opportunities || []).length,
         pendingReports,
         pendingSupportTickets: openSupportTickets
       },

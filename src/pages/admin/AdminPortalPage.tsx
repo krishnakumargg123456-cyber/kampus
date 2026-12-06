@@ -14,6 +14,7 @@ import { AdminCollegeEventsMarketView } from '../../components/admin/AdminColleg
 import { AdminRewardsNotifAdsMediaView } from '../../components/admin/AdminRewardsNotifAdsMediaView';
 import { AdminAnalyticsSupportView } from '../../components/admin/AdminAnalyticsSupportView';
 import { AdminSecurityHealthBackupView } from '../../components/admin/AdminSecurityHealthBackupView';
+import { AdminAppReleaseView } from '../../components/admin/AdminAppReleaseView';
 
 export const AdminPortalPage: React.FC = () => {
   const { section } = useParams<{ section?: string }>();
@@ -96,6 +97,8 @@ export const AdminPortalPage: React.FC = () => {
         return <AdminSecurityHealthBackupView mode="integrations" />;
       case 'audit':
         return <AdminSecurityHealthBackupView mode="audit" />;
+      case 'app-releases':
+        return <AdminAppReleaseView />;
       default:
         return <AdminOverviewView onNavigate={handleSelectSection} />;
     }

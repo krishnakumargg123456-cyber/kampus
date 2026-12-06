@@ -3,6 +3,50 @@ apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
 
 def projectRoot = rootDir.getAbsoluteFile().getParentFile().getAbsolutePath()
+def releaseSigningProperties = new Properties()
+def releaseSigningPropertiesFile = rootProject.file("keystore.properties")
+if (releaseSigningPropertiesFile.isFile()) {
+    releaseSigningPropertiesFile.withInputStream { releaseSigningProperties.load(it) }
+}
+
+def releaseSigningValue = { String key ->
+    (findProperty(key) ?: System.getenv(key) ?: releaseSigningProperties.getProperty(key))?.toString()?.trim()
+}
+def releaseStoreFilePath = releaseSigningValue("ANDROID_RELEASE_STORE_FILE")
+def releaseStorePassword = releaseSigningValue("ANDROID_RELEASE_STORE_PASSWORD")
+def releaseKeyAlias = releaseSigningValue("ANDROID_RELEASE_KEY_ALIAS")
+def releaseKeyPassword = releaseSigningValue("ANDROID_RELEASE_KEY_PASSWORD")
+def releaseSigningConfigured = [
+    releaseStoreFilePath,
+    releaseStorePassword,
+    releaseKeyAlias,
+    releaseKeyPassword,
+].every { it }
+def releaseStoreFile = releaseStoreFilePath ? file(releaseStoreFilePath) : null
+def verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
+    doLast {
+        if (!releaseSigningConfigured) {
+            throw new GradleException(
+                "Production signing is unavailable. Configure ANDROID_RELEASE_STORE_FILE, " +
+                "ANDROID_RELEASE_STORE_PASSWORD, ANDROID_RELEASE_KEY_ALIAS, and " +
+                "ANDROID_RELEASE_KEY_PASSWORD using secure environment variables or " +
+                "mobile/android/keystore.properties."
+            )
+        }
+        if (!releaseStoreFile.isFile()) {
+            throw new GradleException("The configured production signing keystore file does not exist.")
+        }
+    }
+}
+
+tasks.configureEach { task ->
+    def taskName = task.name.toLowerCase()
+    if (taskName.contains("release") &&
+        (taskName.startsWith("assemble") || taskName.startsWith("package") ||
+            taskName.startsWith("bundle") || taskName.startsWith("sign"))) {
+        task.dependsOn(verifyReleaseSigning)
+    }
+}
 
 /**
  * This is the configuration block to customize your React Native Android app.
@@ -101,15 +145,23 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        if (releaseSigningConfigured) {
+            release {
+                storeFile releaseStoreFile
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            if (releaseSigningConfigured) {
+                signingConfig signingConfigs.release
+            }
             shrinkResources (findProperty('android.enableShrinkResourcesInReleaseBuilds')?.toBoolean() ?: false)
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"

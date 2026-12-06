@@ -43,7 +43,44 @@ export type AdminSectionId =
   | 'health'
   | 'integrations'
   | 'settings'
-  | 'audit';
+  | 'audit'
+  | 'app-releases';
+
+export interface AppReleaseRecord {
+  id: string;
+  versionName: string;
+  versionCode: number;
+  packageId: string;
+  title: string;
+  description: string;
+  whatsNew: string;
+  releaseNotes: {
+    newFeatures: string[];
+    improvements: string[];
+    bugFixes: string[];
+    securityUpdates: string[];
+  };
+  apkUrl: string;
+  apkSha256: string;
+  signingCertificateSha256: string;
+  apkSizeBytes: number | null;
+  releaseDate: string;
+  minSupportedVersionCode: number;
+  mandatory: boolean;
+  status: 'Draft' | 'Published' | 'Unpublished';
+  createdAt: string;
+  createdBy: string;
+  publishedAt: string | null;
+  publishedBy: string | null;
+}
+
+export interface AppReleaseAdoption {
+  releaseId: string;
+  userHash: string;
+  installedVersionCode: number;
+  firstSeenAt: string;
+  lastSeenAt: string;
+}
 
 export interface AdminRoleDefinition {
   id: AdminRoleId;

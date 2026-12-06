@@ -28,6 +28,7 @@ import {
   PanelLeftClose,
   Plug,
   Plus,
+  PackageCheck,
   ScrollText,
   Search,
   Settings,
@@ -75,6 +76,7 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { id: 'integrations', label: 'Integrations', group: 'Operations & Security', icon: Plug },
   { id: 'settings', label: 'Global Settings', group: 'Operations & Security', icon: Settings },
   { id: 'audit', label: 'Audit Logs', group: 'Operations & Security', icon: ScrollText },
+  { id: 'app-releases', label: 'App Release Center', group: 'Operations & Security', icon: PackageCheck },
 ];
 
 interface AdminLayoutProps {
@@ -212,6 +214,14 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       })}
     </nav>
   );
+
+  if (activeSection === 'overview') {
+    return (
+      <div className="min-h-screen bg-[#F7F7FC] text-[#101B35]">
+        {children}
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-950 text-[#172033] dark:text-slate-100 flex">

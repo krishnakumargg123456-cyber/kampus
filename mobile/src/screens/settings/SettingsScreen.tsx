@@ -48,6 +48,7 @@ import {
   BookOpen,
   Sparkles,
   RefreshCw,
+  PackageCheck,
 } from 'lucide-react-native';
 import * as Updates from 'expo-updates';
 import {
@@ -57,6 +58,14 @@ import {
 } from '../../services/otaUpdates';
 import { useTheme, ThemePreference } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
+import {
+  AppRelease,
+  downloadAndOpenAppRelease,
+  getAppReleaseHistory,
+  getInstalledAppVersionCode,
+  getLatestAppRelease,
+  reportAppReleaseAdoption,
+} from '../../services/appReleases';
 import {
   settingsApi,
   accountApi,
@@ -127,8 +136,33 @@ export const SettingsScreen = ({ navigation }: any) => {
 
   const [isExporting, setIsExporting] = useState(false);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
+  const [isCheckingApkUpdate, setIsCheckingApkUpdate] = useState(false);
+  const [isDownloadingApkUpdate, setIsDownloadingApkUpdate] = useState(false);
+  const [apkDownloadProgress, setApkDownloadProgress] = useState(0);
+  const [availableAppRelease, setAvailableAppRelease] = useState<AppRelease | null>(null);
+  const [apkUpdateHistory, setApkUpdateHistory] = useState<AppRelease[]>([]);
+  const [apkUpdateAvailable, setApkUpdateAvailable] = useState(false);
   const { isUpdatePending, isDownloading: isOtaDownloading } = Updates.useUpdates();
   const otaInfo = getOtaDiagnostics();
+
+  useEffect(() => {
+    let active = true;
+    const reportInstalledRelease = async () => {
+      try {
+        const pending = await AsyncStorage.getItem('@kampus_pending_app_release');
+        if (!pending) return;
+        const parsed = JSON.parse(pending) as { releaseId?: string; versionCode?: number };
+        if (!parsed.releaseId || typeof parsed.versionCode !== 'number' ||
+          !Number.isSafeInteger(parsed.versionCode) || getInstalledAppVersionCode() < parsed.versionCode) return;
+        await reportAppReleaseAdoption({ id: parsed.releaseId }, token);
+        if (active) await AsyncStorage.removeItem('@kampus_pending_app_release');
+      } catch (error) {
+        console.warn('Unable to report installed APK update:', error instanceof Error ? error.message : error);
+      }
+    };
+    if (token) void reportInstalledRelease();
+    return () => { active = false; };
+  }, [token]);
 
   const cacheKey = `@kampus_settings_cache_${user?.userId || 'default'}`;
 
@@ -531,6 +565,51 @@ export const SettingsScreen = ({ navigation }: any) => {
       }
     } finally {
       setIsCheckingUpdate(false);
+    }
+  };
+
+  const handleCheckApkUpdates = async () => {
+    if (isCheckingApkUpdate) return;
+    setIsCheckingApkUpdate(true);
+    try {
+      const [check, history] = await Promise.all([getLatestAppRelease(), getAppReleaseHistory()]);
+      setAvailableAppRelease(check.release);
+      setApkUpdateAvailable(check.updateAvailable);
+      setApkUpdateHistory(history);
+      if (!check.release || !check.updateAvailable) {
+        Alert.alert('KAMPUS is up to date', `Installed Android version code: ${getInstalledAppVersionCode()}.`);
+      }
+    } catch (error) {
+      Alert.alert(
+        'Could not check APK updates',
+        error instanceof Error ? error.message : 'The release service is unavailable. Try again later.'
+      );
+    } finally {
+      setIsCheckingApkUpdate(false);
+    }
+  };
+
+  const handleInstallApkUpdate = async () => {
+    if (!availableAppRelease || isDownloadingApkUpdate) return;
+    setIsDownloadingApkUpdate(true);
+    setApkDownloadProgress(0);
+    try {
+      await downloadAndOpenAppRelease(
+        availableAppRelease,
+        setApkDownloadProgress,
+        () => AsyncStorage.setItem('@kampus_pending_app_release', JSON.stringify({
+          releaseId: availableAppRelease.id,
+          versionCode: availableAppRelease.versionCode,
+        }))
+      );
+      setApkDownloadProgress(1);
+    } catch (error) {
+      Alert.alert(
+        'APK update not installed',
+        error instanceof Error ? error.message : 'KAMPUS could not verify or open the Android installer.'
+      );
+    } finally {
+      setIsDownloadingApkUpdate(false);
     }
   };
 
@@ -1214,6 +1293,7 @@ export const SettingsScreen = ({ navigation }: any) => {
                 <Text style={[styles.rowTitle, { color: colors.text }]}>KAMPUS Application</Text>
                 <Text style={[styles.rowDesc, { color: colors.textMuted }]}>
                   v{otaInfo.appVersion} • Runtime {otaInfo.runtimeVersion} • Channel: {otaInfo.channel}
+                  {Platform.OS === 'android' ? ` • Version code ${getInstalledAppVersionCode()}` : ''}
                   {otaInfo.updateId ? ` • OTA ${otaInfo.updateId.slice(0, 8)}` : ' • Embedded'}
                 </Text>
               </View>
@@ -1221,6 +1301,130 @@ export const SettingsScreen = ({ navigation }: any) => {
           </View>
 
           <View style={[styles.rowDivider, { backgroundColor: colors.borderLight }]} />
+
+          {Platform.OS === 'android' && (
+            <>
+              <TouchableOpacity
+                style={styles.settingRow}
+                onPress={handleCheckApkUpdates}
+                disabled={isCheckingApkUpdate || isDownloadingApkUpdate}
+                activeOpacity={0.7}
+              >
+            <View style={styles.rowLeft}>
+              <PackageCheck size={20} color={colors.primary} />
+              <View style={styles.rowTexts}>
+                <Text style={[styles.rowTitle, { color: colors.text }]}>Android App Updates</Text>
+                <Text style={[styles.rowDesc, { color: colors.textMuted }]}>
+                  {isCheckingApkUpdate
+                    ? 'Checking published Android releases…'
+                    : isDownloadingApkUpdate
+                    ? `Downloading and verifying APK… ${Math.round(apkDownloadProgress * 100)}%`
+                    : availableAppRelease && apkUpdateAvailable
+                    ? `Version ${availableAppRelease.versionName} is ready to install`
+                    : 'Check for signed app versions and full release notes'}
+                </Text>
+              </View>
+            </View>
+            {isCheckingApkUpdate || isDownloadingApkUpdate ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : (
+              <ChevronRight size={18} color={colors.textMuted} />
+            )}
+              </TouchableOpacity>
+
+              {(availableAppRelease || apkUpdateHistory.length > 0) && (
+                <View style={{ paddingHorizontal: 16, paddingBottom: 16 }}>
+              {availableAppRelease && (
+                <View style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 14, padding: 14, marginBottom: 12 }}>
+                  <Text style={{ color: colors.text, fontSize: 16, fontWeight: '700' }}>
+                    {availableAppRelease.title} · v{availableAppRelease.versionName}
+                  </Text>
+                  <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 5 }}>
+                    {availableAppRelease.description}
+                  </Text>
+                  <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: 6 }}>
+                    Installed v{otaInfo.appVersion} (code {getInstalledAppVersionCode()}) · Latest code {availableAppRelease.versionCode} · Released {availableAppRelease.releaseDate.slice(0, 10)}
+                    {availableAppRelease.apkSizeBytes
+                      ? ` · ${(availableAppRelease.apkSizeBytes / 1024 / 1024).toFixed(1)} MB`
+                      : ' · Download size unavailable'}
+                  </Text>
+                  <Text style={{ color: apkUpdateAvailable ? colors.primary : colors.textMuted, fontSize: 11, fontWeight: '700', marginTop: 5 }}>
+                    {apkUpdateAvailable ? 'Update available' : 'No newer version available'} · {availableAppRelease.mandatory ? 'Mandatory' : 'Optional'}
+                  </Text>
+                  <Text style={{ color: colors.text, fontSize: 13, fontWeight: '600', marginTop: 10 }}>
+                    {availableAppRelease.whatsNew}
+                  </Text>
+                  {availableAppRelease.mandatory && apkUpdateAvailable && (
+                    <Text style={{ color: colors.error, fontSize: 12, fontWeight: '700', marginTop: 8 }}>
+                      Required update · Minimum supported version code {availableAppRelease.minSupportedVersionCode}
+                    </Text>
+                  )}
+                  {(
+                    [
+                      ['New features', availableAppRelease.releaseNotes.newFeatures],
+                      ['Improvements', availableAppRelease.releaseNotes.improvements],
+                      ['Bug fixes', availableAppRelease.releaseNotes.bugFixes],
+                      ['Security updates', availableAppRelease.releaseNotes.securityUpdates],
+                    ] as const
+                  ).map(([heading, notes]) => notes.length > 0 && (
+                    <View key={heading} style={{ marginTop: 10 }}>
+                      <Text style={{ color: colors.text, fontSize: 12, fontWeight: '700' }}>{heading}</Text>
+                      {notes.map((note, index) => (
+                        <Text key={`${heading}-${index}`} style={{ color: colors.textMuted, fontSize: 12, lineHeight: 18, marginTop: 2 }}>
+                          {'• '}{note}
+                        </Text>
+                      ))}
+                    </View>
+                  ))}
+                  {apkUpdateAvailable ? (
+                    <View>
+                      <TouchableOpacity
+                        onPress={handleInstallApkUpdate}
+                        disabled={isDownloadingApkUpdate}
+                        activeOpacity={0.8}
+                        style={{ minHeight: 44, marginTop: 14, borderRadius: 12, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8, opacity: isDownloadingApkUpdate ? 0.6 : 1 }}
+                      >
+                        {isDownloadingApkUpdate ? <ActivityIndicator color="#fff" /> : <Download size={17} color="#fff" />}
+                        <Text style={{ color: '#fff', fontSize: 13, fontWeight: '700' }}>
+                          {isDownloadingApkUpdate ? 'Verifying APK…' : 'Download and install update'}
+                        </Text>
+                      </TouchableOpacity>
+                      <Text style={{ color: colors.textMuted, fontSize: 10, lineHeight: 15, marginTop: 6 }}>
+                        If signed in, a pseudonymous version confirmation is sent after installation to measure rollout adoption; account email is not stored for this metric.
+                      </Text>
+                    </View>
+                  ) : (
+                    <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 12 }}>
+                      This is the latest published Android release.
+                    </Text>
+                  )}
+                </View>
+              )}
+              {apkUpdateHistory.length > 0 && (
+                <View>
+                  <Text style={{ color: colors.text, fontSize: 13, fontWeight: '700', marginBottom: 8 }}>Published release history</Text>
+                  {apkUpdateHistory.map((release) => (
+                    <View key={release.id} style={{ borderLeftWidth: 2, borderLeftColor: colors.border, paddingLeft: 10, paddingVertical: 5, marginBottom: 5 }}>
+                      <Text style={{ color: colors.text, fontSize: 12, fontWeight: '600' }}>v{release.versionName} · {release.title}</Text>
+                      <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: 2 }}>{release.releaseDate.slice(0, 10)} · {release.whatsNew}</Text>
+                      {([
+                        ...release.releaseNotes.newFeatures,
+                        ...release.releaseNotes.improvements,
+                        ...release.releaseNotes.bugFixes,
+                        ...release.releaseNotes.securityUpdates,
+                      ]).map((note, index) => (
+                        <Text key={`release-note-${release.id}-${index}`} style={{ color: colors.textMuted, fontSize: 11, marginTop: 2 }}>{'• '}{note}</Text>
+                      ))}
+                    </View>
+                  ))}
+                </View>
+              )}
+                </View>
+              )}
+
+              <View style={[styles.rowDivider, { backgroundColor: colors.borderLight }]} />
+            </>
+          )}
 
           <TouchableOpacity
             style={styles.settingRow}

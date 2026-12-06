@@ -50,5 +50,12 @@ mobile/android/app/build/
 mobile/android/app/.cxx/
 mobile/android/local.properties
 
+# Android signing material and local signing configuration
+*.jks
+*.keystore
+*.p12
+*.pfx
+mobile/android/keystore.properties
+
 
 

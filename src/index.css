@@ -5,6 +5,62 @@
   * {
     border-color: var(--color-slate-200);
   }
+
+  .mobile-status-bar {
+    display: none;
+  }
+
+  @media (max-width: 900px) {
+    .mobile-status-bar {
+      height: 34px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      background: #FFFFFF;
+      color: #101B35;
+      font-size: 14px;
+      font-weight: 800;
+    }
+
+    .mobile-status-icons {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .signal-bars {
+      letter-spacing: -5px;
+      overflow: hidden;
+      width: 28px;
+      font-size: 12px;
+      transform: skewY(-10deg);
+    }
+
+    .network-label {
+      font-size: 11px;
+    }
+
+    .wifi-icon {
+      font-size: 15px;
+    }
+
+    .battery-icon {
+      width: 24px;
+      height: 12px;
+      border: 1.5px solid #101B35;
+      border-radius: 3px;
+      padding: 1.5px;
+    }
+
+    .battery-icon span {
+      display: block;
+      width: 72%;
+      height: 100%;
+      background: #101B35;
+      border-radius: 1px;
+    }
+  }
   .dark * {
     border-color: var(--color-slate-800);
   }

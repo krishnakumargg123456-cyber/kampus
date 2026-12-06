@@ -150,6 +150,21 @@ npx eas-cli build --platform android --profile production
 npx eas-cli build --platform ios --profile production
 ```
 
+### Android APK Update Center
+
+The Super Admin portal includes an **App Release Center** for saving drafts, publishing or unpublishing Android releases, and reviewing authenticated adoption reports. The Student App's **Settings → Android App Updates** section fetches published release notes and history separately from Expo OTA updates.
+
+Before publishing a release:
+- Configure `ANDROID_RELEASE_CERT_SHA256` on the backend with the SHA-256 fingerprint of the production APK signing certificate. Never put a keystore or private signing key in this variable or in the repository.
+- Host the actual APK at an HTTPS URL and enter that URL, its SHA-256 checksum, package ID (`com.kampus.studentlife`), version name/code, signing certificate fingerprint, size (when known), and approved release notes in the release center. The release center records the URL; it does not upload APK binaries to the server.
+- Increase Android `versionCode` in `mobile/app.json` and `mobile/android/app/build.gradle` for each native release.
+
+Configure Gradle signing with `ANDROID_RELEASE_STORE_FILE`, `ANDROID_RELEASE_STORE_PASSWORD`, `ANDROID_RELEASE_KEY_ALIAS`, and `ANDROID_RELEASE_KEY_PASSWORD` as protected build environment variables, or place those same properties in the ignored local file `mobile/android/keystore.properties`. Release packaging fails if signing is not configured or the keystore file is missing; the release build never falls back to the debug key. Keep the existing production keystore and passwords private.
+
+The backend refuses publication without the configured trusted signer. The Android app checks the downloaded APK checksum, package ID, version code, and certificate against both the release record and installed KAMPUS app before opening Android's user-approved installer. Users must explicitly allow installs from KAMPUS in Android settings; KAMPUS never installs silently.
+
+**Current production release blocker:** No production signing identity or matching backend certificate fingerprint is available. Gradle release packaging now fails closed when signing material is missing and never falls back to the debug key. Do not publish APK releases or describe the existing release APK as production-signed until the original production signing identity and matching backend fingerprint are securely configured. Google Play distribution must follow Play's app-update flow and applicable `REQUEST_INSTALL_PACKAGES` policy; this direct APK flow is for distribution channels authorized to install external APKs. Expo OTA updates remain a separate mechanism for compatible JavaScript/assets changes.
+
 ---
 
 ## 📜 Privacy & Compliance
