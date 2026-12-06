@@ -576,7 +576,9 @@ export const SettingsScreen = ({ navigation }: any) => {
       setAvailableAppRelease(check.release);
       setApkUpdateAvailable(check.updateAvailable);
       setApkUpdateHistory(history);
-      if (!check.release || !check.updateAvailable) {
+      if (check.endpointUnavailable) {
+        await handleCheckUpdates();
+      } else if (!check.release || !check.updateAvailable) {
         Alert.alert('KAMPUS is up to date', `Installed Android version code: ${getInstalledAppVersionCode()}.`);
       }
     } catch (error) {

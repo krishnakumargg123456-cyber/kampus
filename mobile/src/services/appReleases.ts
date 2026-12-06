@@ -30,6 +30,7 @@ interface ReleaseCheck {
   release: AppRelease | null;
   updateAvailable: boolean;
   mandatory: boolean;
+  endpointUnavailable?: boolean;
 }
 
 const PACKAGE_ID = 'com.kampus.studentlife';
@@ -41,15 +42,29 @@ export const getInstalledAppVersionCode = (): number => {
 };
 
 export async function getLatestAppRelease(): Promise<ReleaseCheck> {
-  return apiRequest<ReleaseCheck>(
-    `/api/app-releases/latest?packageId=${encodeURIComponent(PACKAGE_ID)}&installedVersionCode=${getInstalledAppVersionCode()}`,
-    { retries: 0 }
-  );
+  try {
+    return await apiRequest<ReleaseCheck>(
+      `/api/app-releases/latest?packageId=${encodeURIComponent(PACKAGE_ID)}&installedVersionCode=${getInstalledAppVersionCode()}`,
+      { retries: 0 }
+    );
+  } catch (err: any) {
+    if (err?.status === 404 || err?.code === 'API_NOT_FOUND') {
+      return { release: null, updateAvailable: false, mandatory: false, endpointUnavailable: true };
+    }
+    throw err;
+  }
 }
 
 export async function getAppReleaseHistory(): Promise<AppRelease[]> {
-  const result = await apiRequest<{ releases: AppRelease[] }>('/api/app-releases/history', { retries: 0 });
-  return result.releases;
+  try {
+    const result = await apiRequest<{ releases: AppRelease[] }>('/api/app-releases/history', { retries: 0 });
+    return result.releases;
+  } catch (err: any) {
+    if (err?.status === 404 || err?.code === 'API_NOT_FOUND') {
+      return [];
+    }
+    throw err;
+  }
 }
 
 export async function reportAppReleaseAdoption(release: Pick<AppRelease, 'id'>, token: string | null): Promise<void> {
