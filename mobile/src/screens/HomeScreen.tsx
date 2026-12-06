@@ -812,7 +812,7 @@ export const HomeScreen = ({ navigation }: any) => {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={[styles.projectUpdateTitle, { color: pal.text }]}>
-                KAMPUS progress update
+                KAMPUS system update
               </Text>
               <Text style={[styles.projectUpdateDate, { color: pal.textSecondary }]}>
                 Latest status · 6 Dec 2026
@@ -824,38 +824,51 @@ export const HomeScreen = ({ navigation }: any) => {
           </View>
 
           <Text style={[styles.projectUpdateSummary, { color: pal.textSecondary }]}>
-            Core cleanup and reliability work is done. Full verification and production release are
-            still underway.
+            What changed in this update, what passed verification, and what is still required
+            before production.
           </Text>
 
-          <Text style={styles.projectUpdateSectionLabel}>COMPLETED</Text>
+          <Text style={styles.projectUpdateSectionLabel}>CHANGES COMPLETED</Text>
           <View style={styles.projectUpdateItem}>
             <CheckSquare size={14} color="#168A62" />
             <Text style={[styles.projectUpdateItemText, { color: pal.text }]}>
-              Demo sign-in and automatic sample-data imports removed; identified seeded records
-              cleaned with a rollback snapshot retained.
+              Removed demo sign-in, test credential/OTP shortcuts, fake dashboard metrics and
+              automatic legacy JSON seeding.
             </Text>
           </View>
           <View style={styles.projectUpdateItem}>
             <CheckSquare size={14} color="#168A62" />
             <Text style={[styles.projectUpdateItemText, { color: pal.text }]}>
-              Production-mode database safeguards added; local PostgreSQL schema check, web build,
-              mobile TypeScript check and focused cleanup test passed.
+              Cleaned 265 identified seeded records/references; retained all 22 pre-cleanup module
+              snapshots for rollback and left unmatched records untouched.
+            </Text>
+          </View>
+          <View style={styles.projectUpdateItem}>
+            <CheckSquare size={14} color="#168A62" />
+            <Text style={[styles.projectUpdateItemText, { color: pal.text }]}>
+              Added production database safeguards. Web build, local PostgreSQL initialization,
+              mobile type check and focused cleanup test passed.
             </Text>
           </View>
 
-          <Text style={[styles.projectUpdateSectionLabel, { marginTop: 5 }]}>REMAINING</Text>
+          <Text style={[styles.projectUpdateSectionLabel, { marginTop: 5 }]}>STILL PENDING</Text>
           <View style={styles.projectUpdateItem}>
             <Clock size={14} color={KAMPUS_BRAND.orange} />
             <Text style={[styles.projectUpdateItemText, { color: pal.text }]}>
-              Full 10-module end-to-end and security/RBAC verification, plus production hosting and
-              service configuration.
+              Full 10-module end-to-end, security/RBAC verification and complete seeded-data audit.
             </Text>
           </View>
           <View style={styles.projectUpdateItem}>
             <Clock size={14} color={KAMPUS_BRAND.orange} />
             <Text style={[styles.projectUpdateItemText, { color: pal.text }]}>
-              Android is an internal preview build; production release is not verified yet.
+              Production hosting is not verified; hosted service is in development and Clerk/Gemini
+              remain unconfigured.
+            </Text>
+          </View>
+          <View style={styles.projectUpdateItem}>
+            <Clock size={14} color={KAMPUS_BRAND.orange} />
+            <Text style={[styles.projectUpdateItemText, { color: pal.text }]}>
+              Android build is an internal preview APK, not a production release.
             </Text>
           </View>
         </View>
