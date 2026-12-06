@@ -33,6 +33,7 @@ import { useAdminAuth } from '../../context/AdminAuthContext';
 import campusImage from '../../assets/images/college_iit_tech_campus_1794572775766.jpg';
 import campusImageTwo from '../../assets/images/hero_students_campus_1794449577723.jpg';
 import campusImageThree from '../../assets/images/college_management_quad_1794572777420.jpg';
+import kampusLogo from '../../assets/images/kampus-logo-clear.png';
 
 interface OverviewResponse {
   metrics: {
@@ -193,11 +194,7 @@ export const AdminOverviewView: React.FC<{ onNavigate: (sec: AdminSectionId) => 
           </button>
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex shrink-0 items-center gap-2 border-r border-slate-200 pr-3">
-              <GraduationCap className="h-10 w-10 fill-[#F2A900] text-[#E09A00]" strokeWidth={2.2} />
-              <div className="hidden xs:block sm:block">
-                <div className="text-[22px] font-black leading-none tracking-tight text-[#D98A00]">KAMPUS</div>
-                <div className="mt-1 text-[9px] font-bold leading-none text-slate-700">Student Life Super App</div>
-              </div>
+              <img src={kampusLogo} alt="KAMPUS" className="h-9 w-auto object-contain sm:h-10" />
             </div>
             <div className="hidden min-w-0 sm:block">
               <div className="flex items-center gap-2 text-sm font-black text-slate-900 md:text-base">
@@ -441,7 +438,7 @@ export const AdminOverviewView: React.FC<{ onNavigate: (sec: AdminSectionId) => 
         <div className="fixed inset-0 z-[70] flex">
           <div className="h-full w-[78%] max-w-[320px] bg-white p-5 shadow-2xl">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-lg font-black text-slate-900"><GraduationCap className="h-8 w-8 text-[#E99A00]" /> KAMPUS</div>
+              <img src={kampusLogo} alt="KAMPUS" className="h-8 w-auto object-contain" />
               <button type="button" onClick={() => setDrawerOpen(false)}><X className="h-6 w-6" /></button>
             </div>
             <div className="mt-6 space-y-1">

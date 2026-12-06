@@ -24369,7 +24369,7 @@ function registerSuperAdminBackend(app) {
     if (isDatabaseConnected()) {
       try {
         await query(
-          "UPDATE admin_users SET password_hash = $1, password_salt = $2, must_change_password = false, updated_at = NOW() WHERE id = $3 OR email = $4",
+          "UPDATE admin_users SET password_hash = $1, password_salt = $2, must_change_password = false WHERE id = $3 OR email = $4",
           [nextHashed.hash, nextHashed.salt, member.id, member.email]
         );
       } catch (err) {

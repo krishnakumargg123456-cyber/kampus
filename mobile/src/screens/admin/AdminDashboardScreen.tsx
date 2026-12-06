@@ -66,6 +66,7 @@ import { usePlatformConfig } from '../../context/PlatformConfigContext';
 import { useTheme } from '../../theme/ThemeContext';
 
 const CAMPUS_HERO_IMG = require('../../../assets/campus-hero.jpg');
+const KAMPUS_LOGO_IMG = require('../../../assets/kampus-logo-clear.png');
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 type AdminNavTab = 'Home' | 'Users' | 'Modules' | 'Analytics' | 'Settings';
@@ -508,10 +509,11 @@ export const AdminDashboardScreen: React.FC = () => {
 
         <View style={styles.authCard}>
           <View style={styles.authLogoRow}>
-            <GraduationCap size={34} color={PALETTE.gold} fill={PALETTE.gold} />
-            <View>
-              <Text style={styles.brandWordmark}>KAMPUS</Text>
-              <Text style={styles.brandSubmark}>Student Life Super App</Text>
+            <Image source={KAMPUS_LOGO_IMG} style={styles.authLogoImg} resizeMode="contain" />
+            <View style={{ flex: 1, alignItems: 'flex-end' }}>
+              <View style={styles.catPill}>
+                <Text style={styles.catPillTxt}>SUPER ADMIN</Text>
+              </View>
             </View>
           </View>
 
@@ -1636,11 +1638,7 @@ export const AdminDashboardScreen: React.FC = () => {
         </TouchableOpacity>
 
         <View style={styles.headerBrandBox}>
-          <GraduationCap size={26} color={PALETTE.gold} fill={PALETTE.gold} />
-          <View>
-            <Text style={styles.headerKampus}>KAMPUS</Text>
-            <Text style={styles.headerTag}>Student Life Super App</Text>
-          </View>
+          <Image source={KAMPUS_LOGO_IMG} style={styles.headerLogoImg} resizeMode="contain" />
         </View>
 
         <View style={styles.headerDivider} />
@@ -1742,6 +1740,8 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   authLogoRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 18 },
+  authLogoImg: { width: 124, height: 46 },
+  headerLogoImg: { width: 78, height: 32 },
   brandWordmark: { fontSize: 22, fontWeight: '900', color: PALETTE.goldDark, letterSpacing: 0.5 },
   brandSubmark: { fontSize: 11, fontWeight: '700', color: PALETTE.navyMuted },
   authTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },

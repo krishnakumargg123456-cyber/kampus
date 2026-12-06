@@ -6,13 +6,13 @@ import {
   Building2,
   Eye,
   EyeOff,
-  GraduationCap,
   LockKeyhole,
   Mail,
   ShieldCheck,
 } from 'lucide-react';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import campusImage from '../../assets/images/college_iit_tech_campus_1794572775766.jpg';
+import kampusLogo from '../../assets/images/kampus-logo-clear.png';
 
 export const AdminLoginPage: React.FC = () => {
   const navigate = useNavigate();
@@ -72,13 +72,11 @@ export const AdminLoginPage: React.FC = () => {
           />
           <div className="absolute inset-0 bg-[linear-gradient(115deg,rgba(8,18,45,0.92)_0%,rgba(11,28,58,0.72)_42%,rgba(12,26,52,0.18)_78%,rgba(12,26,52,0.06)_100%)]" />
           <div className="relative z-10 flex min-h-full flex-col justify-between px-12 py-10 xl:px-16 xl:py-12">
-            <div className="flex items-center gap-3 text-white">
-              <div className="flex h-12 w-12 items-center justify-center rounded-[14px] border border-white/20 bg-white/10 backdrop-blur-sm">
-                <GraduationCap className="h-8 w-8 fill-[#E6A63A] text-[#E6A63A]" strokeWidth={1.8} />
-              </div>
-              <div>
-                <div className="text-[26px] font-black leading-none tracking-tight">KAMPUS</div>
-                <div className="mt-1 text-[11px] font-semibold tracking-wide text-white/75">Student Life Super App</div>
+            <div className="inline-flex w-fit items-center gap-3.5 rounded-2xl border border-white/25 bg-white/95 px-4 py-2.5 shadow-lg backdrop-blur-sm">
+              <img src={kampusLogo} alt="KAMPUS" className="h-10 w-auto object-contain" />
+              <div className="border-l border-slate-200 pl-3.5">
+                <div className="text-xs font-extrabold uppercase tracking-[0.14em] text-[#101B35]">Control Center</div>
+                <div className="mt-0.5 text-[11px] font-semibold text-[#68738A]">Student Life Super App</div>
               </div>
             </div>
 
@@ -108,24 +106,21 @@ export const AdminLoginPage: React.FC = () => {
           <div className="pointer-events-none absolute right-[-120px] top-[-150px] h-[360px] w-[360px] rounded-full border-[70px] border-slate-200/45" />
           <div className="pointer-events-none absolute bottom-[-80px] left-[-100px] h-[260px] w-[260px] rounded-full border-[48px] border-[#FFF1D9]/65" />
           <div className="mx-auto flex w-full max-w-[560px] items-center justify-between lg:hidden">
-            <Link to="/" className="flex items-center gap-2" aria-label="Return to KAMPUS student app">
-              <GraduationCap className="h-9 w-9 fill-[#E6A63A] text-[#D99718]" />
-              <span className="text-xl font-black tracking-tight text-[#101B35]">KAMPUS</span>
+            <Link to="/" className="flex items-center gap-2.5 rounded-xl bg-white px-3 py-1.5 shadow-sm border border-slate-200/70" aria-label="Return to KAMPUS student app">
+              <img src={kampusLogo} alt="KAMPUS" className="h-8 w-auto object-contain" />
             </Link>
-            <Link to="/" className="rounded-full border border-slate-200 p-2.5 text-slate-600" aria-label="Back to student app">
+            <Link to="/" className="rounded-full border border-slate-200 bg-white p-2.5 text-slate-600 shadow-sm" aria-label="Back to student app">
               <ArrowLeft className="h-5 w-5" />
             </Link>
           </div>
 
           <div className="flex flex-1 items-center justify-center py-8 lg:py-10">
-            <div className="w-full max-w-[470px] lg:rounded-[26px] lg:border lg:border-slate-200/80 lg:bg-white lg:px-9 lg:py-8 lg:shadow-[0_18px_45px_rgba(16,27,53,0.08)] xl:px-10">
-              <div className="mb-7 hidden items-center gap-3 lg:flex">
-                <div className="flex h-12 w-12 items-center justify-center rounded-[14px] border border-[#E8D19A] bg-[#FFF9EA]">
-                  <GraduationCap className="h-8 w-8 fill-[#E6A63A] text-[#D99718]" strokeWidth={1.8} />
-                </div>
-                <div>
-                  <div className="text-sm font-black tracking-[0.02em] text-[#101B35]">KAMPUS CONTROL CENTER</div>
-                  <div className="mt-1 text-[10px] font-extrabold tracking-[0.18em] text-[#B87A09]">SUPER ADMIN PORTAL</div>
+            <div className="w-full max-w-[470px] lg:rounded-[28px] lg:border lg:border-slate-200/90 lg:bg-white lg:px-9 lg:py-8 lg:shadow-[0_22px_55px_rgba(16,27,53,0.09)] xl:px-10">
+              <div className="mb-7 hidden items-center justify-between border-b border-slate-100 pb-5 lg:flex">
+                <img src={kampusLogo} alt="KAMPUS" className="h-12 w-auto object-contain" />
+                <div className="text-right">
+                  <div className="text-xs font-black tracking-[0.04em] text-[#101B35]">CONTROL CENTER</div>
+                  <div className="mt-1 inline-flex rounded-full bg-[#FFF1D9] px-2.5 py-0.5 text-[10px] font-extrabold tracking-[0.14em] text-[#9A6300]">SUPER ADMIN</div>
                 </div>
               </div>
 
