@@ -797,6 +797,69 @@ export const HomeScreen = ({ navigation }: any) => {
         </View>
         )}
 
+        <View
+          style={[
+            styles.projectUpdateCard,
+            {
+              backgroundColor: pal.surface,
+              borderColor: pal.isDark ? pal.border : '#EAE6DC',
+            },
+          ]}
+        >
+          <View style={styles.projectUpdateHeader}>
+            <View style={styles.projectUpdateIcon}>
+              <Sparkles size={17} color={KAMPUS_BRAND.navy} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.projectUpdateTitle, { color: pal.text }]}>
+                KAMPUS progress update
+              </Text>
+              <Text style={[styles.projectUpdateDate, { color: pal.textSecondary }]}>
+                Latest status · 6 Dec 2026
+              </Text>
+            </View>
+            <View style={styles.projectUpdateStatus}>
+              <Text style={styles.projectUpdateStatusText}>IN PROGRESS</Text>
+            </View>
+          </View>
+
+          <Text style={[styles.projectUpdateSummary, { color: pal.textSecondary }]}>
+            Core cleanup and reliability work is done. Full verification and production release are
+            still underway.
+          </Text>
+
+          <Text style={styles.projectUpdateSectionLabel}>COMPLETED</Text>
+          <View style={styles.projectUpdateItem}>
+            <CheckSquare size={14} color="#168A62" />
+            <Text style={[styles.projectUpdateItemText, { color: pal.text }]}>
+              Demo sign-in and automatic sample-data imports removed; identified seeded records
+              cleaned with a rollback snapshot retained.
+            </Text>
+          </View>
+          <View style={styles.projectUpdateItem}>
+            <CheckSquare size={14} color="#168A62" />
+            <Text style={[styles.projectUpdateItemText, { color: pal.text }]}>
+              Production-mode database safeguards added; local PostgreSQL schema check, web build,
+              mobile TypeScript check and focused cleanup test passed.
+            </Text>
+          </View>
+
+          <Text style={[styles.projectUpdateSectionLabel, { marginTop: 5 }]}>REMAINING</Text>
+          <View style={styles.projectUpdateItem}>
+            <Clock size={14} color={KAMPUS_BRAND.orange} />
+            <Text style={[styles.projectUpdateItemText, { color: pal.text }]}>
+              Full 10-module end-to-end and security/RBAC verification, plus production hosting and
+              service configuration.
+            </Text>
+          </View>
+          <View style={styles.projectUpdateItem}>
+            <Clock size={14} color={KAMPUS_BRAND.orange} />
+            <Text style={[styles.projectUpdateItemText, { color: pal.text }]}>
+              Android is an internal preview build; production release is not verified yet.
+            </Text>
+          </View>
+        </View>
+
         {/* 4. 4x2 QUICK MODULE SHORTCUT GRID (8 TILES) */}
         {isHomepageSectionVisible('features') && (
         <View style={styles.shortcutGrid}>
@@ -1548,6 +1611,70 @@ const styles = StyleSheet.create({
   heroDotInactive: {
     width: 6,
     backgroundColor: 'rgba(255, 255, 255, 0.72)',
+  },
+  projectUpdateCard: {
+    marginHorizontal: PADDING_HORIZONTAL,
+    marginBottom: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 13,
+  },
+  projectUpdateHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    marginBottom: 10,
+  },
+  projectUpdateIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    backgroundColor: '#FAF5E9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  projectUpdateTitle: {
+    fontSize: 13,
+    fontWeight: '900',
+  },
+  projectUpdateDate: {
+    fontSize: 9.5,
+    marginTop: 2,
+  },
+  projectUpdateStatus: {
+    backgroundColor: 'rgba(217, 119, 6, 0.12)',
+    borderRadius: 10,
+    paddingHorizontal: 7,
+    paddingVertical: 5,
+  },
+  projectUpdateStatusText: {
+    color: '#B45309',
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 0.3,
+  },
+  projectUpdateSummary: {
+    fontSize: 10.5,
+    lineHeight: 15,
+    marginBottom: 10,
+  },
+  projectUpdateSectionLabel: {
+    color: KAMPUS_BRAND.orange,
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+    marginBottom: 6,
+  },
+  projectUpdateItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 7,
+    marginBottom: 6,
+  },
+  projectUpdateItemText: {
+    flex: 1,
+    fontSize: 10,
+    lineHeight: 14,
   },
   shortcutGrid: {
     paddingHorizontal: PADDING_HORIZONTAL,
