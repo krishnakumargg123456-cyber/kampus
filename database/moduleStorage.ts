@@ -33,6 +33,18 @@ export function computeRecordCount(data: any): number {
 }
 
 const registeredModules = new Map<string, ModuleStorage<any>>();
+const isProduction = process.env.NODE_ENV === 'production';
+
+function emptyCollections<T>(value: T): T {
+  if (Array.isArray(value)) return [] as T;
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).map(([key, child]) => [
+      key,
+      emptyCollections(child),
+    ])
+  ) as T;
+}
 
 export class ModuleStorage<T extends object> {
   public readonly moduleKey: string;
@@ -87,13 +99,20 @@ export class ModuleStorage<T extends object> {
           this.isInitialized = true;
 
           // Sync PostgreSQL state back to local JSON file for backup resilience
-          this.writeToDiskSafe(this.cache);
+          if (!isProduction) this.writeToDiskSafe(this.cache);
           console.log(`[ModuleStorage] Loaded '${this.moduleKey}' from PostgreSQL (v${this.version}, ${this.recordCount} records).`);
           return this.cache;
         }
 
         // If not found in PostgreSQL, check if local JSON file has existing records to import
-        const localData = this.loadFromFileOrSeed();
+        if (isProduction && fs.existsSync(this.filePath)) {
+          throw new Error(
+            `Production data migration required for '${this.moduleKey}'; local JSON data will not be imported or overwritten.`
+          );
+        }
+        const localData = isProduction
+          ? emptyCollections(this.defaultFactory())
+          : this.loadFromFileOrSeed();
         const initialCount = computeRecordCount(localData);
         const initialChecksum = computeStateChecksum(localData);
 
@@ -112,8 +131,13 @@ export class ModuleStorage<T extends object> {
         console.log(`[ModuleStorage] Idempotently imported '${this.moduleKey}' into PostgreSQL (${initialCount} records).`);
         return this.cache;
       } catch (err: any) {
+        if (isProduction) throw err;
         console.warn(`[ModuleStorage] Database init warning for '${this.moduleKey}':`, err.message);
       }
+    }
+
+    if (isProduction) {
+      throw new Error(`PostgreSQL is required to initialize production module '${this.moduleKey}'.`);
     }
 
     // Fallback if PostgreSQL is offline or dev mode
@@ -173,6 +197,9 @@ export class ModuleStorage<T extends object> {
 
   private async persistToDatabase(state: T): Promise<boolean> {
     if (!isDatabaseConnected()) {
+      if (isProduction) {
+        throw new Error(`PostgreSQL is unavailable; production data for '${this.moduleKey}' was not saved.`);
+      }
       return true; // Local file already saved safely
     }
 
@@ -212,6 +239,7 @@ export class ModuleStorage<T extends object> {
   }
 
   private loadFromFileOrSeed(): T {
+    if (isProduction) return emptyCollections(this.defaultFactory());
     try {
       if (fs.existsSync(this.filePath)) {
         const raw = fs.readFileSync(this.filePath, 'utf8');
@@ -229,6 +257,7 @@ export class ModuleStorage<T extends object> {
   }
 
   private writeToDiskSafe(data: T): void {
+    if (isProduction) return;
     let tempPath = '';
     try {
       const dir = path.dirname(this.filePath);

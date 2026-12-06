@@ -12,6 +12,21 @@ export interface QueryResult<T = any> {
   rowCount: number;
 }
 
+async function connectToPublicSchema(): Promise<pg.PoolClient> {
+  if (!pool) {
+    throw new Error('PostgreSQL connection pool is unavailable.');
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('SET search_path TO public');
+    return client;
+  } catch (error) {
+    client.release();
+    throw error;
+  }
+}
+
 let pool: pg.Pool | null = null;
 let isPostgresReady = false;
 
@@ -61,8 +76,9 @@ if (hasPgCredentials) {
  */
 export async function query<T = any>(text: string, params: any[] = []): Promise<QueryResult<T>> {
   if (pool && isPostgresReady) {
+    const client = await connectToPublicSchema();
     try {
-      const res = await pool.query(text, params);
+      const res = await client.query(text, params);
       return {
         rows: res.rows,
         rowCount: res.rowCount ?? res.rows.length,
@@ -70,6 +86,8 @@ export async function query<T = any>(text: string, params: any[] = []): Promise<
     } catch (err: any) {
       console.error('[PostgreSQL Query Error]:', err.message);
       throw err;
+    } finally {
+      client.release();
     }
   }
 
@@ -86,7 +104,7 @@ export async function query<T = any>(text: string, params: any[] = []): Promise<
  */
 export async function getClient(): Promise<pg.PoolClient | null> {
   if (pool && isPostgresReady) {
-    return await pool.connect();
+    return await connectToPublicSchema();
   }
   return null;
 }
@@ -111,7 +129,7 @@ export async function initializeDatabase(): Promise<void> {
   }
 
   try {
-    const client = await pool.connect();
+    const client = await connectToPublicSchema();
     try {
       console.log('[Database] Connected to PostgreSQL. Applying schema migrations...');
       const schemaPath = path.join(process.cwd(), 'database', 'schema.sql');

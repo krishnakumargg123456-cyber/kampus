@@ -15,6 +15,19 @@ import pg from "pg";
 import dotenv from "dotenv";
 dotenv.config();
 var { Pool } = pg;
+async function connectToPublicSchema() {
+  if (!pool) {
+    throw new Error("PostgreSQL connection pool is unavailable.");
+  }
+  const client = await pool.connect();
+  try {
+    await client.query("SET search_path TO public");
+    return client;
+  } catch (error) {
+    client.release();
+    throw error;
+  }
+}
 var pool = null;
 var isPostgresReady = false;
 var isProduction = process.env.NODE_ENV === "production";
@@ -52,8 +65,9 @@ if (hasPgCredentials) {
 }
 async function query(text, params = []) {
   if (pool && isPostgresReady) {
+    const client = await connectToPublicSchema();
     try {
-      const res = await pool.query(text, params);
+      const res = await client.query(text, params);
       return {
         rows: res.rows,
         rowCount: res.rowCount ?? res.rows.length
@@ -61,6 +75,8 @@ async function query(text, params = []) {
     } catch (err) {
       console.error("[PostgreSQL Query Error]:", err.message);
       throw err;
+    } finally {
+      client.release();
     }
   }
   if (isProduction) {
@@ -82,7 +98,7 @@ async function initializeDatabase() {
     return;
   }
   try {
-    const client = await pool.connect();
+    const client = await connectToPublicSchema();
     try {
       console.log("[Database] Connected to PostgreSQL. Applying schema migrations...");
       const schemaPath = path.join(process.cwd(), "database", "schema.sql");
@@ -147,6 +163,17 @@ function computeRecordCount(data) {
   return count;
 }
 var registeredModules = /* @__PURE__ */ new Map();
+var isProduction2 = process.env.NODE_ENV === "production";
+function emptyCollections(value) {
+  if (Array.isArray(value)) return [];
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, child]) => [
+      key,
+      emptyCollections(child)
+    ])
+  );
+}
 var ModuleStorage = class {
   constructor(moduleKey, filePath, defaultFactory) {
     this.cache = null;
@@ -190,11 +217,16 @@ var ModuleStorage = class {
           this.checksum = row.checksum;
           this.recordCount = row.record_count;
           this.isInitialized = true;
-          this.writeToDiskSafe(this.cache);
+          if (!isProduction2) this.writeToDiskSafe(this.cache);
           console.log(`[ModuleStorage] Loaded '${this.moduleKey}' from PostgreSQL (v${this.version}, ${this.recordCount} records).`);
           return this.cache;
         }
-        const localData = this.loadFromFileOrSeed();
+        if (isProduction2 && fs2.existsSync(this.filePath)) {
+          throw new Error(
+            `Production data migration required for '${this.moduleKey}'; local JSON data will not be imported or overwritten.`
+          );
+        }
+        const localData = isProduction2 ? emptyCollections(this.defaultFactory()) : this.loadFromFileOrSeed();
         const initialCount = computeRecordCount(localData);
         const initialChecksum = computeStateChecksum(localData);
         await query(
@@ -211,8 +243,12 @@ var ModuleStorage = class {
         console.log(`[ModuleStorage] Idempotently imported '${this.moduleKey}' into PostgreSQL (${initialCount} records).`);
         return this.cache;
       } catch (err) {
+        if (isProduction2) throw err;
         console.warn(`[ModuleStorage] Database init warning for '${this.moduleKey}':`, err.message);
       }
+    }
+    if (isProduction2) {
+      throw new Error(`PostgreSQL is required to initialize production module '${this.moduleKey}'.`);
     }
     this.cache = this.loadFromFileOrSeed();
     this.isInitialized = true;
@@ -263,6 +299,9 @@ var ModuleStorage = class {
   }
   async persistToDatabase(state) {
     if (!isDatabaseConnected()) {
+      if (isProduction2) {
+        throw new Error(`PostgreSQL is unavailable; production data for '${this.moduleKey}' was not saved.`);
+      }
       return true;
     }
     const newRecordCount = computeRecordCount(state);
@@ -296,6 +335,7 @@ var ModuleStorage = class {
     }
   }
   loadFromFileOrSeed() {
+    if (isProduction2) return emptyCollections(this.defaultFactory());
     try {
       if (fs2.existsSync(this.filePath)) {
         const raw = fs2.readFileSync(this.filePath, "utf8");
@@ -312,6 +352,7 @@ var ModuleStorage = class {
     return seeded;
   }
   writeToDiskSafe(data) {
+    if (isProduction2) return;
     let tempPath = "";
     try {
       const dir = path2.dirname(this.filePath);
@@ -32277,8 +32318,8 @@ Use valid YYYY-MM-DD dates anchored to Today's Date (${payload.todayISO}), HH:MM
   app.use("/uploads", express.static(staticUploadsDir));
   const distPath = path27.resolve(__dirname, "dist");
   const hasDist = fs15.existsSync(path27.join(distPath, "index.html"));
-  const isProduction2 = process.env.NODE_ENV === "production" || hasDist;
-  if (!isProduction2) {
+  const isProduction3 = process.env.NODE_ENV === "production" || hasDist;
+  if (!isProduction3) {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false, allowedHosts: true },
