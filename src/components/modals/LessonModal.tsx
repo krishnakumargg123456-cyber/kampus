@@ -7,7 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 interface LessonModalProps {
   isOpen: boolean;
   onClose: () => void;
-  course: ContinueLearningCourse;
+  course?: ContinueLearningCourse;
   onOpenAi: (query?: string) => void;
 }
 
@@ -31,6 +31,31 @@ export const LessonModal: React.FC<LessonModalProps> = ({ isOpen, onClose, cours
   }, [isActive, completed]);
 
   if (!isOpen) return null;
+  if (!course) {
+    return (
+      <div
+        onClick={onClose}
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+      >
+        <div
+          onClick={(event) => event.stopPropagation()}
+          className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 text-center"
+        >
+          <BookOpen className="w-8 h-8 mx-auto mb-3 text-blue-600" />
+          <h3 className="font-bold text-slate-900 dark:text-slate-100">No active lesson</h3>
+          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+            There is no saved lesson data to resume.
+          </p>
+          <button
+            onClick={onClose}
+            className="mt-4 px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const formatTime = (totalSeconds: number) => {
     const mins = Math.floor(totalSeconds / 60);

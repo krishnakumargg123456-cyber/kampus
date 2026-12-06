@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { TODAY_CLASSES, RECENT_COURSE } from '../../data/mockData';
 import { useNavigate } from 'react-router-dom';
 import { triggerMicroStreakConfetti } from '../../utils/confetti';
 
@@ -30,8 +29,7 @@ export const StudentDashboardPreview: React.FC<StudentDashboardPreviewProps> = (
   const navigate = useNavigate();
 
   const streakDays = profile.studyStreakDays;
-  const progressPercent = profile.learningProgress || 68;
-  const nextClass = TODAY_CLASSES[1]; // 10:30 AM class
+  const progressPercent = profile.learningProgress || 0;
 
   return (
     <section className="space-y-6">
@@ -108,20 +106,20 @@ export const StudentDashboardPreview: React.FC<StudentDashboardPreviewProps> = (
                 <Clock className="w-4 h-4 text-indigo-600" />
                 {t('dash.schedule')}
               </span>
-              <span className="text-[10px] font-bold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 px-1.5 py-0.5 rounded">
-                Next: 10:30 AM
+              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                No schedule
               </span>
             </div>
             <div className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-2 line-clamp-1">
-              {nextClass.subject}
+              No classes scheduled
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-              {nextClass.room} · {nextClass.professor}
+              Real schedule data will appear here
             </p>
           </div>
 
           <div className="mt-3 text-[11px] font-semibold text-blue-600 dark:text-blue-400 flex items-center justify-between">
-            <span>4 classes today</span>
+            <span>Open planner</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </div>
         </div>
@@ -138,7 +136,7 @@ export const StudentDashboardPreview: React.FC<StudentDashboardPreviewProps> = (
                 {t('dash.attendance')}
               </span>
               <span className="font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                88.5%
+                0%
               </span>
             </div>
             <div className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-2">
@@ -151,7 +149,7 @@ export const StudentDashboardPreview: React.FC<StudentDashboardPreviewProps> = (
 
           <div className="mt-3">
             <div className="w-full bg-slate-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
-              <div className="bg-emerald-500 h-full rounded-full" style={{ width: '88.5%' }} />
+              <div className="bg-emerald-500 h-full rounded-full" style={{ width: '0%' }} />
             </div>
           </div>
         </div>
@@ -168,60 +166,43 @@ export const StudentDashboardPreview: React.FC<StudentDashboardPreviewProps> = (
                 {t('dash.assignments')}
               </span>
               <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 px-1.5 py-0.5 rounded">
-                2 Pending
+                No pending
               </span>
             </div>
             <div className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-2 line-clamp-1">
-              AI Lab 4: Neural Search
+              No assignments
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-              Due Tonight at 11:59 PM
+              Real assignment records will appear here
             </p>
           </div>
 
           <div className="mt-3 text-[11px] font-semibold text-amber-600 dark:text-amber-400 flex items-center justify-between">
-            <span>Graph Theory Set 3 due Fri</span>
+            <span>Open planner</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </div>
         </div>
       </div>
 
-      {/* Continue Learning Banner */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-linear-to-r from-blue-900 via-indigo-900 to-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-blue-800/60 shadow-xs">
-        <div className="flex items-center gap-4">
-          <div className="relative w-16 h-14 rounded-xl overflow-hidden shrink-0 border border-white/20">
-            <img
-              src={RECENT_COURSE.thumbnailUrl}
-              alt={RECENT_COURSE.subject}
-              className="w-full h-full object-cover"
-            />
+      <div className="p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div className="text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+            {t('dash.continue')}
           </div>
-
-          <div>
-            <div className="text-[10px] font-bold uppercase tracking-wider text-blue-300">
-              {t('dash.continue')}
-            </div>
-            <h4 className="text-sm sm:text-base font-bold text-white truncate">
-              {RECENT_COURSE.subject}
-            </h4>
-            <p className="text-xs text-blue-200/80 truncate">
-              {RECENT_COURSE.chapter}
-            </p>
-          </div>
+          <h4 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+            No active course
+          </h4>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Start learning from your uploaded or published study materials.
+          </p>
         </div>
-
-        <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
-          <span className="text-xs text-blue-200 font-medium hidden md:inline">
-            {RECENT_COURSE.currentLesson}
-          </span>
-          <button
-            onClick={onContinueLesson}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-all shadow-xs active:scale-98 cursor-pointer"
-          >
-            <Play className="w-3.5 h-3.5 fill-white" />
-            <span>Resume Lesson</span>
-          </button>
-        </div>
+        <button
+          onClick={() => navigate('/learn/study-hub')}
+          className="flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
+        >
+          <Play className="w-3.5 h-3.5 fill-white" />
+          <span>Browse Study Hub</span>
+        </button>
       </div>
     </section>
   );

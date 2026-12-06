@@ -102,7 +102,6 @@ async function initializeDatabase() {
         `);
         console.log("[Database] PostgreSQL schema migrations applied successfully.");
         isPostgresReady = true;
-        await seedFromExistingJson(client);
       }
     } finally {
       client.release();
@@ -113,131 +112,6 @@ async function initializeDatabase() {
     }
     console.warn("[Database Resilient Mode]: PostgreSQL connection failed, falling back to local module store:", err.message);
     isPostgresReady = false;
-  }
-}
-async function seedFromExistingJson(client) {
-  try {
-    const accountDbPath = path.join(process.cwd(), ".kampus_account_db.json");
-    if (fs.existsSync(accountDbPath)) {
-      try {
-        const data = JSON.parse(fs.readFileSync(accountDbPath, "utf8"));
-        if (data.profiles) {
-          for (const [id, prof] of Object.entries(data.profiles)) {
-            const isVerified = Boolean(prof.isVerified ?? prof.verifiedBadge ?? false);
-            const passwordHash = data.credentials?.[id]?.passwordHash || null;
-            const mobile = prof.mobile || prof.phone || "";
-            const email = (prof.email || `${id}@kampus.edu.in`).trim().toLowerCase();
-            const existing = await client.query("SELECT id FROM users WHERE id = $1 OR email = $2", [id, email]);
-            if (existing.rows.length > 0) {
-              await client.query(
-                `UPDATE users SET
-                   name = COALESCE(NULLIF($1, ''), users.name),
-                   is_verified = $2,
-                   password_hash = COALESCE(users.password_hash, $3),
-                   mobile = COALESCE(NULLIF($4, ''), users.mobile),
-                   college = COALESCE(NULLIF($5, ''), users.college),
-                   course = COALESCE(NULLIF($6, ''), users.course),
-                   branch = COALESCE(NULLIF($7, ''), users.branch),
-                   semester = COALESCE(NULLIF($8, ''), users.semester),
-                   enrollment_no = COALESCE(NULLIF($9, ''), users.enrollment_no),
-                   avatar_url = COALESCE(NULLIF($10, ''), users.avatar_url),
-                   bio = COALESCE(NULLIF($11, ''), users.bio)
-                 WHERE id = $12 OR email = $13`,
-                [
-                  prof.fullName || "",
-                  isVerified,
-                  passwordHash,
-                  mobile,
-                  prof.college || "",
-                  prof.course || "",
-                  prof.branch || "",
-                  prof.semester || "",
-                  prof.enrollmentNo || "",
-                  prof.avatarUrl || "",
-                  prof.bio || "",
-                  id,
-                  email
-                ]
-              );
-            } else {
-              await client.query(
-                `INSERT INTO users (id, email, password_hash, mobile, name, college, course, branch, semester, enrollment_no, avatar_url, bio, skills, is_verified)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-                [
-                  id,
-                  email,
-                  passwordHash,
-                  mobile,
-                  prof.fullName || "Student",
-                  prof.college || "IIT Bombay",
-                  prof.course || "B.Tech Computer Science",
-                  prof.branch || "CSE",
-                  prof.semester || "6",
-                  prof.enrollmentNo || "",
-                  prof.avatarUrl || "",
-                  prof.bio || "",
-                  prof.skills || [],
-                  isVerified
-                ]
-              );
-            }
-          }
-        }
-      } catch (userErr) {
-        console.warn("[Database] User seeding notice:", userErr.message);
-      }
-    }
-    const adminDbPath = path.join(process.cwd(), ".kampus_super_admin_db.json");
-    if (fs.existsSync(adminDbPath)) {
-      const adminData = JSON.parse(fs.readFileSync(adminDbPath, "utf8"));
-      if (Array.isArray(adminData.roles)) {
-        for (const role of adminData.roles) {
-          await client.query(
-            `INSERT INTO admin_roles (id, name, description, permissions, is_system)
-             VALUES ($1, $2, $3, $4, $5)
-             ON CONFLICT (id) DO UPDATE SET
-               name = EXCLUDED.name,
-               description = EXCLUDED.description,
-               permissions = EXCLUDED.permissions,
-               is_system = EXCLUDED.is_system`,
-            [role.id, role.name, role.description, role.permissions, role.isSystem ?? true]
-          );
-        }
-      }
-      if (Array.isArray(adminData.teamMembers)) {
-        const credMap = /* @__PURE__ */ new Map();
-        if (Array.isArray(adminData.credentials)) {
-          for (const c of adminData.credentials) {
-            credMap.set(c.adminId, { passwordSalt: c.passwordSalt, passwordHash: c.passwordHash });
-          }
-        }
-        for (const member of adminData.teamMembers) {
-          const cred = credMap.get(member.id);
-          await client.query(
-            `INSERT INTO admin_users (id, email, name, password_hash, password_salt, role_id, status)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
-             ON CONFLICT (id) DO UPDATE SET
-               name = EXCLUDED.name,
-               password_hash = COALESCE(NULLIF(EXCLUDED.password_hash, ''), admin_users.password_hash),
-               password_salt = COALESCE(NULLIF(EXCLUDED.password_salt, ''), admin_users.password_salt),
-               role_id = EXCLUDED.role_id,
-               status = EXCLUDED.status`,
-            [
-              member.id,
-              member.email,
-              member.name,
-              cred?.passwordHash || "",
-              cred?.passwordSalt || "",
-              member.roleId,
-              member.status || "Active"
-            ]
-          );
-        }
-      }
-    }
-    console.log("[Database] Data synchronization completed successfully.");
-  } catch (err) {
-    console.warn("[Database] Seeding warning:", err.message);
   }
 }
 function getDatabaseStatus() {
@@ -8367,7 +8241,6 @@ function extractAuthenticatedUserId(req, fallback = "student_default") {
 
 // server/notificationsBackend.ts
 var DB_PATH3 = path9.join(process.cwd(), ".kampus_notifications_db.json");
-var PUBLISHER_ADMIN_PASSKEY = "KAMPUS_PUBLISHER_2026";
 var PLANNER_DB_PATH = path9.join(process.cwd(), ".kampus_planner_db.json");
 var CAREER_DB_PATH = path9.join(process.cwd(), ".kampus_career_db.json");
 var EVENTS_DB_PATH = path9.join(process.cwd(), ".kampus_events_clubs_db.json");
@@ -9285,7 +9158,8 @@ function registerNotificationsBackend(app) {
       saveDb4(db);
       return res.json({ roleInfo: { role: "Student", label: null } });
     }
-    if (passkey !== PUBLISHER_ADMIN_PASSKEY) {
+    const configuredPasskey = process.env.NOTIFICATION_PUBLISHER_PASSKEY?.trim();
+    if (!configuredPasskey || passkey !== configuredPasskey) {
       return res.status(403).json({ message: "Invalid official publisher passkey." });
     }
     db.roleOverrides[uid] = {
@@ -22915,50 +22789,8 @@ function createInitialDb() {
       isSystem: false
     }
   ];
-  const teamMembers = [
-    {
-      id: "adm-super-1",
-      name: "Priyanka Kumari",
-      email: "admin@kampus.edu.in",
-      roleId: "super_admin",
-      status: "Active",
-      lastLoginAt: null,
-      createdAt: now
-    },
-    {
-      id: "adm-content-1",
-      name: "Aarav Mehta",
-      email: "content@kampus.edu.in",
-      roleId: "content_manager",
-      status: "Active",
-      lastLoginAt: null,
-      createdAt: now
-    },
-    {
-      id: "adm-mod-1",
-      name: "Neha Verma",
-      email: "mod@kampus.edu.in",
-      roleId: "moderator",
-      status: "Active",
-      lastLoginAt: null,
-      createdAt: now
-    },
-    {
-      id: "adm-support-1",
-      name: "Rohan Nair",
-      email: "support@kampus.edu.in",
-      roleId: "support_admin",
-      status: "Active",
-      lastLoginAt: null,
-      createdAt: now
-    }
-  ];
-  const defaultPass = hashPassword("KampusAdmin@2026");
-  const credentials = teamMembers.map((m) => ({
-    adminId: m.id,
-    passwordSalt: defaultPass.salt,
-    passwordHash: defaultPass.hash
-  }));
+  const teamMembers = [];
+  const credentials = [];
   const websiteConfig = defaultWebsiteConfig();
   const homepageSections = defaultHomepageSections();
   const mediaAssets = [

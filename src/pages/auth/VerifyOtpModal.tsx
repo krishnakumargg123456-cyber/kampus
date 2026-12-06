@@ -52,11 +52,6 @@ export const VerifyOtpModal: React.FC<VerifyOtpModalProps> = ({
     }
   };
 
-  const handleAutoFill = () => {
-    setDigits(['8', '4', '2', '1', '0', '9']);
-    setError('');
-  };
-
   const handleVerify = async () => {
     const code = digits.join('');
     if (code.length !== 6) {
@@ -124,15 +119,7 @@ export const VerifyOtpModal: React.FC<VerifyOtpModalProps> = ({
             </div>
           )}
 
-          {/* Demo helper quick fill */}
-          <div className="flex items-center justify-between text-xs pt-1">
-            <button
-              onClick={handleAutoFill}
-              type="button"
-              className="text-blue-600 dark:text-blue-400 font-semibold hover:underline"
-            >
-              Auto-fill Demo Code (842109)
-            </button>
+          <div className="flex items-center justify-end text-xs pt-1">
             <span className="text-slate-400">
               {timer > 0 ? `Resend in ${timer}s` : (
                 <button

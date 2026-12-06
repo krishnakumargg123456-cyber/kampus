@@ -906,51 +906,8 @@ function createInitialDb(): SuperAdminDatabase {
     },
   ];
 
-  const teamMembers: AdminTeamMember[] = [
-    {
-      id: 'adm-super-1',
-      name: 'Priyanka Kumari',
-      email: 'admin@kampus.edu.in',
-      roleId: 'super_admin',
-      status: 'Active',
-      lastLoginAt: null,
-      createdAt: now,
-    },
-    {
-      id: 'adm-content-1',
-      name: 'Aarav Mehta',
-      email: 'content@kampus.edu.in',
-      roleId: 'content_manager',
-      status: 'Active',
-      lastLoginAt: null,
-      createdAt: now,
-    },
-    {
-      id: 'adm-mod-1',
-      name: 'Neha Verma',
-      email: 'mod@kampus.edu.in',
-      roleId: 'moderator',
-      status: 'Active',
-      lastLoginAt: null,
-      createdAt: now,
-    },
-    {
-      id: 'adm-support-1',
-      name: 'Rohan Nair',
-      email: 'support@kampus.edu.in',
-      roleId: 'support_admin',
-      status: 'Active',
-      lastLoginAt: null,
-      createdAt: now,
-    },
-  ];
-
-  const defaultPass = hashPassword('KampusAdmin@2026');
-  const credentials: StoredAdminCredential[] = teamMembers.map((m) => ({
-    adminId: m.id,
-    passwordSalt: defaultPass.salt,
-    passwordHash: defaultPass.hash,
-  }));
+  const teamMembers: AdminTeamMember[] = [];
+  const credentials: StoredAdminCredential[] = [];
 
   const websiteConfig = defaultWebsiteConfig();
   const homepageSections = defaultHomepageSections();

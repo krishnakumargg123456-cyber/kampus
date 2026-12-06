@@ -208,9 +208,6 @@ export const AnnouncementsAndAdminView: React.FC<Props> = ({ mode }) => {
               placeholder="Enter authorized publisher passkey..."
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
             />
-            <p className="text-[11px] text-slate-400 mt-1">
-              Authorized staff/publisher demo passkey: <span className="font-mono">KAMPUS_PUBLISHER_2026</span>
-            </p>
           </div>
           {roleError && <p className="text-xs text-rose-600 font-semibold">{roleError}</p>}
           <button

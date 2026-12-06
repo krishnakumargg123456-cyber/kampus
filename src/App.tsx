@@ -22,7 +22,6 @@ import { SearchModal } from './components/modals/SearchModal';
 import { AiAssistantDrawer } from './components/modals/AiAssistantDrawer';
 import { NotificationsDrawer } from './components/modals/NotificationsDrawer';
 import { LessonModal } from './components/modals/LessonModal';
-import { RECENT_COURSE } from './data/mockData';
 import { HomePage } from './pages/HomePage';
 
 // Lazy-loaded Auth & Onboarding Pages
@@ -565,7 +564,6 @@ const AppLayout: React.FC = () => {
       <LessonModal
         isOpen={isLessonOpen}
         onClose={() => setIsLessonOpen(false)}
-        course={RECENT_COURSE}
         onOpenAi={handleOpenAi}
       />
     </div>

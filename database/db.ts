@@ -133,7 +133,6 @@ export async function initializeDatabase(): Promise<void> {
         console.log('[Database] PostgreSQL schema migrations applied successfully.');
         isPostgresReady = true;
 
-        await seedFromExistingJson(client);
       }
     } finally {
       client.release();

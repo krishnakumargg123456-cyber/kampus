@@ -7,7 +7,7 @@ export const AdminLoginPage: React.FC = () => {
   const navigate = useNavigate();
   const { isAuthenticated, login } = useAdminAuth();
 
-  const [email, setEmail] = useState('admin@kampus.edu.in');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -28,12 +28,6 @@ export const AdminLoginPage: React.FC = () => {
     } else {
       setError(res.error || 'Authentication failed.');
     }
-  };
-
-  const quickFillRole = (demoEmail: string) => {
-    setEmail(demoEmail);
-    setPassword('KampusAdmin@2026');
-    setError('');
   };
 
   return (
@@ -67,55 +61,6 @@ export const AdminLoginPage: React.FC = () => {
               {error}
             </div>
           )}
-
-          {/* Quick Role Verification Bar */}
-          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Demo Administrator Credentials
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => quickFillRole('admin@kampus.edu.in')}
-                className="px-2.5 py-1.5 rounded-lg bg-[#172554] hover:bg-blue-700 text-white text-[11px] font-semibold text-left transition-colors"
-              >
-                Super Admin
-                <span className="block text-[10px] text-blue-200 font-normal truncate">
-                  admin@kampus.edu.in
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => quickFillRole('content@kampus.edu.in')}
-                className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-blue-500 text-slate-800 dark:text-slate-200 text-[11px] font-semibold text-left transition-colors"
-              >
-                Content Manager
-                <span className="block text-[10px] text-slate-400 font-normal truncate">
-                  content@kampus.edu.in
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => quickFillRole('mod@kampus.edu.in')}
-                className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-blue-500 text-slate-800 dark:text-slate-200 text-[11px] font-semibold text-left transition-colors"
-              >
-                Moderator
-                <span className="block text-[10px] text-slate-400 font-normal truncate">
-                  mod@kampus.edu.in
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => quickFillRole('support@kampus.edu.in')}
-                className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-blue-500 text-slate-800 dark:text-slate-200 text-[11px] font-semibold text-left transition-colors"
-              >
-                Support Admin
-                <span className="block text-[10px] text-slate-400 font-normal truncate">
-                  support@kampus.edu.in
-                </span>
-              </button>
-            </div>
-          </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>

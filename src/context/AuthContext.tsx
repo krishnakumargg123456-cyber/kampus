@@ -2,7 +2,6 @@
 import { ClerkProvider, useUser, useAuth as useClerkAuth, useClerk } from "@clerk/react";
 import { useSignIn, useSignUp } from "@clerk/react/legacy";
 import { UserAuthData, StudentProfile } from '../types';
-import { CURRENT_STUDENT } from '../data/mockData';
 import { resolveAssetUrl } from '../utils/assetResolver';
 
 export interface AuthContextType {
@@ -24,25 +23,9 @@ export interface AuthContextType {
   resetPasswordWithCode: (code: string, newPassword: string) => Promise<{ success: boolean; error?: string }>;
   completeOnboarding: (onboardingData: Partial<StudentProfile>) => Promise<void>;
   logout: () => void;
-  quickLoginDemo: () => void;
   updateProfile: (updated: Partial<StudentProfile>) => Promise<void>;
   refreshCurrentUser: () => Promise<void>;
 }
-
-export const DEFAULT_DEMO_USER: UserAuthData = {
-  id: 'usr_22b030149',
-  name: CURRENT_STUDENT.name,
-  email: CURRENT_STUDENT.email,
-  mobile: CURRENT_STUDENT.mobile,
-  college: CURRENT_STUDENT.college,
-  course: CURRENT_STUDENT.course,
-  semester: CURRENT_STUDENT.semester,
-  enrollmentNo: CURRENT_STUDENT.enrollmentNo,
-  avatarUrl: CURRENT_STUDENT.avatarUrl,
-  hasCompletedOnboarding: true,
-  isVerified: true,
-  role: 'student',
-};
 
 export const EMPTY_STUDENT_PROFILE: StudentProfile = {
   name: '',
@@ -115,9 +98,6 @@ const ClerkIntegratedAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
       const saved = localStorage.getItem('kampus_auth_user');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed.id === 'usr_22b030149' && parsed.email === 'priya.sharma@cse.iitb.ac.in') {
-          return null;
-        }
         return parsed;
       }
       return null;
@@ -131,9 +111,6 @@ const ClerkIntegratedAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
       const saved = localStorage.getItem('kampus_student_profile');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed.email === 'priya.sharma@cse.iitb.ac.in' || parsed.name === 'Priya Sharma') {
-          return EMPTY_STUDENT_PROFILE;
-        }
         return parsed;
       }
       return EMPTY_STUDENT_PROFILE;
@@ -212,8 +189,7 @@ const ClerkIntegratedAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
             localStorage.setItem('kampus_auth_user', JSON.stringify(mappedUser));
 
             setProfile((prev) => {
-              const isDemo = prev.email === 'priya.sharma@cse.iitb.ac.in' || prev.name === 'Priya Sharma';
-              const base = isDemo ? EMPTY_STUDENT_PROFILE : prev;
+              const base = prev;
               const updated: StudentProfile = {
                 ...base,
                 name: mappedUser.name,
@@ -254,8 +230,7 @@ const ClerkIntegratedAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
       // Immediately hydrate user state from Clerk session
       setUser((current) => {
-        const isDemo = current?.id === 'usr_22b030149' || current?.email === 'priya.sharma@cse.iitb.ac.in';
-        const base = isDemo ? null : current;
+        const base = current;
 
         let pendingMeta: any = {};
         try {
@@ -266,7 +241,7 @@ const ClerkIntegratedAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
         }
 
         const updated: UserAuthData = {
-          id: base?.id && base.id !== 'usr_22b030149' ? base.id : clerkUser.id,
+          id: base?.id || clerkUser.id,
           clerkId: clerkUser.id,
           name: clerkRealName || pendingMeta.name || base?.name || 'KAMPUS Student',
           email: clerkRealEmail || pendingMeta.email || base?.email || '',
@@ -286,8 +261,7 @@ const ClerkIntegratedAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
       // Also hydrate profile so it immediately reflects user's actual identity
       setProfile((prev) => {
-        const isDemo = prev.email === 'priya.sharma@cse.iitb.ac.in' || prev.name === 'Priya Sharma';
-        const base = isDemo ? EMPTY_STUDENT_PROFILE : prev;
+        const base = prev;
         const updated: StudentProfile = {
           ...base,
           name: clerkRealName || base.name || 'KAMPUS Student',
@@ -623,18 +597,17 @@ const ClerkIntegratedAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
     const effectiveEmail =
       (onboardingData.email && onboardingData.email !== 'priya.sharma@cse.iitb.ac.in' ? onboardingData.email : '') ||
       clerkUser?.primaryEmailAddress?.emailAddress ||
-      (pendingMeta.email && pendingMeta.email !== 'priya.sharma@cse.iitb.ac.in' ? pendingMeta.email : '') ||
-      (user?.email && user.email !== 'priya.sharma@cse.iitb.ac.in' ? user.email : '') ||
+      pendingMeta.email ||
+      user?.email ||
       '';
 
     const effectiveId = clerkId
       ? clerkId
-      : user?.id && user.id !== 'usr_22b030149'
+      : user?.id
       ? user.id
       : 'usr_' + Date.now().toString(36);
 
-    const isDemo = profile.email === 'priya.sharma@cse.iitb.ac.in' || profile.name === 'Priya Sharma';
-    const baseProfile = isDemo ? EMPTY_STUDENT_PROFILE : profile;
+    const baseProfile = profile;
 
     const updatedUser: UserAuthData = {
       ...(user || {}),
@@ -719,19 +692,9 @@ const ClerkIntegratedAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
     localStorage.removeItem('kampus_pending_registration_meta');
   };
 
-  const quickLoginDemo = () => {
-    setUser(DEFAULT_DEMO_USER);
-    setProfile(CURRENT_STUDENT);
-    setToken('kampus_demo_token_active');
-    localStorage.setItem('kampus_auth_user', JSON.stringify(DEFAULT_DEMO_USER));
-    localStorage.setItem('kampus_student_profile', JSON.stringify(CURRENT_STUDENT));
-  };
-
   const updateProfile = async (updated: Partial<StudentProfile>) => {
     setProfile((prev) => {
-      const isDemo = prev.email === 'priya.sharma@cse.iitb.ac.in' || prev.name === 'Priya Sharma';
-      const base = isDemo ? EMPTY_STUDENT_PROFILE : prev;
-      const next = { ...base, ...updated };
+      const next = { ...prev, ...updated };
       localStorage.setItem('kampus_student_profile', JSON.stringify(next));
       return next;
     });
@@ -775,26 +738,23 @@ const ClerkIntegratedAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
   };
 
-  const isDemoUser = user?.id === 'usr_22b030149' && user?.email === 'priya.sharma@cse.iitb.ac.in';
   const effectiveUser: UserAuthData | null = (isSignedIn && clerkUser)
     ? {
-        id: (user && !isDemoUser) ? user.id : clerkUser.id,
+        id: user?.id || clerkUser.id,
         clerkId: clerkUser.id,
-        name: (user && !isDemoUser && user.name && user.name !== 'Priya Sharma')
-          ? user.name
-          : (clerkUser.fullName || (clerkUser.firstName ? `${clerkUser.firstName} ${clerkUser.lastName || ''}`.trim() : '') || 'KAMPUS Student'),
-        email: clerkUser.primaryEmailAddress?.emailAddress || (user && !isDemoUser ? user.email : ''),
-        mobile: (user && !isDemoUser ? user.mobile : '') || clerkUser.primaryPhoneNumber?.phoneNumber || '',
-        college: (user && !isDemoUser ? user.college : '') || '',
-        course: (user && !isDemoUser ? user.course : '') || '',
-        semester: (user && !isDemoUser ? user.semester : '') || '',
-        enrollmentNo: (user && !isDemoUser ? user.enrollmentNo : '') || '',
-        avatarUrl: (user && !isDemoUser && user.avatarUrl) ? user.avatarUrl : (clerkUser.imageUrl || ''),
-        hasCompletedOnboarding: (user && !isDemoUser) ? (user.hasCompletedOnboarding ?? false) : false,
+        name: user?.name || clerkUser.fullName || (clerkUser.firstName ? `${clerkUser.firstName} ${clerkUser.lastName || ''}`.trim() : '') || 'KAMPUS Student',
+        email: clerkUser.primaryEmailAddress?.emailAddress || user?.email || '',
+        mobile: user?.mobile || clerkUser.primaryPhoneNumber?.phoneNumber || '',
+        college: user?.college || '',
+        course: user?.course || '',
+        semester: user?.semester || '',
+        enrollmentNo: user?.enrollmentNo || '',
+        avatarUrl: user?.avatarUrl || clerkUser.imageUrl || '',
+        hasCompletedOnboarding: user?.hasCompletedOnboarding ?? false,
         isVerified: true,
-        role: (user && !isDemoUser && user.role) ? user.role : 'student',
+        role: user?.role || 'student',
       }
-    : (isDemoUser ? null : user);
+    : user;
 
   const isAuthenticated = !!(
     isSignedIn ||
@@ -823,7 +783,6 @@ const ClerkIntegratedAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
         resetPasswordWithCode,
         completeOnboarding,
         logout,
-        quickLoginDemo,
         updateProfile,
         refreshCurrentUser,
       }}
@@ -912,7 +871,7 @@ const LocalFallbackAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             course: u.course || 'Undergraduate',
             semester: u.semester || '1',
             enrollmentNo: u.enrollmentNo || '',
-            avatarUrl: resolveAssetUrl(u.avatarUrl) || CURRENT_STUDENT.avatarUrl,
+            avatarUrl:             resolveAssetUrl(u.avatarUrl) || '',
             hasCompletedOnboarding: u.hasCompletedOnboarding ?? true,
             isVerified: u.verifiedBadge ?? true,
             role: u.role || 'student',
@@ -968,7 +927,7 @@ const LocalFallbackAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           course: u.course || 'Undergraduate',
           semester: u.semester || '1',
           enrollmentNo: u.enrollmentNo || '',
-          avatarUrl: resolveAssetUrl(u.avatarUrl) || CURRENT_STUDENT.avatarUrl,
+          avatarUrl:           resolveAssetUrl(u.avatarUrl) || '',
           hasCompletedOnboarding: u.hasCompletedOnboarding ?? true,
           isVerified: u.verifiedBadge ?? true,
           role: u.role || 'student',
@@ -996,29 +955,7 @@ const LocalFallbackAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         return { success: false, error: data.error };
       }
     } catch {
-      // offline fallback
-      const fallbackUser: UserAuthData = {
-        id: 'usr_' + Date.now().toString(36),
-        name: emailOrPhone.includes('@') ? emailOrPhone.split('@')[0] : 'KAMPUS Student',
-        email: emailOrPhone.includes('@') ? emailOrPhone.trim() : 'student@kampus.edu.in',
-        mobile: !emailOrPhone.includes('@') ? emailOrPhone.trim() : '+91 98765 43210',
-        college: 'Indian Institute of Technology, Bombay',
-        course: 'B.Tech Computer Science & AI',
-        semester: 'Semester 6',
-        enrollmentNo: '22B030149',
-        avatarUrl: CURRENT_STUDENT.avatarUrl,
-        hasCompletedOnboarding: true,
-        isVerified: true,
-        role: 'student',
-      };
-      setToken('offline_token_' + Date.now());
-      setUser(fallbackUser);
-      setProfile((prev) => ({
-        ...prev,
-        name: fallbackUser.name,
-        email: fallbackUser.email,
-      }));
-      return { success: true };
+      return { success: false, error: 'Unable to reach the authentication service. Please try again.' };
     }
 
     return { success: false, error: 'Login verification failed. Please try again.' };
@@ -1136,7 +1073,7 @@ const LocalFallbackAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           course: u.course || 'Undergraduate',
           semester: u.semester || '1',
           enrollmentNo: u.enrollmentNo || '',
-          avatarUrl: resolveAssetUrl(u.avatarUrl) || CURRENT_STUDENT.avatarUrl,
+          avatarUrl: resolveAssetUrl(u.avatarUrl) || '',
           hasCompletedOnboarding: u.hasCompletedOnboarding ?? false,
           isVerified: true,
           role: u.role || 'student',
@@ -1157,7 +1094,7 @@ const LocalFallbackAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           course: u.course || 'Undergraduate',
           semester: u.semester || '1',
           enrollmentNo: u.enrollmentNo || '',
-          avatarUrl: resolveAssetUrl(u.avatarUrl) || CURRENT_STUDENT.avatarUrl,
+          avatarUrl: resolveAssetUrl(u.avatarUrl) || '',
           hasCompletedOnboarding: u.hasCompletedOnboarding ?? true,
           isVerified: true,
           role: u.role || 'student',
@@ -1250,12 +1187,6 @@ const LocalFallbackAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     localStorage.removeItem('kampus_token');
   };
 
-  const quickLoginDemo = () => {
-    setUser(DEFAULT_DEMO_USER);
-    setProfile(CURRENT_STUDENT);
-    setToken('kampus_demo_token_active');
-  };
-
   const updateProfile = async (updated: Partial<StudentProfile>) => {
     setProfile((prev) => ({ ...prev, ...updated }));
     if (user) {
@@ -1311,7 +1242,6 @@ const LocalFallbackAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         resetPasswordWithCode,
         completeOnboarding,
         logout,
-        quickLoginDemo,
         updateProfile,
         refreshCurrentUser,
       }}

@@ -41,7 +41,6 @@ interface NotificationsDatabase {
 }
 
 const DB_PATH = path.join(process.cwd(), '.kampus_notifications_db.json');
-const PUBLISHER_ADMIN_PASSKEY = 'KAMPUS_PUBLISHER_2026';
 
 const PLANNER_DB_PATH = path.join(process.cwd(), '.kampus_planner_db.json');
 const CAREER_DB_PATH = path.join(process.cwd(), '.kampus_career_db.json');
@@ -1251,7 +1250,8 @@ export function registerNotificationsBackend(app: Express): WebSocketServer {
       saveDb(db);
       return res.json({ roleInfo: { role: 'Student', label: null } });
     }
-    if (passkey !== PUBLISHER_ADMIN_PASSKEY) {
+    const configuredPasskey = process.env.NOTIFICATION_PUBLISHER_PASSKEY?.trim();
+    if (!configuredPasskey || passkey !== configuredPasskey) {
       return res.status(403).json({ message: 'Invalid official publisher passkey.' });
     }
     db.roleOverrides[uid] = {
