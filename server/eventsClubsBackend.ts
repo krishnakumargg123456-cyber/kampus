@@ -677,10 +677,10 @@ export function registerEventsClubsBackend(app: Express) {
       }
     }
 
-    // Filter events: show Published/Upcoming/Ongoing/Completed/Cancelled publicly, Draft/Pending only to creator or admin
+    // Filter events: hide Draft, Pending Approval, Unpublished, and Archived unless creator/admin
     const visibleEvents = db.events.filter(
       (ev) =>
-        (ev.status !== 'Draft' && ev.status !== 'Pending Approval') ||
+        !['Draft', 'Pending Approval', 'Unpublished', 'Archived'].includes(ev.status) ||
         canManageEvent(db, userId, ev)
     );
 

@@ -62,8 +62,8 @@ export const AdminLoginPage: React.FC = () => {
   };
 
   return (
-    <main className="min-h-screen bg-[#EDEBE4] text-[#101B35]">
-      <div className="mx-auto min-h-screen max-w-[1600px] overflow-hidden bg-[#F7F5EF] lg:grid lg:grid-cols-[54%_46%] lg:shadow-[0_20px_70px_rgba(20,30,55,0.10)]">
+    <main className="min-h-screen bg-[#F7F7FC] text-[#101B35]">
+      <div className="mx-auto min-h-screen max-w-[1600px] overflow-hidden bg-white lg:grid lg:grid-cols-[54%_46%] lg:shadow-[0_20px_70px_rgba(16,27,53,0.08)]">
         <section className="relative hidden min-h-screen overflow-hidden lg:block">
           <img
             src={campusImage}
@@ -104,9 +104,9 @@ export const AdminLoginPage: React.FC = () => {
           </div>
         </section>
 
-        <section className="relative flex min-h-screen flex-col overflow-hidden bg-[#F8F7F2] px-5 py-5 sm:px-8 lg:px-10 xl:px-16">
-          <div className="pointer-events-none absolute right-[-120px] top-[-150px] h-[360px] w-[360px] rounded-full border-[70px] border-[#E9E4D7]/55" />
-          <div className="pointer-events-none absolute bottom-[-80px] left-[-100px] h-[260px] w-[260px] rounded-full border-[48px] border-[#ECE7DA]/60" />
+        <section className="relative flex min-h-screen flex-col overflow-hidden bg-[#F7F7FC] px-5 py-5 sm:px-8 lg:px-10 xl:px-16">
+          <div className="pointer-events-none absolute right-[-120px] top-[-150px] h-[360px] w-[360px] rounded-full border-[70px] border-slate-200/45" />
+          <div className="pointer-events-none absolute bottom-[-80px] left-[-100px] h-[260px] w-[260px] rounded-full border-[48px] border-[#FFF1D9]/65" />
           <div className="mx-auto flex w-full max-w-[560px] items-center justify-between lg:hidden">
             <Link to="/" className="flex items-center gap-2" aria-label="Return to KAMPUS student app">
               <GraduationCap className="h-9 w-9 fill-[#E6A63A] text-[#D99718]" />
@@ -118,7 +118,7 @@ export const AdminLoginPage: React.FC = () => {
           </div>
 
           <div className="flex flex-1 items-center justify-center py-8 lg:py-10">
-            <div className="w-full max-w-[470px] lg:rounded-[26px] lg:border lg:border-[#E6E1D5] lg:bg-[#FCFBF7]/95 lg:px-9 lg:py-8 lg:shadow-[0_18px_45px_rgba(43,48,63,0.08)] xl:px-10">
+            <div className="w-full max-w-[470px] lg:rounded-[26px] lg:border lg:border-slate-200/80 lg:bg-white lg:px-9 lg:py-8 lg:shadow-[0_18px_45px_rgba(16,27,53,0.08)] xl:px-10">
               <div className="mb-7 hidden items-center gap-3 lg:flex">
                 <div className="flex h-12 w-12 items-center justify-center rounded-[14px] border border-[#E8D19A] bg-[#FFF9EA]">
                   <GraduationCap className="h-8 w-8 fill-[#E6A63A] text-[#D99718]" strokeWidth={1.8} />

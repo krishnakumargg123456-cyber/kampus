@@ -25,6 +25,7 @@ export interface CampusLifeEvent {
   featured: boolean;
   registrationOpen: boolean;
   tags: string[];
+  status?: 'Published' | 'Draft' | 'Unpublished' | 'Archived';
   createdAt: string;
 }
 
@@ -398,14 +399,18 @@ function getAuthenticatedUserId(req: Request): string {
   return extractAuthenticatedUserId(req, 'student_default');
 }
 
+const isPublishedCampusEvent = (e: CampusLifeEvent) => !e.status || e.status === 'Published';
+
 export function registerCampusLifeBackend(app: Express) {
-  const db = loadDb();
+  loadDb();
 
   // 1. Unified Campus Life Overview
   app.get('/api/campus-life/overview', (req: Request, res: Response) => {
+    const db = loadDb();
     const uid = getAuthenticatedUserId(req);
+    const visibleEvents = db.events.filter(isPublishedCampusEvent);
 
-    const featuredEvent = db.events.find((e) => e.featured) || db.events[0];
+    const featuredEvent = visibleEvents.find((e) => e.featured) || visibleEvents[0];
     const registeredEventIds = new Set(
       db.registrations
         .filter((r) => r.userId === uid && r.status === 'Confirmed')
@@ -417,7 +422,7 @@ export function registerCampusLifeBackend(app: Express) {
         .map((m) => m.clubId)
     );
 
-    const eventsWithMeta = db.events.map((e) => ({
+    const eventsWithMeta = visibleEvents.map((e) => ({
       ...e,
       isRegistered: registeredEventIds.has(e.id),
       spotsLeft: Math.max(0, e.capacity - e.registeredCount),
@@ -441,7 +446,7 @@ export function registerCampusLifeBackend(app: Express) {
       announcements: db.announcements,
       lostAndFound: db.lostAndFound,
       stats: {
-        totalEvents: db.events.length,
+        totalEvents: visibleEvents.length,
         totalClubs: db.clubs.length,
         activeAnnouncements: db.announcements.length,
         openLostFound: db.lostAndFound.filter((i) => i.status === 'Open').length,
@@ -453,6 +458,7 @@ export function registerCampusLifeBackend(app: Express) {
 
   // 2. Events List with Search & Category
   app.get('/api/campus-life/events', (req: Request, res: Response) => {
+    const db = loadDb();
     const uid = getAuthenticatedUserId(req);
     const category = req.query.category ? String(req.query.category).trim() : null;
     const query = req.query.q ? String(req.query.q).toLowerCase().trim() : null;
@@ -463,7 +469,7 @@ export function registerCampusLifeBackend(app: Express) {
         .map((r) => r.eventId)
     );
 
-    let list = [...db.events];
+    let list = db.events.filter(isPublishedCampusEvent);
     if (category && category !== 'All') {
       list = list.filter((e) => e.category.toLowerCase() === category.toLowerCase());
     }
@@ -488,6 +494,7 @@ export function registerCampusLifeBackend(app: Express) {
 
   // 2b. Admin & Coordinator Event Publishing Workflow
   app.post('/api/campus-life/events', (req: Request, res: Response) => {
+    const db = loadDb();
     const uid = getAuthenticatedUserId(req);
     const {
       title,
@@ -548,6 +555,7 @@ export function registerCampusLifeBackend(app: Express) {
 
   // 3. Register for Event (Validates Capacity & Prevents Duplicate)
   app.post('/api/campus-life/events/:id/register', (req: Request, res: Response) => {
+    const db = loadDb();
     const { id } = req.params;
     const uid = getAuthenticatedUserId(req);
     const { userName = 'KAMPUS Student', userEmail } = req.body || {};
@@ -620,6 +628,7 @@ export function registerCampusLifeBackend(app: Express) {
 
   // 4. Cancel Event Registration
   app.post('/api/campus-life/events/:id/cancel', (req: Request, res: Response) => {
+    const db = loadDb();
     const { id } = req.params;
     const uid = getAuthenticatedUserId(req);
 
@@ -660,6 +669,7 @@ export function registerCampusLifeBackend(app: Express) {
 
   // 5. Clubs List
   app.get('/api/campus-life/clubs', (req: Request, res: Response) => {
+    const db = loadDb();
     const uid = getAuthenticatedUserId(req);
     const category = req.query.category ? String(req.query.category).trim() : null;
     const joinedClubIds = new Set(
@@ -683,6 +693,7 @@ export function registerCampusLifeBackend(app: Express) {
 
   // 6. Join Club / Request Membership
   app.post('/api/campus-life/clubs/:id/join', (req: Request, res: Response) => {
+    const db = loadDb();
     const { id } = req.params;
     const uid = getAuthenticatedUserId(req);
     const { userName = 'KAMPUS Student' } = req.body || {};
@@ -731,21 +742,25 @@ export function registerCampusLifeBackend(app: Express) {
 
   // 7. Announcements List
   app.get('/api/campus-life/announcements', (_req: Request, res: Response) => {
+    const db = loadDb();
     return res.json({ announcements: db.announcements, count: db.announcements.length });
   });
 
   // REST aliases for /api/campus/*
   app.get('/api/campus/events', (_req: Request, res: Response) => {
-    return res.json({ success: true, events: db.events });
+    const db = loadDb();
+    return res.json({ success: true, events: db.events.filter(isPublishedCampusEvent) });
   });
 
   app.get('/api/campus/events/:id', (req: Request, res: Response) => {
-    const ev = db.events.find((e) => e.id === req.params.id);
+    const db = loadDb();
+    const ev = db.events.find((e) => e.id === req.params.id && isPublishedCampusEvent(e));
     if (!ev) return res.status(404).json({ success: false, message: 'Event not found.' });
     return res.json({ success: true, event: ev });
   });
 
   app.post('/api/campus/events/:id/register', (req: Request, res: Response) => {
+    const db = loadDb();
     const uid = getAuthenticatedUserId(req);
     const ev = db.events.find((e) => e.id === req.params.id);
     if (!ev) return res.status(404).json({ success: false, message: 'Event not found.' });
@@ -782,6 +797,7 @@ export function registerCampusLifeBackend(app: Express) {
   });
 
   app.delete('/api/campus/events/:id/register', (req: Request, res: Response) => {
+    const db = loadDb();
     const uid = getAuthenticatedUserId(req);
     const ev = db.events.find((e) => e.id === req.params.id);
     if (!ev) return res.status(404).json({ success: false, message: 'Event not found.' });
@@ -804,11 +820,13 @@ export function registerCampusLifeBackend(app: Express) {
   });
 
   app.get('/api/campus/announcements', (_req: Request, res: Response) => {
+    const db = loadDb();
     return res.json({ success: true, announcements: db.announcements, count: db.announcements.length });
   });
 
   // 8. Lost & Found List
   app.get('/api/campus-life/lost-found', (req: Request, res: Response) => {
+    const db = loadDb();
     const type = req.query.type ? String(req.query.type).trim() : null;
     let list = [...db.lostAndFound];
     if (type && (type === 'Lost' || type === 'Found')) {
@@ -819,6 +837,7 @@ export function registerCampusLifeBackend(app: Express) {
 
   // 9. Report Lost or Found Item
   app.post('/api/campus-life/lost-found', (req: Request, res: Response) => {
+    const db = loadDb();
     const uid = getAuthenticatedUserId(req);
     const {
       title,
@@ -883,6 +902,7 @@ export function registerCampusLifeBackend(app: Express) {
 
   // 10. Mark Lost & Found Item as Claimed/Resolved
   app.patch('/api/campus-life/lost-found/:id/resolve', (req: Request, res: Response) => {
+    const db = loadDb();
     const { id } = req.params;
     const uid = getAuthenticatedUserId(req);
 

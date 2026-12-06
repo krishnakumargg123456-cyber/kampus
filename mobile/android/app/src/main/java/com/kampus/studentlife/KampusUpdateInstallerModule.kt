@@ -24,6 +24,7 @@ class KampusUpdateInstallerModule(
   fun verifyApk(
     fileUri: String,
     expectedPackageId: String,
+    expectedVersionName: String,
     expectedVersionCode: Double,
     expectedCertificateSha256: String,
     expectedApkSha256: String,
@@ -65,7 +66,10 @@ class KampusUpdateInstallerModule(
         PackageManager.GET_SIGNATURES
       }
       val archive = reactContext.packageManager.getPackageArchiveInfo(apkFile.absolutePath, flags)
-      if (archive == null || archive.packageName != expectedPackageId || archive.versionCodeValue() != expectedVersionCode.toLong()) {
+      if (archive == null ||
+        archive.packageName != expectedPackageId ||
+        archive.versionName != expectedVersionName ||
+        archive.versionCodeValue() != expectedVersionCode.toLong()) {
         promise.reject("APK_METADATA_MISMATCH", "The downloaded APK does not match the published app package and version.")
         return
       }

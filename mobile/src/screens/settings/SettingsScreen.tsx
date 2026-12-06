@@ -1316,11 +1316,15 @@ export const SettingsScreen = ({ navigation }: any) => {
                 <Text style={[styles.rowTitle, { color: colors.text }]}>Android App Updates</Text>
                 <Text style={[styles.rowDesc, { color: colors.textMuted }]}>
                   {isCheckingApkUpdate
-                    ? 'Checking published Android releases…'
+                    ? 'Checking for updates…'
                     : isDownloadingApkUpdate
-                    ? `Downloading and verifying APK… ${Math.round(apkDownloadProgress * 100)}%`
+                    ? `Downloading update… ${Math.round(apkDownloadProgress * 100)}%`
                     : availableAppRelease && apkUpdateAvailable
-                    ? `Version ${availableAppRelease.versionName} is ready to install`
+                    ? availableAppRelease.mandatory
+                      ? `Update required: v${availableAppRelease.versionName}`
+                      : `New update available: v${availableAppRelease.versionName}`
+                    : availableAppRelease
+                    ? 'You are using the latest version'
                     : 'Check for signed app versions and full release notes'}
                 </Text>
               </View>
@@ -1348,8 +1352,12 @@ export const SettingsScreen = ({ navigation }: any) => {
                       ? ` · ${(availableAppRelease.apkSizeBytes / 1024 / 1024).toFixed(1)} MB`
                       : ' · Download size unavailable'}
                   </Text>
-                  <Text style={{ color: apkUpdateAvailable ? colors.primary : colors.textMuted, fontSize: 11, fontWeight: '700', marginTop: 5 }}>
-                    {apkUpdateAvailable ? 'Update available' : 'No newer version available'} · {availableAppRelease.mandatory ? 'Mandatory' : 'Optional'}
+                  <Text style={{ color: apkUpdateAvailable ? (availableAppRelease.mandatory ? colors.error : colors.primary) : '#13852D', fontSize: 11, fontWeight: '700', marginTop: 5 }}>
+                    {apkUpdateAvailable
+                      ? availableAppRelease.mandatory
+                        ? 'Update required'
+                        : 'New update available'
+                      : 'You are using the latest version'} · {availableAppRelease.mandatory ? 'Mandatory' : 'Optional'}
                   </Text>
                   <Text style={{ color: colors.text, fontSize: 13, fontWeight: '600', marginTop: 10 }}>
                     {availableAppRelease.whatsNew}

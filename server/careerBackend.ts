@@ -831,8 +831,10 @@ export function registerCareerBackend(app: Express) {
     const isAdminOrTeam = roleInfo.role === 'Platform Admin' || roleInfo.role === 'Career Team';
     const isRecruiter = roleInfo.role === 'Authorized Recruiter';
 
+    const isStudentVisibleOpp = (o: CareerOpportunity) =>
+      !['Removed', 'Unpublished', 'Archived', 'Draft'].includes(String(o.status || 'Open'));
     const visibleOpps = db.opportunities.filter(
-      (o) => o.status !== 'Removed' || isAdminOrTeam
+      (o) => isStudentVisibleOpp(o) || isAdminOrTeam
     );
 
     const managedOppIds = db.opportunities
@@ -1419,7 +1421,9 @@ export function registerCareerBackend(app: Express) {
     const q = String(req.query.q || '').trim().toLowerCase();
     const category = String(req.query.category || 'All');
     const type = String(req.query.type || 'All');
-    let list = db.opportunities.filter((o) => o.status !== 'Removed');
+    let list = db.opportunities.filter(
+      (o) => !['Removed', 'Unpublished', 'Archived', 'Draft'].includes(String(o.status || 'Open'))
+    );
     if (category !== 'All') list = list.filter((o) => o.category.toLowerCase() === category.toLowerCase());
     if (type !== 'All') list = list.filter((o) => o.opportunityType.toLowerCase() === type.toLowerCase());
     if (q) {
@@ -1434,7 +1438,11 @@ export function registerCareerBackend(app: Express) {
   });
 
   app.get('/api/career/opportunities/:id', (req: Request, res: Response) => {
-    const opp = db.opportunities.find((o) => o.id === req.params.id && o.status !== 'Removed');
+    const opp = db.opportunities.find(
+      (o) =>
+        o.id === req.params.id &&
+        !['Removed', 'Unpublished', 'Archived', 'Draft'].includes(String(o.status || 'Open'))
+    );
     if (!opp) return res.status(404).json({ success: false, message: 'Opportunity not found.' });
     return res.json({ success: true, opportunity: opp });
   });

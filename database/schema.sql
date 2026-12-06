@@ -15,6 +15,128 @@ CREATE TABLE IF NOT EXISTS module_state (
 );
 CREATE INDEX IF NOT EXISTS idx_module_state_updated ON module_state(updated_at);
 
+-- 11. Extended RBAC Permissions, Dynamic Modules, Homepage Versioning & Android App Releases
+ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS permissions (
+    id VARCHAR(64) PRIMARY KEY,
+    name VARCHAR(128) NOT NULL,
+    description TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS role_permissions (
+    role_id VARCHAR(64) REFERENCES admin_roles(id) ON DELETE CASCADE,
+    permission_id VARCHAR(64) REFERENCES permissions(id) ON DELETE CASCADE,
+    PRIMARY KEY (role_id, permission_id)
+);
+
+CREATE TABLE IF NOT EXISTS modules (
+    id VARCHAR(64) PRIMARY KEY,
+    number INT DEFAULT 0,
+    name VARCHAR(128) NOT NULL,
+    description TEXT,
+    icon_name VARCHAR(64),
+    category VARCHAR(32) NOT NULL,
+    route VARCHAR(128) NOT NULL,
+    enabled BOOLEAN DEFAULT TRUE,
+    visible BOOLEAN DEFAULT TRUE,
+    maintenance_mode BOOLEAN DEFAULT FALSE,
+    archived BOOLEAN DEFAULT FALSE,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS module_configurations (
+    module_id VARCHAR(64) PRIMARY KEY REFERENCES modules(id) ON DELETE CASCADE,
+    access_permission VARCHAR(32) DEFAULT 'all',
+    limits JSONB DEFAULT '{}'::jsonb,
+    feature_settings JSONB DEFAULT '{}'::jsonb,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS homepage_banners (
+    id VARCHAR(64) PRIMARY KEY,
+    title VARCHAR(255) NOT NULL,
+    subtitle TEXT,
+    image_url TEXT,
+    target_url TEXT,
+    placement VARCHAR(64) DEFAULT 'Homepage Banner',
+    status VARCHAR(32) DEFAULT 'Active',
+    start_date VARCHAR(32),
+    end_date VARCHAR(32),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS content_versions (
+    id VARCHAR(64) PRIMARY KEY,
+    domain VARCHAR(64) NOT NULL,
+    version_number INT NOT NULL DEFAULT 1,
+    published_by VARCHAR(255),
+    note TEXT,
+    snapshot JSONB NOT NULL,
+    published_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS application_versions (
+    id VARCHAR(64) PRIMARY KEY,
+    package_id VARCHAR(128) NOT NULL,
+    version_name VARCHAR(64) NOT NULL,
+    version_code INT NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_app_versions_pkg_code ON application_versions(package_id, version_code DESC);
+
+CREATE TABLE IF NOT EXISTS application_releases (
+    id VARCHAR(64) PRIMARY KEY,
+    package_id VARCHAR(128) NOT NULL,
+    version_name VARCHAR(64) NOT NULL,
+    version_code INT NOT NULL,
+    title VARCHAR(128) NOT NULL,
+    description TEXT,
+    apk_url TEXT NOT NULL,
+    apk_sha256 VARCHAR(64) NOT NULL,
+    signing_certificate_sha256 VARCHAR(64) NOT NULL,
+    apk_size_bytes BIGINT,
+    status VARCHAR(32) DEFAULT 'Draft',
+    mandatory BOOLEAN DEFAULT FALSE,
+    min_supported_version_code INT DEFAULT 1,
+    release_date TIMESTAMP WITH TIME ZONE,
+    created_by VARCHAR(255),
+    published_by VARCHAR(255),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    published_at TIMESTAMP WITH TIME ZONE
+);
+
+CREATE TABLE IF NOT EXISTS release_notes (
+    id VARCHAR(64) PRIMARY KEY,
+    release_id VARCHAR(64) REFERENCES application_releases(id) ON DELETE CASCADE,
+    whats_new TEXT,
+    new_features JSONB DEFAULT '[]'::jsonb,
+    improvements JSONB DEFAULT '[]'::jsonb,
+    bug_fixes JSONB DEFAULT '[]'::jsonb,
+    security_updates JSONB DEFAULT '[]'::jsonb
+);
+
+CREATE TABLE IF NOT EXISTS update_policies (
+    package_id VARCHAR(128) PRIMARY KEY,
+    min_supported_version_code INT DEFAULT 1,
+    enforce_signature_verification BOOLEAN DEFAULT TRUE,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS uploaded_files (
+    id VARCHAR(64) PRIMARY KEY,
+    owner_id VARCHAR(64),
+    module VARCHAR(64) NOT NULL,
+    file_name VARCHAR(255) NOT NULL,
+    mime_type VARCHAR(128),
+    size_bytes BIGINT DEFAULT 0,
+    sha256_checksum VARCHAR(64),
+    storage_url TEXT NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_uploaded_files_module ON uploaded_files(module, created_at DESC);
+
 -- 1. Users and Authentication
 CREATE TABLE IF NOT EXISTS users (
     id VARCHAR(64) PRIMARY KEY,
@@ -611,4 +733,126 @@ CREATE TABLE IF NOT EXISTS module_state (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_module_state_updated ON module_state(updated_at);
+
+-- 11. Extended RBAC Permissions, Dynamic Modules, Homepage Versioning & Android App Releases
+ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS permissions (
+    id VARCHAR(64) PRIMARY KEY,
+    name VARCHAR(128) NOT NULL,
+    description TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS role_permissions (
+    role_id VARCHAR(64) REFERENCES admin_roles(id) ON DELETE CASCADE,
+    permission_id VARCHAR(64) REFERENCES permissions(id) ON DELETE CASCADE,
+    PRIMARY KEY (role_id, permission_id)
+);
+
+CREATE TABLE IF NOT EXISTS modules (
+    id VARCHAR(64) PRIMARY KEY,
+    number INT DEFAULT 0,
+    name VARCHAR(128) NOT NULL,
+    description TEXT,
+    icon_name VARCHAR(64),
+    category VARCHAR(32) NOT NULL,
+    route VARCHAR(128) NOT NULL,
+    enabled BOOLEAN DEFAULT TRUE,
+    visible BOOLEAN DEFAULT TRUE,
+    maintenance_mode BOOLEAN DEFAULT FALSE,
+    archived BOOLEAN DEFAULT FALSE,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS module_configurations (
+    module_id VARCHAR(64) PRIMARY KEY REFERENCES modules(id) ON DELETE CASCADE,
+    access_permission VARCHAR(32) DEFAULT 'all',
+    limits JSONB DEFAULT '{}'::jsonb,
+    feature_settings JSONB DEFAULT '{}'::jsonb,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS homepage_banners (
+    id VARCHAR(64) PRIMARY KEY,
+    title VARCHAR(255) NOT NULL,
+    subtitle TEXT,
+    image_url TEXT,
+    target_url TEXT,
+    placement VARCHAR(64) DEFAULT 'Homepage Banner',
+    status VARCHAR(32) DEFAULT 'Active',
+    start_date VARCHAR(32),
+    end_date VARCHAR(32),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS content_versions (
+    id VARCHAR(64) PRIMARY KEY,
+    domain VARCHAR(64) NOT NULL,
+    version_number INT NOT NULL DEFAULT 1,
+    published_by VARCHAR(255),
+    note TEXT,
+    snapshot JSONB NOT NULL,
+    published_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS application_versions (
+    id VARCHAR(64) PRIMARY KEY,
+    package_id VARCHAR(128) NOT NULL,
+    version_name VARCHAR(64) NOT NULL,
+    version_code INT NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_app_versions_pkg_code ON application_versions(package_id, version_code DESC);
+
+CREATE TABLE IF NOT EXISTS application_releases (
+    id VARCHAR(64) PRIMARY KEY,
+    package_id VARCHAR(128) NOT NULL,
+    version_name VARCHAR(64) NOT NULL,
+    version_code INT NOT NULL,
+    title VARCHAR(128) NOT NULL,
+    description TEXT,
+    apk_url TEXT NOT NULL,
+    apk_sha256 VARCHAR(64) NOT NULL,
+    signing_certificate_sha256 VARCHAR(64) NOT NULL,
+    apk_size_bytes BIGINT,
+    status VARCHAR(32) DEFAULT 'Draft',
+    mandatory BOOLEAN DEFAULT FALSE,
+    min_supported_version_code INT DEFAULT 1,
+    release_date TIMESTAMP WITH TIME ZONE,
+    created_by VARCHAR(255),
+    published_by VARCHAR(255),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    published_at TIMESTAMP WITH TIME ZONE
+);
+
+CREATE TABLE IF NOT EXISTS release_notes (
+    id VARCHAR(64) PRIMARY KEY,
+    release_id VARCHAR(64) REFERENCES application_releases(id) ON DELETE CASCADE,
+    whats_new TEXT,
+    new_features JSONB DEFAULT '[]'::jsonb,
+    improvements JSONB DEFAULT '[]'::jsonb,
+    bug_fixes JSONB DEFAULT '[]'::jsonb,
+    security_updates JSONB DEFAULT '[]'::jsonb
+);
+
+CREATE TABLE IF NOT EXISTS update_policies (
+    package_id VARCHAR(128) PRIMARY KEY,
+    min_supported_version_code INT DEFAULT 1,
+    enforce_signature_verification BOOLEAN DEFAULT TRUE,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS uploaded_files (
+    id VARCHAR(64) PRIMARY KEY,
+    owner_id VARCHAR(64),
+    module VARCHAR(64) NOT NULL,
+    file_name VARCHAR(255) NOT NULL,
+    mime_type VARCHAR(128),
+    size_bytes BIGINT DEFAULT 0,
+    sha256_checksum VARCHAR(64),
+    storage_url TEXT NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_uploaded_files_module ON uploaded_files(module, created_at DESC);
 

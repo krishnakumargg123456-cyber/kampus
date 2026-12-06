@@ -14,11 +14,21 @@ export const AdminCollegeEventsMarketView: React.FC<{ mode: 'colleges' | 'events
   const [colFeeNote, setColFeeNote] = useState('Unverified / Refer to official website');
   const [colVerified, setColVerified] = useState(false);
 
-  // Events & Clubs
+  // Events, Clubs & Career
+  const [eventsTab, setEventsTab] = useState<'events' | 'career'>('events');
   const [events, setEvents] = useState<any[]>([]);
   const [clubs, setClubs] = useState<any[]>([]);
   const [evTitle, setEvTitle] = useState('');
   const [evVenue, setEvVenue] = useState('Main Auditorium');
+  const [evDate, setEvDate] = useState(new Date().toISOString().slice(0, 10));
+  const [evCategory, setEvCategory] = useState('Technology');
+
+  // Career
+  const [opportunities, setOpportunities] = useState<any[]>([]);
+  const [oppTitle, setOppTitle] = useState('');
+  const [oppOrg, setOppOrg] = useState('Campus Placement & Career Cell');
+  const [oppType, setOppType] = useState('Internship');
+  const [oppLocation, setOppLocation] = useState('Bengaluru / Hybrid');
 
   // Marketplace
   const [listings, setListings] = useState<any[]>([]);
@@ -37,12 +47,15 @@ export const AdminCollegeEventsMarketView: React.FC<{ mode: 'colleges' | 'events
         .then((d) => setColleges(d.colleges || []))
         .catch((e) => setNotice({ kind: 'error', message: e.message }));
     } else if (mode === 'events') {
-      adminFetch<any>('/api/admin/events-clubs')
+      adminFetch<any>('/api/admin/events')
         .then((d) => {
           setEvents(d.events || []);
           setClubs(d.clubs || []);
         })
         .catch((e) => setNotice({ kind: 'error', message: e.message }));
+      adminFetch<any>('/api/admin/career')
+        .then((d) => setOpportunities(d.opportunities || []))
+        .catch(() => {});
     } else {
       adminFetch<any>('/api/admin/market')
         .then((d) => {
@@ -90,27 +103,76 @@ export const AdminCollegeEventsMarketView: React.FC<{ mode: 'colleges' | 'events
     e.preventDefault();
     if (!evTitle.trim()) return;
     try {
-      const res = await adminFetch<any>('/api/admin/events-clubs/create-event', {
+      const res = await adminFetch<any>('/api/admin/events', {
         method: 'POST',
-        body: JSON.stringify({ title: evTitle, venue: evVenue, status: 'Published' }),
+        body: JSON.stringify({ title: evTitle, venue: evVenue, startDateISO: evDate, category: evCategory, status: 'Upcoming' }),
       });
-      setEvents(res.events);
+      setEvents(res.events || []);
       setEvTitle('');
-      setNotice({ kind: 'success', message: 'Campus event created and published.' });
+      setNotice({ kind: 'success', message: 'Campus event created and published to Student App.' });
     } catch (e) {
       setNotice({ kind: 'error', message: e instanceof Error ? e.message : 'Event creation failed.' });
     }
   };
 
-  const updateEventStatus = async (id: string, status: string) => {
+  const runEventAction = async (id: string, action: 'publish' | 'unpublish' | 'archive' | 'restore') => {
     try {
-      const res = await adminFetch<any>('/api/admin/events-clubs/update-event-status', {
-        method: 'POST',
-        body: JSON.stringify({ id, status }),
-      });
-      setEvents(res.events);
+      const res = await adminFetch<any>(`/api/admin/events/${id}/${action}`, { method: 'POST' });
+      setEvents((prev) => prev.map((ev) => (ev.id === id ? res.event : ev)));
+      setNotice({ kind: 'success', message: `Event ${action}ed cleanly.` });
     } catch (e) {
-      setNotice({ kind: 'error', message: e instanceof Error ? e.message : 'Failed.' });
+      setNotice({ kind: 'error', message: e instanceof Error ? e.message : 'Action failed.' });
+    }
+  };
+
+  const deleteEventRecord = async (id: string) => {
+    try {
+      const res = await adminFetch<any>(`/api/admin/events/${id}`, { method: 'DELETE' });
+      if (res.archived) {
+        setEvents((prev) => prev.map((ev) => (ev.id === id ? res.event : ev)));
+        setNotice({ kind: 'info', message: `Event archived to preserve ${res.preservedRegistrations} student registration(s).` });
+      } else {
+        setEvents((prev) => prev.filter((ev) => ev.id !== id));
+        setNotice({ kind: 'success', message: 'Event deleted.' });
+      }
+    } catch (e) {
+      setNotice({ kind: 'error', message: e instanceof Error ? e.message : 'Delete failed.' });
+    }
+  };
+
+  const createCareerOpp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!oppTitle.trim()) return;
+    try {
+      const res = await adminFetch<any>('/api/admin/career', {
+        method: 'POST',
+        body: JSON.stringify({ title: oppTitle, organizationName: oppOrg, opportunityType: oppType, location: oppLocation }),
+      });
+      setOpportunities(res.opportunities || []);
+      setOppTitle('');
+      setNotice({ kind: 'success', message: 'Opportunity published to Career Portal.' });
+    } catch (e) {
+      setNotice({ kind: 'error', message: e instanceof Error ? e.message : 'Failed to create opportunity.' });
+    }
+  };
+
+  const runCareerAction = async (id: string, action: 'publish' | 'unpublish' | 'archive' | 'restore') => {
+    try {
+      const res = await adminFetch<any>(`/api/admin/career/${id}/${action}`, { method: 'POST' });
+      setOpportunities((prev) => prev.map((o) => (o.id === id ? res.opportunity : o)));
+      setNotice({ kind: 'success', message: `Opportunity ${action}ed.` });
+    } catch (e) {
+      setNotice({ kind: 'error', message: e instanceof Error ? e.message : 'Action failed.' });
+    }
+  };
+
+  const runCollegeAction = async (id: string, action: 'publish' | 'unpublish' | 'verify') => {
+    try {
+      const res = await adminFetch<any>(`/api/admin/colleges/${id}/${action}`, { method: 'POST' });
+      setColleges((prev) => prev.map((c) => (c.id === id ? res.college : c)));
+      setNotice({ kind: 'success', message: `Institution ${action}ed.` });
+    } catch (e) {
+      setNotice({ kind: 'error', message: e instanceof Error ? e.message : 'Action failed.' });
     }
   };
 
@@ -223,8 +285,27 @@ export const AdminCollegeEventsMarketView: React.FC<{ mode: 'colleges' | 'events
                     {c.city} {c.state} · {c.feeNote || 'Refer to official portal'}
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <StatusLabel status={c.verificationStatus === 'Verified' ? 'Verified' : 'Unverified'} />
+                  <StatusLabel status={c.publishStatus || 'Published'} />
+                  {hasPermission('publish') && (
+                    <button
+                      type="button"
+                      onClick={() => runCollegeAction(c.id, c.publishStatus === 'Unpublished' ? 'publish' : 'unpublish')}
+                      className="px-2 py-1 rounded border border-slate-200 font-semibold"
+                    >
+                      {c.publishStatus === 'Unpublished' ? 'Publish' : 'Unpublish'}
+                    </button>
+                  )}
+                  {c.verificationStatus !== 'Verified' && hasPermission('approve') && (
+                    <button
+                      type="button"
+                      onClick={() => runCollegeAction(c.id, 'verify')}
+                      className="px-2 py-1 rounded border border-emerald-200 text-emerald-700 font-semibold"
+                    >
+                      Verify
+                    </button>
+                  )}
                   {hasPermission('delete') && (
                     <button
                       type="button"
@@ -246,87 +327,168 @@ export const AdminCollegeEventsMarketView: React.FC<{ mode: 'colleges' | 'events
   if (mode === 'events') {
     return (
       <div className="space-y-6">
-        <div>
-          <h1 className="text-xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
-            Events & Clubs Management
-          </h1>
-          <p className="text-xs text-slate-500">
-            Publish official campus events, moderate student club listings, and manage registration availability.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
+              Events, Clubs & Career Management
+            </h1>
+            <p className="text-xs text-slate-500">
+              Full lifecycle publishing and moderation synced live with Student Campus Life & Career Portal.
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setEventsTab('events')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold ${eventsTab === 'events' ? 'bg-[#12284D] text-white' : 'bg-white border border-slate-200 text-slate-700'}`}
+            >
+              Events & Clubs ({events.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setEventsTab('career')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold ${eventsTab === 'career' ? 'bg-[#12284D] text-white' : 'bg-white border border-slate-200 text-slate-700'}`}
+            >
+              Career & Opportunities ({opportunities.length})
+            </button>
+          </div>
         </div>
 
         <AdminFeedbackBanner notice={notice} onDismiss={() => setNotice(null)} />
 
-        {hasPermission('create') && (
-          <AdminCard title="Publish New Campus Event">
-            <form onSubmit={createEvent} className="flex flex-wrap gap-3">
-              <input
-                type="text"
-                required
-                placeholder="Event Title"
-                value={evTitle}
-                onChange={(e) => setEvTitle(e.target.value)}
-                className="flex-1 min-w-[200px] px-3 py-1.5 text-xs rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
-              />
-              <input
-                type="text"
-                placeholder="Venue"
-                value={evVenue}
-                onChange={(e) => setEvVenue(e.target.value)}
-                className="w-48 px-3 py-1.5 text-xs rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
-              />
-              <button
-                type="submit"
-                className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold inline-flex items-center gap-1"
-              >
-                <Plus className="w-3.5 h-3.5" /> Publish Event
-              </button>
-            </form>
-          </AdminCard>
-        )}
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <AdminCard title={`Campus Events (${events.length})`}>
-            <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-96 overflow-y-auto">
-              {events.map((ev) => (
-                <div key={ev.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
-                  <div>
-                    <div className="font-bold">{ev.title}</div>
-                    <div className="text-[11px] text-slate-500">
-                      {ev.venue} · {ev.dateISO}
+        {eventsTab === 'career' ? (
+          <>
+            {hasPermission('create') && (
+              <AdminCard title="Publish Job, Internship, or Drive">
+                <form onSubmit={createCareerOpp} className="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
+                  <input type="text" required placeholder="Role / Opportunity Title" value={oppTitle} onChange={(e) => setOppTitle(e.target.value)} className="sm:col-span-2 px-3 py-1.5 text-xs rounded-lg bg-slate-50 border border-slate-200" />
+                  <input type="text" placeholder="Company / Organization" value={oppOrg} onChange={(e) => setOppOrg(e.target.value)} className="px-3 py-1.5 text-xs rounded-lg bg-slate-50 border border-slate-200" />
+                  <select value={oppType} onChange={(e) => setOppType(e.target.value)} className="px-3 py-1.5 text-xs rounded-lg bg-slate-50 border border-slate-200">
+                    <option value="Internship">Internship</option>
+                    <option value="Full-Time">Full-Time Job</option>
+                    <option value="Hackathon">Hackathon</option>
+                    <option value="Fellowship">Fellowship</option>
+                  </select>
+                  <button type="submit" className="px-4 py-1.5 rounded-lg bg-[#D88A00] text-white text-xs font-bold inline-flex items-center justify-center gap-1">
+                    <Plus className="w-3.5 h-3.5" /> Publish
+                  </button>
+                </form>
+              </AdminCard>
+            )}
+            <AdminCard title={`Career Opportunities (${opportunities.length})`}>
+              <div className="divide-y divide-slate-100 max-h-[460px] overflow-y-auto">
+                {opportunities.map((opp) => (
+                  <div key={opp.id} className="py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div>
+                      <div className="font-bold text-slate-900">{opp.title}</div>
+                      <div className="text-[11px] text-slate-500">{opp.organizationName} · {opp.opportunityType} · {opp.location}</div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <StatusLabel status={opp.status || 'Open'} />
+                      <button type="button" onClick={() => runCareerAction(opp.id, opp.status === 'Unpublished' ? 'publish' : 'unpublish')} className="px-2 py-1 rounded border border-slate-200 font-semibold">
+                        {opp.status === 'Unpublished' ? 'Publish' : 'Unpublish'}
+                      </button>
+                      <button type="button" onClick={() => runCareerAction(opp.id, opp.status === 'Archived' ? 'restore' : 'archive')} className="px-2 py-1 rounded border border-slate-200 font-semibold">
+                        {opp.status === 'Archived' ? 'Restore' : 'Archive'}
+                      </button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <StatusLabel status={ev.status || 'Published'} />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateEventStatus(ev.id, ev.status === 'Cancelled' ? 'Published' : 'Cancelled')
-                      }
-                      className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 font-semibold"
-                    >
-                      {ev.status === 'Cancelled' ? 'Reopen' : 'Cancel'}
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </AdminCard>
+                ))}
+              </div>
+            </AdminCard>
+          </>
+        ) : (
+          <>
+            {hasPermission('events.create') && (
+              <AdminCard title="Publish New Campus Event">
+                <form onSubmit={createEvent} className="grid grid-cols-1 sm:grid-cols-5 gap-3">
+                  <input
+                    type="text"
+                    required
+                    placeholder="Event Title"
+                    value={evTitle}
+                    onChange={(e) => setEvTitle(e.target.value)}
+                    className="sm:col-span-2 px-3 py-1.5 text-xs rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Venue"
+                    value={evVenue}
+                    onChange={(e) => setEvVenue(e.target.value)}
+                    className="px-3 py-1.5 text-xs rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                  />
+                  <input
+                    type="date"
+                    value={evDate}
+                    onChange={(e) => setEvDate(e.target.value)}
+                    className="px-3 py-1.5 text-xs rounded-lg bg-slate-50 border border-slate-200"
+                  />
+                  <button
+                    type="submit"
+                    className="px-4 py-1.5 rounded-lg bg-[#D88A00] text-white text-xs font-bold inline-flex items-center justify-center gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Publish Event
+                  </button>
+                </form>
+              </AdminCard>
+            )}
 
-          <AdminCard title={`Registered Student Clubs (${clubs.length})`}>
-            <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-96 overflow-y-auto">
-              {clubs.map((cl) => (
-                <div key={cl.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
-                  <div>
-                    <div className="font-bold">{cl.name}</div>
-                    <div className="text-[11px] text-slate-500">{cl.category}</div>
-                  </div>
-                  <StatusLabel status={cl.status || 'Active'} />
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <AdminCard title={`Campus Events (${events.length})`}>
+                <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-[440px] overflow-y-auto">
+                  {events.map((ev) => (
+                    <div key={ev.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold truncate">{ev.title}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {ev.venue} · {ev.startDateISO || ev.dateISO}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <StatusLabel status={ev.status || 'Upcoming'} />
+                        <button
+                          type="button"
+                          onClick={() => runEventAction(ev.id, ev.status === 'Unpublished' || ev.status === 'Draft' ? 'publish' : 'unpublish')}
+                          className="px-2 py-1 rounded border border-slate-200 font-semibold"
+                        >
+                          {ev.status === 'Unpublished' || ev.status === 'Draft' ? 'Publish' : 'Unpublish'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => runEventAction(ev.id, ev.status === 'Archived' ? 'restore' : 'archive')}
+                          className="px-2 py-1 rounded border border-slate-200 font-semibold"
+                        >
+                          {ev.status === 'Archived' ? 'Restore' : 'Archive'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteEventRecord(ev.id)}
+                          className="p-1 text-red-600 hover:bg-red-50 rounded"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              </AdminCard>
+
+              <AdminCard title={`Registered Student Clubs (${clubs.length})`}>
+                <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-[440px] overflow-y-auto">
+                  {clubs.map((cl) => (
+                    <div key={cl.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                      <div>
+                        <div className="font-bold">{cl.name}</div>
+                        <div className="text-[11px] text-slate-500">{cl.category}</div>
+                      </div>
+                      <StatusLabel status={cl.status || 'Active'} />
+                    </div>
+                  ))}
+                </div>
+              </AdminCard>
             </div>
-          </AdminCard>
-        </div>
+          </>
+        )}
       </div>
     );
   }

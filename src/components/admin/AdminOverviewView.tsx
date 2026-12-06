@@ -22,6 +22,7 @@ import {
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  Smartphone,
   Store,
   Users,
   Wifi,
@@ -99,6 +100,7 @@ export const AdminOverviewView: React.FC<{ onNavigate: (sec: AdminSectionId) => 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
+  const [remoteSearch, setRemoteSearch] = useState<Array<{ kind: string; id: string; title: string; subtitle: string; section: string }>>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [heroIndex, setHeroIndex] = useState(0);
 
@@ -118,6 +120,20 @@ export const AdminOverviewView: React.FC<{ onNavigate: (sec: AdminSectionId) => 
   useEffect(() => {
     load();
   }, []);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 2) {
+      setRemoteSearch([]);
+      return;
+    }
+    const t = window.setTimeout(() => {
+      adminFetch<{ results: Array<{ kind: string; id: string; title: string; subtitle: string; section: string }> }>(`/api/admin/search?q=${encodeURIComponent(q)}`)
+        .then((res) => setRemoteSearch(res.results || []))
+        .catch(() => setRemoteSearch([]));
+    }, 220);
+    return () => window.clearTimeout(t);
+  }, [query, adminFetch]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setHeroIndex((value) => (value + 1) % heroSlides.length), 6000);
@@ -217,7 +233,7 @@ export const AdminOverviewView: React.FC<{ onNavigate: (sec: AdminSectionId) => 
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search management sections..."
+            placeholder="Search anything... (Users, Events, Modules, Settings)"
             className="h-14 w-full rounded-full border border-slate-100 bg-white pl-14 pr-14 text-sm font-medium text-slate-800 shadow-[0_8px_24px_rgba(20,35,70,0.10)] outline-none placeholder:text-slate-400 focus:ring-2 focus:ring-[#E99A00]/30"
           />
           {query ? (
@@ -228,13 +244,27 @@ export const AdminOverviewView: React.FC<{ onNavigate: (sec: AdminSectionId) => 
             <SlidersHorizontal className="absolute right-5 top-1/2 h-6 w-6 -translate-y-1/2 text-[#E99A00]" />
           )}
           {query && (
-            <div className="absolute left-0 right-0 top-[62px] z-30 rounded-2xl border border-slate-100 bg-white p-2 shadow-xl">
-              {searchResults.length ? searchResults.map((item) => (
-                <button key={item.section} type="button" onClick={() => { onNavigate(item.section); setQuery(''); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-bold text-slate-800 hover:bg-slate-50">
+            <div className="absolute left-0 right-0 top-[62px] z-30 max-h-[340px] overflow-y-auto rounded-2xl border border-slate-100 bg-white p-2 shadow-xl">
+              {searchResults.map((item) => (
+                <button key={item.section + item.label} type="button" onClick={() => { onNavigate(item.section); setQuery(''); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-bold text-slate-800 hover:bg-slate-50">
                   <item.icon className="h-5 w-5 text-[#D98A00]" />
-                  {item.label}
+                  <span>{item.label}</span>
+                  <span className="ml-auto rounded-md bg-[#FFF4DC] px-2 py-0.5 text-[10px] font-bold text-[#9C6500]">Section</span>
                 </button>
-              )) : <div className="px-4 py-5 text-center text-sm text-slate-500">No modules match &ldquo;{query}&rdquo;</div>}
+              ))}
+              {remoteSearch.map((hit) => (
+                <button key={`${hit.kind}-${hit.id}`} type="button" onClick={() => { onNavigate((hit.section as AdminSectionId) || 'overview'); setQuery(''); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-slate-50">
+                  <Search className="h-4 w-4 text-slate-500 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-xs font-bold text-slate-900">{hit.title}</div>
+                    <div className="truncate text-[11px] text-slate-500">{hit.subtitle}</div>
+                  </div>
+                  <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">{hit.kind}</span>
+                </button>
+              ))}
+              {searchResults.length === 0 && remoteSearch.length === 0 && (
+                <div className="px-4 py-5 text-center text-sm text-slate-500">No records match &ldquo;{query}&rdquo;</div>
+              )}
             </div>
           )}
         </div>
@@ -270,7 +300,7 @@ export const AdminOverviewView: React.FC<{ onNavigate: (sec: AdminSectionId) => 
             { label: 'Total Users', value: compactNumber(data.metrics.totalUsers), icon: Users, tone: 'text-[#D98A00]', section: 'users' as AdminSectionId },
             { label: 'Colleges', value: compactNumber(data.metrics.totalColleges || 0), icon: Building2, tone: 'text-[#C68000]', section: 'colleges' as AdminSectionId },
             { label: 'Events', value: compactNumber(data.metrics.totalEvents), icon: CalendarDays, tone: 'text-[#171E38]', section: 'events' as AdminSectionId },
-            { label: 'Job Postings', value: compactNumber(data.metrics.totalJobPostings || 0), icon: Briefcase, tone: 'text-[#C68000]', section: 'academic' as AdminSectionId },
+            { label: 'Job Postings', value: compactNumber(data.metrics.totalJobPostings || 0), icon: Briefcase, tone: 'text-[#C68000]', section: 'events' as AdminSectionId },
           ].map((stat) => (
             <button key={stat.label} type="button" onClick={() => onNavigate(stat.section)} className="min-h-[140px] rounded-[20px] border border-slate-100 bg-white px-3 py-5 text-center shadow-[0_8px_22px_rgba(20,35,70,0.08)]">
               <stat.icon className={`mx-auto h-9 w-9 ${stat.tone}`} fill={stat.label === 'Total Users' ? '#E99A00' : 'none'} strokeWidth={2.3} />
@@ -310,19 +340,33 @@ export const AdminOverviewView: React.FC<{ onNavigate: (sec: AdminSectionId) => 
             </div>
             {activities.length ? (
               <div className="relative ml-2 space-y-0 border-l-2 border-[#E99A00]/70 pl-4">
-                {activities.map((log) => (
-                  <button key={log.id} type="button" onClick={() => onNavigate('audit')} className="relative flex min-h-[66px] w-full items-center gap-3 border-b border-slate-100 py-2 text-left last:border-0">
-                    <span className="absolute -left-[22px] h-3 w-3 rounded-full border-2 border-white bg-[#E99A00] shadow" />
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
-                      <ShieldCheck className="h-5 w-5" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-xs font-bold text-slate-800 sm:text-sm">{log.action}</div>
-                      <div className="mt-1 text-[10px] text-slate-500 sm:text-xs">{relativeTime(log.timestamp)}</div>
-                    </div>
-                    <span className="shrink-0 rounded-md bg-slate-100 px-2 py-1 text-[9px] font-bold text-slate-700">{log.target || 'Admin'}</span>
-                  </button>
-                ))}
+                {activities.map((log) => {
+                  const actUpper = String(log.action || '').toUpperCase();
+                  const categoryPill = actUpper.includes('HOMEPAGE') || actUpper.includes('PAGE')
+                    ? 'CMS'
+                    : actUpper.includes('EVENT')
+                      ? 'Events'
+                      : actUpper.includes('USER') || actUpper.includes('ADMIN')
+                        ? 'Users'
+                        : actUpper.includes('COLLEGE')
+                          ? 'Colleges'
+                          : actUpper.includes('CAREER')
+                            ? 'Career'
+                            : 'System';
+                  return (
+                    <button key={log.id} type="button" onClick={() => onNavigate('audit')} className="relative flex min-h-[66px] w-full items-center gap-3 border-b border-slate-100 py-2 text-left last:border-0">
+                      <span className="absolute -left-[22px] h-3 w-3 rounded-full border-2 border-white bg-[#E99A00] shadow" />
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
+                        <ShieldCheck className="h-5 w-5" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-xs font-bold text-slate-800 sm:text-sm">{log.action}{log.target ? `: ${log.target}` : ''}</div>
+                        <div className="mt-1 text-[10px] text-slate-500 sm:text-xs">{relativeTime(log.timestamp)}</div>
+                      </div>
+                      <span className="shrink-0 rounded-md bg-[#FFF1D9] px-2.5 py-1 text-[10px] font-bold text-[#9A6300]">{categoryPill}</span>
+                    </button>
+                  );
+                })}
               </div>
             ) : (
               <div className="py-10 text-center text-sm text-slate-500">No recent admin activity.</div>
@@ -341,17 +385,38 @@ export const AdminOverviewView: React.FC<{ onNavigate: (sec: AdminSectionId) => 
             </div>
             <div className="space-y-2">
               {[
-                { label: 'Database Connection', icon: Database, ok: data.systemHealth.databaseFilesCount > 0 },
-                { label: 'API Services', icon: Globe2, ok: healthy },
-              ].map((item) => (
-                <div key={item.label} className="flex items-center gap-3 rounded-xl px-1 py-2">
-                  <item.icon className="h-6 w-6 text-slate-700" />
-                  <span className="flex-1 text-xs font-bold text-slate-700 sm:text-sm">{item.label}</span>
-                  <span className={`rounded-md px-2 py-1 text-[10px] font-bold sm:text-xs ${item.ok ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-                    {item.ok ? 'Healthy' : 'Check'}
-                  </span>
-                </div>
-              ))}
+                {
+                  label: 'Database Connection',
+                  icon: Database,
+                  status: data.systemHealth.services?.database?.status || (data.systemHealth.databaseFilesCount > 0 ? 'Healthy' : 'Degraded'),
+                },
+                {
+                  label: 'API Services',
+                  icon: Globe2,
+                  status: data.systemHealth.services?.api?.status || (healthy ? 'Healthy' : 'Degraded'),
+                },
+                {
+                  label: 'Web Application',
+                  icon: Boxes,
+                  status: data.systemHealth.services?.webApplication?.status || (healthy ? 'Healthy' : 'Degraded'),
+                },
+                {
+                  label: 'Android App',
+                  icon: Smartphone,
+                  status: data.systemHealth.services?.androidApp?.status || (healthy ? 'Healthy' : 'Degraded'),
+                },
+              ].map((item) => {
+                const isOk = item.status === 'Healthy';
+                return (
+                  <div key={item.label} className="flex items-center gap-3 rounded-xl px-1 py-2">
+                    <item.icon className="h-6 w-6 text-slate-700" />
+                    <span className="flex-1 text-xs font-bold text-slate-700 sm:text-sm">{item.label}</span>
+                    <span className={`rounded-md px-2.5 py-1 text-[10px] font-bold sm:text-xs ${isOk ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                      {item.status}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
             <div className="mt-2 flex items-center justify-center gap-2 text-xs font-bold text-slate-700">
               <span className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-600 text-white"><Check className="h-4 w-4" /></span>

@@ -102,7 +102,7 @@ export async function downloadAndOpenAppRelease(
   }
 
   const installer = NativeModules.KampusUpdateInstaller as {
-    verifyApk: (uri: string, packageId: string, versionCode: number, certificateSha256: string, apkSha256: string) => Promise<void>;
+    verifyApk: (uri: string, packageId: string, versionName: string, versionCode: number, certificateSha256: string, apkSha256: string) => Promise<void>;
     openInstaller: (uri: string) => Promise<void>;
   } | undefined;
   if (!installer?.verifyApk || !installer.openInstaller) {
@@ -112,6 +112,7 @@ export async function downloadAndOpenAppRelease(
   await installer.verifyApk(
     download.uri,
     release.packageId,
+    release.versionName,
     release.versionCode,
     normalizeSha256(release.signingCertificateSha256),
     normalizeSha256(release.apkSha256)

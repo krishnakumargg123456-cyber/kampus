@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import type { Express, NextFunction, Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
-import { ModuleStorage } from '../database/moduleStorage.ts';
+import { ModuleStorage, getRegisteredModule } from '../database/moduleStorage.ts';
 import { query, isDatabaseConnected } from '../database/db.ts';
 import { registerAdminSessionValidator } from './middleware/auth.ts';
 import type {
@@ -91,6 +91,8 @@ interface SuperAdminDatabase {
   backups: BackupRecord[];
   appReleases: AppReleaseRecord[];
   appReleaseAdoptions: AppReleaseAdoption[];
+  configVersion?: number;
+  contentVersion?: number;
   retentionConfig: {
     auditLogDays: number;
     resolvedTicketDays: number;
@@ -104,6 +106,7 @@ const BACKUP_DIR = path.join(process.cwd(), '.kampus_backups');
 
 const STORE_PATHS: Record<string, string> = {
   account: path.join(process.cwd(), '.kampus_account_db.json'),
+  campusLife: path.join(process.cwd(), '.kampus_campus_life_db.json'),
   campusPulse: path.join(process.cwd(), '.kampus_campus_pulse_db.json'),
   career: path.join(process.cwd(), '.kampus_career_db.json'),
   chat: path.join(process.cwd(), '.kampus_chat_db.json'),
@@ -118,6 +121,7 @@ const STORE_PATHS: Record<string, string> = {
   rewards: path.join(process.cwd(), '.kampus_rewards_db.json'),
   skillswap: path.join(process.cwd(), '.kampus_skillswap_db.json'),
   studentVoice: path.join(process.cwd(), '.kampus_student_voice_db.json'),
+  studyhub: path.join(process.cwd(), '.kampus_studyhub_db.json'),
   studyRooms: path.join(process.cwd(), '.kampus_study_rooms_db.json'),
 };
 
@@ -132,7 +136,50 @@ const ALL_PERMISSIONS: AdminPermission[] = [
   'configure',
   'manage_users',
   'manage_permissions',
+  'events.create',
+  'events.update',
+  'events.delete',
+  'events.publish',
+  'events.unpublish',
+  'modules.create',
+  'modules.update',
+  'modules.delete',
+  'modules.configure',
+  'homepage.update',
+  'homepage.publish',
+  'users.read',
+  'users.update',
+  'users.suspend',
+  'settings.read',
+  'settings.update',
+  'releases.create',
+  'releases.publish',
+  'releases.manage',
 ];
+
+function readModuleStore<T = any>(moduleKey: string, fallbackPath: string, defaultObj: T): T {
+  const mod = getRegisteredModule(moduleKey);
+  if (mod) return mod.get() as T;
+  return safeReadJson<T>(fallbackPath) || defaultObj;
+}
+
+function saveModuleStore(moduleKey: string, fallbackPath: string, data: any): void {
+  const mod = getRegisteredModule(moduleKey);
+  if (mod) {
+    mod.saveSync(data);
+  } else {
+    writeJsonSafe(fallbackPath, data);
+  }
+}
+
+function bumpPlatformVersion(db: SuperAdminDatabase, kind: 'config' | 'content' | 'both' = 'content'): void {
+  if (kind === 'config' || kind === 'both') {
+    db.configVersion = (db.configVersion || 1) + 1;
+  }
+  if (kind === 'content' || kind === 'both') {
+    db.contentVersion = (db.contentVersion || 1) + 1;
+  }
+}
 
 function hashPassword(password: string, salt?: string): { salt: string; hash: string } {
   const usedSalt = salt || crypto.randomBytes(16).toString('hex');
@@ -885,7 +932,35 @@ function createInitialDb(): SuperAdminDatabase {
       id: 'content_manager',
       name: 'Content Manager',
       description: 'Homepage Builder, Page Management CMS, Navigation, Media Library, and Academic Resources.',
-      permissions: ['view', 'create', 'edit', 'publish'],
+      permissions: ['view', 'create', 'edit', 'publish', 'homepage.update', 'homepage.publish'],
+      isSystem: true,
+    },
+    {
+      id: 'event_manager',
+      name: 'Event Manager',
+      description: 'Campus Life and Events creation, editing, publishing, unpublishing, and archival.',
+      permissions: ['view', 'events.create', 'events.update', 'events.delete', 'events.publish', 'events.unpublish', 'create', 'edit', 'publish'],
+      isSystem: true,
+    },
+    {
+      id: 'career_manager',
+      name: 'Career Manager',
+      description: 'Jobs, internships, scholarships, and campus placement drive management.',
+      permissions: ['view', 'create', 'edit', 'delete', 'publish'],
+      isSystem: true,
+    },
+    {
+      id: 'college_manager',
+      name: 'College Manager',
+      description: 'College Explorer directory, courses, verification, and publication management.',
+      permissions: ['view', 'create', 'edit', 'delete', 'publish', 'approve'],
+      isSystem: true,
+    },
+    {
+      id: 'community_moderator',
+      name: 'Community Moderator',
+      description: 'Community guidelines, post/comment moderation, and safety report resolution.',
+      permissions: ['view', 'edit', 'approve', 'delete'],
       isSystem: true,
     },
     {
@@ -896,10 +971,17 @@ function createInitialDb(): SuperAdminDatabase {
       isSystem: true,
     },
     {
+      id: 'support_staff',
+      name: 'Support Staff',
+      description: 'Student support triage, ticket responses, and read-only user assistance.',
+      permissions: ['view', 'users.read', 'settings.read'],
+      isSystem: true,
+    },
+    {
       id: 'support_admin',
       name: 'Support Admin',
       description: 'Support Center ticket triage, student assistance replies, and issue status tracking.',
-      permissions: ['view', 'create', 'edit'],
+      permissions: ['view', 'create', 'edit', 'users.read'],
       isSystem: true,
     },
     {
@@ -1093,6 +1175,8 @@ function createInitialDb(): SuperAdminDatabase {
     ],
     appReleases: [],
     appReleaseAdoptions: [],
+    configVersion: 1,
+    contentVersion: 1,
     backups: [],
     retentionConfig: {
       auditLogDays: 365,
@@ -1108,10 +1192,119 @@ const superAdminStorage = new ModuleStorage<SuperAdminDatabase>(
   () => createInitialDb()
 );
 
+function bootstrapInitialSuperAdmin(db: SuperAdminDatabase): boolean {
+  const email = (process.env.SUPER_ADMIN_EMAIL || 'kumark04906@gmail.com').trim().toLowerCase();
+  const initialPassword = (process.env.SUPER_ADMIN_INITIAL_PASSWORD || '').trim();
+  if (!email || !initialPassword || initialPassword.length < 8) {
+    return false;
+  }
+  const existing = db.teamMembers.find((m) => m.email.toLowerCase() === email);
+  if (existing) {
+    return false;
+  }
+
+  const now = new Date().toISOString();
+  const id = `adm-owner-${crypto.randomBytes(4).toString('hex')}`;
+  const hashed = hashPassword(initialPassword);
+  const member: AdminTeamMember = {
+    id,
+    name: 'KAMPUS Super Admin',
+    email,
+    roleId: 'super_admin',
+    status: 'Active',
+    lastLoginAt: null,
+    createdAt: now,
+    mustChangePassword: true,
+  };
+  db.teamMembers.unshift(member);
+  db.credentials.unshift({ adminId: id, passwordSalt: hashed.salt, passwordHash: hashed.hash });
+  appendAudit(db, 'System Bootstrap', 'super_admin', 'INITIAL_SUPER_ADMIN_PROVISIONED', email, 'Success');
+
+  if (isDatabaseConnected()) {
+    void query(
+      `INSERT INTO admin_users (id, email, name, password_hash, password_salt, role_id, status, must_change_password)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT (email) DO NOTHING`,
+      [id, email, member.name, hashed.hash, hashed.salt, 'super_admin', 'Active', true]
+    ).catch(() => {});
+  }
+  return true;
+}
+
 function loadDb(): SuperAdminDatabase {
   const db = superAdminStorage.get();
-  if (!Array.isArray(db.appReleases)) db.appReleases = [];
-  if (!Array.isArray(db.appReleaseAdoptions)) db.appReleaseAdoptions = [];
+  let dirty = false;
+  if (!Array.isArray(db.appReleases)) {
+    db.appReleases = [];
+    dirty = true;
+  }
+  if (!Array.isArray(db.appReleaseAdoptions)) {
+    db.appReleaseAdoptions = [];
+    dirty = true;
+  }
+  if (!db.configVersion) {
+    db.configVersion = 1;
+    dirty = true;
+  }
+  if (!db.contentVersion) {
+    db.contentVersion = 1;
+    dirty = true;
+  }
+
+  // Ensure extended RBAC roles exist cleanly on pre-existing stores
+  const defaultRoleIds: Array<{ id: AdminRoleId; name: string; description: string; permissions: AdminPermission[]; isSystem: boolean }> = [
+    {
+      id: 'event_manager',
+      name: 'Event Manager',
+      description: 'Campus Life and Events creation, editing, publishing, unpublishing, and archival.',
+      permissions: ['view', 'events.create', 'events.update', 'events.delete', 'events.publish', 'events.unpublish', 'create', 'edit', 'publish'],
+      isSystem: true,
+    },
+    {
+      id: 'career_manager',
+      name: 'Career Manager',
+      description: 'Jobs, internships, scholarships, and campus placement drive management.',
+      permissions: ['view', 'create', 'edit', 'delete', 'publish'],
+      isSystem: true,
+    },
+    {
+      id: 'college_manager',
+      name: 'College Manager',
+      description: 'College Explorer directory, courses, verification, and publication management.',
+      permissions: ['view', 'create', 'edit', 'delete', 'publish', 'approve'],
+      isSystem: true,
+    },
+    {
+      id: 'community_moderator',
+      name: 'Community Moderator',
+      description: 'Community guidelines, post/comment moderation, and safety report resolution.',
+      permissions: ['view', 'edit', 'approve', 'delete'],
+      isSystem: true,
+    },
+    {
+      id: 'support_staff',
+      name: 'Support Staff',
+      description: 'Student support triage, ticket responses, and read-only user assistance.',
+      permissions: ['view', 'users.read', 'settings.read'],
+      isSystem: true,
+    },
+  ];
+  for (const r of defaultRoleIds) {
+    if (!db.roles.some((ex) => ex.id === r.id)) {
+      db.roles.push(r);
+      dirty = true;
+    }
+  }
+  const superRole = db.roles.find((r) => r.id === 'super_admin');
+  if (superRole && superRole.permissions.length < ALL_PERMISSIONS.length) {
+    superRole.permissions = [...ALL_PERMISSIONS];
+    dirty = true;
+  }
+
+  if (bootstrapInitialSuperAdmin(db)) {
+    dirty = true;
+  }
+
   const seededWebsiteConfig = db.websiteConfig?.updatedBy === 'System Seed';
   const hasLegacySeedPalette =
     db.websiteConfig?.primaryColor === '#2563EB' &&
@@ -1124,6 +1317,10 @@ function loadDb(): SuperAdminDatabase {
     db.websiteConfig.navyColor = '#092653';
     db.websiteConfig.accentColor = '#C9A44C';
     db.websiteConfig.updatedAt = new Date().toISOString();
+    dirty = true;
+  }
+
+  if (dirty) {
     saveDb(db);
   }
 
@@ -1183,6 +1380,9 @@ function verifySessionToken(db: SuperAdminDatabase, token: string): { session: A
 }
 
 function getEffectivePermissions(db: SuperAdminDatabase, member: AdminTeamMember): AdminPermission[] {
+  if (member.roleId === 'super_admin') {
+    return [...ALL_PERMISSIONS];
+  }
   if (member.roleId === 'custom' && Array.isArray(member.customPermissions)) {
     return member.customPermissions;
   }
@@ -1658,8 +1858,23 @@ function getSystemHealth(db: SuperAdminDatabase): SystemHealthSnapshot {
       message: `${e.email}: ${e.reason}`,
     }));
 
+  const pgConnected = isDatabaseConnected();
+  const storageWritable = ensureDir(MEDIA_DIR) && ensureDir(BACKUP_DIR);
+  const webDistReady = fs.existsSync(path.join(process.cwd(), 'dist', 'index.html'));
+  const geminiReady = Boolean(
+    process.env.GEMINI_API_KEY?.trim() &&
+    !process.env.GEMINI_API_KEY.includes('your_') &&
+    process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'
+  );
+  const openAiReady = Boolean(
+    process.env.OPENAI_API_KEY?.trim() &&
+    !process.env.OPENAI_API_KEY.includes('your_')
+  );
+  const clerkReady = Boolean(process.env.CLERK_SECRET_KEY);
+  const publishedReleasesCount = (db.appReleases || []).filter((r) => r.status === 'Published').length;
+
   return {
-    appStatus: 'Healthy',
+    appStatus: (pgConnected || existingDbFiles.length > 0) && storageWritable ? 'Healthy' : 'Degraded',
     backendUptimeSeconds: Math.round(process.uptime()),
     memoryRssMb: Math.round((mem.rss / (1024 * 1024)) * 10) / 10,
     memoryHeapUsedMb: Math.round((mem.heapUsed / (1024 * 1024)) * 10) / 10,
@@ -1667,10 +1882,48 @@ function getSystemHealth(db: SuperAdminDatabase): SystemHealthSnapshot {
     buildMode: process.env.NODE_ENV === 'production' ? 'Production' : 'Development',
     databaseFilesCount: existingDbFiles.length,
     databaseTotalBytes: totalBytes,
-    storageWritable: ensureDir(MEDIA_DIR) && ensureDir(BACKUP_DIR),
+    storageWritable,
     mediaCount: db.mediaAssets.length,
     recentErrors,
     checkedAt: new Date().toISOString(),
+    services: {
+      database: {
+        status: pgConnected ? 'Healthy' : existingDbFiles.length > 0 ? 'Degraded' : 'Unconfigured',
+        detail: pgConnected ? 'PostgreSQL connected and active' : `${existingDbFiles.length} local persistent JSON stores`,
+      },
+      api: {
+        status: 'Healthy',
+        detail: `Express API online (${Math.round(process.uptime())}s uptime)`,
+      },
+      webApplication: {
+        status: webDistReady || process.env.NODE_ENV !== 'production' ? 'Healthy' : 'Degraded',
+        detail: webDistReady ? 'Production Vite bundle present' : 'Vite dev middleware mode',
+      },
+      androidApp: {
+        status: 'Healthy',
+        detail: `${publishedReleasesCount} published Android release(s); API sync ready`,
+      },
+      authentication: {
+        status: clerkReady ? 'Healthy' : 'Degraded',
+        detail: clerkReady ? 'Clerk + Admin HMAC session verification active' : 'Local JWT/Admin session verification active',
+      },
+      fileStorage: {
+        status: storageWritable ? 'Healthy' : 'Degraded',
+        detail: storageWritable ? 'Uploads, media & backup directories writable' : 'Storage path unavailable',
+      },
+      notifications: {
+        status: 'Healthy',
+        detail: 'In-app WebSocket + Expo Push dispatcher ready',
+      },
+      aiServices: {
+        status: geminiReady || openAiReady ? 'Healthy' : 'Unconfigured',
+        detail: geminiReady ? 'Gemini API configured' : openAiReady ? 'OpenAI API configured' : 'AI provider keys not configured',
+      },
+      releaseService: {
+        status: 'Healthy',
+        detail: `Version registry online (${(db.appReleases || []).length} total releases)`,
+      },
+    },
   };
 }
 
@@ -1693,6 +1946,41 @@ export function registerSuperAdminBackend(app: Express): void {
       roleName: verified.member.roleId,
     };
   });
+
+  const PERMISSION_ALIASES: Record<string, string[]> = {
+    'events.create': ['create'],
+    'events.update': ['edit'],
+    'events.delete': ['delete'],
+    'events.publish': ['publish', 'approve'],
+    'events.unpublish': ['publish', 'edit'],
+    'modules.create': ['create', 'configure'],
+    'modules.update': ['configure', 'edit'],
+    'modules.delete': ['delete', 'configure'],
+    'modules.configure': ['configure'],
+    'homepage.update': ['edit'],
+    'homepage.publish': ['publish'],
+    'users.read': ['view'],
+    'users.update': ['manage_users', 'edit'],
+    'users.suspend': ['manage_users'],
+    'settings.read': ['view'],
+    'settings.update': ['configure'],
+    'releases.create': ['configure', 'create'],
+    'releases.publish': ['configure', 'publish'],
+    'releases.manage': ['configure'],
+    create: ['events.create', 'modules.create', 'releases.create'],
+    edit: ['events.update', 'homepage.update', 'users.update'],
+    delete: ['events.delete', 'modules.delete'],
+    publish: ['events.publish', 'homepage.publish', 'releases.publish'],
+    configure: ['modules.update', 'modules.configure', 'settings.update', 'releases.manage'],
+    manage_users: ['users.update', 'users.suspend'],
+  };
+
+  const hasPermission = (perms: AdminPermission[], required: AdminPermission, roleId: AdminRoleId): boolean => {
+    if (roleId === 'super_admin') return true;
+    if (perms.includes(required)) return true;
+    const fallbacks = PERMISSION_ALIASES[required] || [];
+    return fallbacks.some((alias) => perms.includes(alias as AdminPermission));
+  };
 
   const requireAdminAuth =
     (requiredPermission?: AdminPermission, requireSuperAdminOnly = false) =>
@@ -1717,7 +2005,7 @@ export function registerSuperAdminBackend(app: Express): void {
       }
 
       const perms = getEffectivePermissions(db, verified.member);
-      if (requiredPermission && !perms.includes(requiredPermission)) {
+      if (requiredPermission && !hasPermission(perms, requiredPermission, verified.member.roleId)) {
         appendAudit(db, verified.member.email, verified.member.roleId, `DENIED_PERMISSION:${requiredPermission}`, req.path, 'Denied');
         saveDb(db);
         return res.status(403).json({
@@ -1938,6 +2226,7 @@ export function registerSuperAdminBackend(app: Express): void {
     release.status = 'Published';
     release.publishedAt = new Date().toISOString();
     release.publishedBy = String((req as any).adminMember.email);
+    bumpPlatformVersion(db, 'config');
     appendAudit(db, release.publishedBy, 'super_admin', 'PUBLISH_ANDROID_RELEASE', release.versionName, 'Success');
     saveDb(db);
     return res.json({ release });
@@ -1949,9 +2238,23 @@ export function registerSuperAdminBackend(app: Express): void {
     if (!release) return res.status(404).json({ code: 'RELEASE_NOT_FOUND', message: 'Release not found.' });
     if (release.status !== 'Published') return res.status(409).json({ code: 'RELEASE_NOT_PUBLISHED', message: 'Only published releases can be unpublished.' });
     release.status = 'Unpublished';
+    bumpPlatformVersion(db, 'config');
     appendAudit(db, String((req as any).adminMember.email), 'super_admin', 'UNPUBLISH_ANDROID_RELEASE', release.versionName, 'Success');
     saveDb(db);
     return res.json({ release });
+  });
+
+  app.delete('/api/admin/app-releases/:releaseId', requireAdminAuth(undefined, true), (req: Request, res: Response) => {
+    const db = loadDb();
+    const release = db.appReleases.find((item) => item.id === req.params.releaseId);
+    if (!release) return res.status(404).json({ code: 'RELEASE_NOT_FOUND', message: 'Release not found.' });
+    if (release.status === 'Published') {
+      return res.status(409).json({ code: 'CANNOT_DELETE_PUBLISHED_RELEASE', message: 'Unpublish an active release before deleting it.' });
+    }
+    db.appReleases = db.appReleases.filter((item) => item.id !== req.params.releaseId);
+    appendAudit(db, String((req as any).adminMember.email), 'super_admin', 'DELETE_ANDROID_RELEASE', release.versionName, 'Success');
+    saveDb(db);
+    return res.json({ ok: true, deletedId: req.params.releaseId });
   });
 
   // =========================================================
@@ -1959,25 +2262,44 @@ export function registerSuperAdminBackend(app: Express): void {
   // =========================================================
   app.get('/api/public/site-config', (_req: Request, res: Response) => {
     const db = loadDb();
-    const now = new Date().toISOString().slice(0, 10);
+    const nowIso = new Date().toISOString();
+    const now = nowIso.slice(0, 10);
+
+    // Promote any Scheduled CMS pages whose scheduledPublishAt timestamp has arrived
+    let promoted = false;
+    for (const p of db.pages) {
+      if (p.status === 'Scheduled' && p.scheduledPublishAt && p.scheduledPublishAt <= nowIso) {
+        p.status = 'Published';
+        p.publishedAt = p.publishedAt || nowIso;
+        promoted = true;
+      }
+    }
+    if (promoted) {
+      bumpPlatformVersion(db, 'content');
+      saveDb(db);
+    }
+
     const activeAds = db.ads.filter((ad) => ad.status === 'Active' && (!ad.endDate || ad.endDate >= now));
     const payload: PublicPlatformConfig = {
       website: db.websiteConfig,
       homepageSections: [...db.homepagePublished].sort((a, b) => a.order - b.order),
       navigation: db.navigation,
-      features: db.features.map((f) => ({
-        id: f.id,
-        name: f.name,
-        description: f.description,
-        iconName: f.iconName,
-        category: f.category,
-        route: f.route,
-        enabled: f.enabled,
-        visible: f.visible,
-        maintenanceMode: f.maintenanceMode,
-        maintenanceMessage: f.maintenanceMessage,
-        accessPermission: f.accessPermission,
-      })),
+      features: db.features
+        .filter((f) => !f.archived)
+        .map((f) => ({
+          id: f.id,
+          name: f.name,
+          description: f.description,
+          iconName: f.iconName,
+          category: f.category,
+          route: f.route,
+          enabled: f.enabled,
+          visible: f.visible,
+          maintenanceMode: f.maintenanceMode,
+          maintenanceMessage: f.maintenanceMessage,
+          accessPermission: f.accessPermission,
+          archived: Boolean(f.archived),
+        })),
       ads: activeAds,
       pages: db.pages
         .filter((p) => p.status === 'Published')
@@ -1989,6 +2311,11 @@ export function registerSuperAdminBackend(app: Express): void {
           status: p.status,
           visibility: p.visibility,
         })),
+      version: {
+        configVersion: db.configVersion || 1,
+        contentVersion: db.contentVersion || 1,
+        updatedAt: db.websiteConfig.updatedAt,
+      },
     };
     res.json(payload);
   });
@@ -2044,8 +2371,83 @@ export function registerSuperAdminBackend(app: Express): void {
   });
 
   // =========================================================
-  // ADMIN AUTHENTICATION & SESSIONS
+  // ADMIN AUTHENTICATION, BOOTSTRAP & SESSIONS
   // =========================================================
+  app.post('/api/admin/bootstrap', async (req: Request, res: Response) => {
+    const expectedPasskey = (process.env.SUPER_ADMIN_BOOTSTRAP_PASSKEY || '').trim();
+    const providedPasskey = String(req.header('X-Bootstrap-Passkey') || req.body?.passkey || '').trim();
+    if (!expectedPasskey || !providedPasskey) {
+      return res.status(403).json({ code: 'BOOTSTRAP_FORBIDDEN', message: 'Valid bootstrap authorization passkey is required.' });
+    }
+    const a = Buffer.from(providedPasskey);
+    const b = Buffer.from(expectedPasskey);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return res.status(403).json({ code: 'BOOTSTRAP_FORBIDDEN', message: 'Invalid bootstrap authorization passkey.' });
+    }
+
+    const db = loadDb();
+    const targetEmail = String(req.body?.email || process.env.SUPER_ADMIN_EMAIL || 'kumark04906@gmail.com')
+      .trim()
+      .toLowerCase();
+    if (!targetEmail.includes('@')) {
+      return res.status(400).json({ code: 'INVALID_EMAIL', message: 'Valid Super Admin email is required.' });
+    }
+
+    // One-time guard: fail closed with 409 if this Super Admin or any primary super_admin already exists
+    const existingMember = db.teamMembers.find(
+      (m) => m.email.toLowerCase() === targetEmail || (m.roleId === 'super_admin' && m.email.toLowerCase() === 'kumark04906@gmail.com')
+    );
+    if (existingMember) {
+      return res.status(409).json({
+        code: 'SUPER_ADMIN_ALREADY_PROVISIONED',
+        message: 'Initial Super Admin account has already been provisioned.',
+      });
+    }
+
+    const password = String(req.body?.password || process.env.SUPER_ADMIN_INITIAL_PASSWORD || '').trim();
+    if (password.length < 8) {
+      return res.status(400).json({ code: 'WEAK_PASSWORD', message: 'Super Admin password must be at least 8 characters.' });
+    }
+
+    const now = new Date().toISOString();
+    const id = `adm-owner-${crypto.randomBytes(4).toString('hex')}`;
+    const hashed = hashPassword(password);
+    const mustChangePassword = Boolean(req.body?.forcePasswordChange ?? !req.body?.password);
+    const member: AdminTeamMember = {
+      id,
+      name: String(req.body?.name || 'KAMPUS Super Admin').trim(),
+      email: targetEmail,
+      roleId: 'super_admin',
+      status: 'Active',
+      mustChangePassword,
+      lastLoginAt: null,
+      createdAt: now,
+    };
+
+    db.teamMembers.push(member);
+    db.credentials.push({ adminId: id, passwordSalt: hashed.salt, passwordHash: hashed.hash });
+    appendAudit(db, targetEmail, 'super_admin', 'BOOTSTRAP_SUPER_ADMIN', targetEmail, 'Success');
+    saveDb(db);
+
+    if (isDatabaseConnected()) {
+      try {
+        await query(
+          `INSERT INTO admin_users (id, email, name, password_hash, password_salt, role_id, status, must_change_password)
+           VALUES ($1, $2, $3, $4, $5, 'super_admin', 'Active', $6)
+           ON CONFLICT (email) DO NOTHING`,
+          [id, targetEmail, member.name, hashed.hash, hashed.salt, mustChangePassword]
+        );
+      } catch (err: any) {
+        console.warn('[Bootstrap PG Admin Sync Notice]:', err.message);
+      }
+    }
+
+    return res.status(201).json({
+      ok: true,
+      admin: { id: member.id, email: member.email, name: member.name, roleId: member.roleId, status: member.status, mustChangePassword },
+    });
+  });
+
   app.post('/api/admin/auth/login', async (req: Request, res: Response) => {
     const db = loadDb();
     const email = String(req.body?.email || '').trim().toLowerCase();
@@ -2060,7 +2462,7 @@ export function registerSuperAdminBackend(app: Express): void {
     if (isDatabaseConnected()) {
       try {
         const pgAdmin = await query(
-          'SELECT id, email, name, password_hash, password_salt, role_id, status FROM admin_users WHERE email = $1',
+          'SELECT id, email, name, password_hash, password_salt, role_id, status, COALESCE(must_change_password, false) AS must_change_password FROM admin_users WHERE email = $1',
           [email]
         );
         if (pgAdmin.rows.length > 0) {
@@ -2072,9 +2474,12 @@ export function registerSuperAdminBackend(app: Express): void {
               name: row.name,
               roleId: row.role_id,
               status: row.status,
+              mustChangePassword: Boolean(row.must_change_password),
               createdAt: new Date().toISOString(),
               lastLoginAt: null,
             };
+          } else if (row.must_change_password !== undefined) {
+            member.mustChangePassword = Boolean(member.mustChangePassword || row.must_change_password);
           }
           if (row.password_hash && row.password_salt) {
             cred = {
@@ -2172,6 +2577,7 @@ export function registerSuperAdminBackend(app: Express): void {
       roleName: roleDef?.name || member.roleId,
       permissions,
       session,
+      mustChangePassword: Boolean(member.mustChangePassword),
     });
   });
 
@@ -2184,7 +2590,46 @@ export function registerSuperAdminBackend(app: Express): void {
       roleName: roleDef?.name || member.roleId,
       permissions: (req as any).adminPermissions,
       session: (req as any).adminSession,
+      mustChangePassword: Boolean(member.mustChangePassword),
     });
+  });
+
+  app.post('/api/admin/auth/change-password', requireAdminAuth(), async (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const currentPassword = String(req.body?.currentPassword || '');
+    const newPassword = String(req.body?.newPassword || '');
+    if (!currentPassword || newPassword.length < 8) {
+      return res.status(400).json({ code: 'INVALID_PASSWORD_PAYLOAD', message: 'Current password and new password (min 8 chars) are required.' });
+    }
+    if (currentPassword === newPassword) {
+      return res.status(400).json({ code: 'PASSWORD_UNCHANGED', message: 'New password must be different from your current password.' });
+    }
+
+    const cred = db.credentials.find((c) => c.adminId === member.id);
+    if (!cred || !verifyPassword(currentPassword, cred.passwordSalt, cred.passwordHash)) {
+      return res.status(401).json({ code: 'INVALID_CURRENT_PASSWORD', message: 'Current password is incorrect.' });
+    }
+
+    const nextHashed = hashPassword(newPassword);
+    cred.passwordSalt = nextHashed.salt;
+    cred.passwordHash = nextHashed.hash;
+    member.mustChangePassword = false;
+    appendAudit(db, member.email, member.roleId, 'CHANGE_ADMIN_PASSWORD', member.email, 'Success');
+    saveDb(db);
+
+    if (isDatabaseConnected()) {
+      try {
+        await query(
+          'UPDATE admin_users SET password_hash = $1, password_salt = $2, must_change_password = false, updated_at = NOW() WHERE id = $3 OR email = $4',
+          [nextHashed.hash, nextHashed.salt, member.id, member.email]
+        );
+      } catch (err: any) {
+        console.warn('[PG Password Change Sync Notice]:', err.message);
+      }
+    }
+
+    return res.json({ ok: true, mustChangePassword: false });
   });
 
   app.post('/api/admin/auth/logout', requireAdminAuth(), (req: Request, res: Response) => {
@@ -2206,9 +2651,10 @@ export function registerSuperAdminBackend(app: Express): void {
     const users = aggregateUnifiedUsers(db);
     const content = aggregateUnifiedContent(db);
     const tickets = aggregateSupportTickets(db);
-    const eventsDb = safeReadJson<any>(STORE_PATHS.eventsClubs) || {};
-     const collegesDb = safeReadJson<any>(STORE_PATHS.collegeExplorer) || {};
-     const careerDb = safeReadJson<any>(STORE_PATHS.career) || {};
+    const eventsDb = readModuleStore<any>('events_clubs', STORE_PATHS.eventsClubs, {});
+    const collegesDb = readModuleStore<any>('college_explorer', STORE_PATHS.collegeExplorer, {});
+    const careerDb = readModuleStore<any>('career', STORE_PATHS.career, {});
+    const marketDb = readModuleStore<any>('market', STORE_PATHS.market, {});
     const usageMap = computeFeatureUsageMap(db);
 
     const nowMs = Date.now();
@@ -2216,15 +2662,24 @@ export function registerSuperAdminBackend(app: Express): void {
     const newRegistrations = users.filter((u) => nowMs - new Date(u.registeredAt).getTime() <= sevenDaysMs).length;
     const suspendedUsers = users.filter((u) => u.accountStatus === 'Suspended').length;
     const activeUsers = users.filter((u) => u.accountStatus === 'Active').length;
-    const activeFeatures = db.features.filter((f) => f.enabled && !f.maintenanceMode).length;
+    const activeFeatures = db.features.filter((f) => f.enabled && !f.maintenanceMode && !f.archived).length;
     const pendingReports = tickets.filter((t) => (t.type === 'Content Report' || t.type === 'Safety Report') && t.status !== 'Resolved' && t.status !== 'Closed').length;
     const openSupportTickets = tickets.filter((t) => t.status !== 'Resolved' && t.status !== 'Closed').length;
+
+    const opportunities = Array.isArray(careerDb.opportunities) ? careerDb.opportunities : [];
+    const totalInternships = opportunities.filter((o: any) =>
+      String(o.opportunityType || '').toLowerCase().includes('intern')
+    ).length;
+    const publishedEvents = (eventsDb.events || []).filter(
+      (ev: any) => !['Draft', 'Pending Approval', 'Unpublished', 'Archived'].includes(ev.status)
+    ).length;
 
     const featureBreakdown = db.features.map((f) => ({
       id: f.id,
       name: f.name,
       category: f.category,
       enabled: f.enabled,
+      archived: Boolean(f.archived),
       recordsCount: usageMap[f.id] || 0,
     }));
 
@@ -2240,10 +2695,13 @@ export function registerSuperAdminBackend(app: Express): void {
         suspendedUsers,
         totalPublishedContent: content.filter((c) => c.status === 'Published' || c.status === 'Featured').length,
         totalActiveFeatures: activeFeatures,
-        totalFeatures: db.features.length,
+        totalFeatures: db.features.filter((f) => !f.archived).length,
         totalEvents: (eventsDb.events || []).length,
+        publishedEvents,
         totalColleges: (collegesDb.colleges || []).length,
-        totalJobPostings: (careerDb.opportunities || []).length,
+        totalJobPostings: opportunities.length,
+        totalInternships,
+        totalListings: (marketDb.listings || []).length,
         pendingReports,
         pendingSupportTickets: openSupportTickets,
       },
@@ -2381,6 +2839,12 @@ export function registerSuperAdminBackend(app: Express): void {
         openTickets: tickets.filter((t) => t.status === 'Open' || t.status === 'In Progress').length,
         resolvedTickets: tickets.filter((t) => t.status === 'Resolved' || t.status === 'Closed').length,
       },
+      appReleaseSummary: {
+        totalReleases: db.appReleases.length,
+        publishedReleases: db.appReleases.filter((r) => r.status === 'Published').length,
+        latestVersion: db.appReleases.filter((r) => r.status === 'Published').sort((a, b) => b.versionCode - a.versionCode)[0]?.versionName || null,
+        adoptionsCount: db.appReleaseAdoptions.length,
+      },
     });
   });
 
@@ -2397,8 +2861,8 @@ export function registerSuperAdminBackend(app: Express): void {
       }
     }
     for (const f of db.features) {
-      if (f.name.toLowerCase().includes(q) || f.description.toLowerCase().includes(q)) {
-        results.push({ kind: 'Feature', id: f.id, title: f.name, subtitle: `${f.enabled ? 'Enabled' : 'Disabled'} · ${f.category}`, section: 'features' });
+      if (f.name.toLowerCase().includes(q) || f.description.toLowerCase().includes(q) || f.category.toLowerCase().includes(q)) {
+        results.push({ kind: 'Module', id: f.id, title: f.name, subtitle: `${f.archived ? 'Archived' : f.enabled ? 'Enabled' : 'Disabled'} · ${f.category}`, section: 'features' });
       }
     }
     for (const p of db.pages) {
@@ -2409,6 +2873,16 @@ export function registerSuperAdminBackend(app: Express): void {
     for (const s of db.homepageDraft) {
       if (s.label.toLowerCase().includes(q) || s.heading.toLowerCase().includes(q)) {
         results.push({ kind: 'Homepage Section', id: s.id, title: s.label, subtitle: s.heading, section: 'homepage' });
+      }
+    }
+    for (const r of db.academicResources) {
+      if (r.title.toLowerCase().includes(q) || r.subjectCode.toLowerCase().includes(q) || r.category.toLowerCase().includes(q)) {
+        results.push({ kind: 'Study Resource', id: r.id, title: r.title, subtitle: `${r.subjectCode} · ${r.status}`, section: 'academic' });
+      }
+    }
+    for (const rel of db.appReleases) {
+      if (rel.title.toLowerCase().includes(q) || rel.versionName.toLowerCase().includes(q)) {
+        results.push({ kind: 'Android Release', id: rel.id, title: `${rel.title} (${rel.versionName})`, subtitle: `${rel.status} · Code ${rel.versionCode}`, section: 'app-releases' });
       }
     }
     for (const m of db.mediaAssets) {
@@ -2423,7 +2897,7 @@ export function registerSuperAdminBackend(app: Express): void {
           id: c.id,
           title: c.title,
           subtitle: `${c.status} · ${c.author}`,
-          section: c.module === 'College Explorer' ? 'colleges' : c.module === 'Events' ? 'events' : c.module === 'Marketplace' ? 'marketplace' : 'content',
+          section: c.module === 'College Explorer' ? 'colleges' : c.module === 'Events' ? 'events' : c.module === 'Marketplace' ? 'marketplace' : c.module === 'Career' ? 'events' : 'content',
         });
       }
     }
@@ -2468,6 +2942,7 @@ export function registerSuperAdminBackend(app: Express): void {
       snapshot: next,
     });
     db.websiteVersions = db.websiteVersions.slice(0, 30);
+    bumpPlatformVersion(db, 'config');
     appendAudit(db, member.email, member.roleId, 'UPDATE_WEBSITE_CONFIG', 'Website Control Center', 'Success', {
       siteActive: next.siteActive,
       maintenanceMode: next.maintenanceMode,
@@ -2488,6 +2963,7 @@ export function registerSuperAdminBackend(app: Express): void {
       updatedAt: new Date().toISOString(),
       updatedBy: `${member.email} (restored)`,
     };
+    bumpPlatformVersion(db, 'config');
     appendAudit(db, member.email, member.roleId, 'RESTORE_WEBSITE_VERSION', ver.id, 'Success');
     saveDb(db);
     res.json({ config: db.websiteConfig, versions: db.websiteVersions });
@@ -2535,6 +3011,7 @@ export function registerSuperAdminBackend(app: Express): void {
       sections: JSON.parse(JSON.stringify(sections)),
     });
     db.homepageVersions = db.homepageVersions.slice(0, 25);
+    bumpPlatformVersion(db, 'both');
     appendAudit(db, member.email, member.roleId, 'PUBLISH_HOMEPAGE', 'Live Student Homepage', 'Success', { note });
     saveDb(db);
     res.json({ draft: db.homepageDraft, published: db.homepagePublished, versions: db.homepageVersions });
@@ -2547,6 +3024,7 @@ export function registerSuperAdminBackend(app: Express): void {
     if (!ver) return res.status(404).json({ message: 'Homepage version not found.' });
     db.homepageDraft = JSON.parse(JSON.stringify(ver.sections));
     db.homepagePublished = JSON.parse(JSON.stringify(ver.sections));
+    bumpPlatformVersion(db, 'both');
     appendAudit(db, member.email, member.roleId, 'RESTORE_HOMEPAGE_VERSION', ver.id, 'Success');
     saveDb(db);
     res.json({ draft: db.homepageDraft, published: db.homepagePublished, versions: db.homepageVersions });
@@ -2680,22 +3158,76 @@ export function registerSuperAdminBackend(app: Express): void {
       ...incoming,
       updatedAt: new Date().toISOString(),
     };
+    bumpPlatformVersion(db, 'config');
     appendAudit(db, member.email, member.roleId, 'UPDATE_NAVIGATION', 'Global Site Navigation', 'Success');
     saveDb(db);
     res.json({ navigation: db.navigation });
   });
 
   // =========================================================
-  // 21-MODULE FEATURE MANAGEMENT CENTER
+  // DYNAMIC MODULE REGISTRY & FEATURE MANAGEMENT CENTER
   // =========================================================
-  app.get('/api/admin/features', requireAdminAuth('view'), (_req: Request, res: Response) => {
+  const handleGetFeatures = (_req: Request, res: Response) => {
     const db = loadDb();
     const usage = computeFeatureUsageMap(db);
     const enriched = db.features.map((f) => ({ ...f, usageCount: usage[f.id] || 0 }));
-    res.json({ features: enriched });
-  });
+    res.json({ features: enriched, modules: enriched });
+  };
+  app.get('/api/admin/features', requireAdminAuth('view'), handleGetFeatures);
+  app.get('/api/admin/modules', requireAdminAuth('view'), handleGetFeatures);
 
-  app.put('/api/admin/features/:id', requireAdminAuth('configure'), (req: Request, res: Response) => {
+  const handleCreateFeature = (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const b = (req.body || {}) as Partial<ManagedFeatureConfig>;
+    const rawId = String(b.id || b.name || '').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '');
+    const name = String(b.name || '').trim();
+    if (!name || !rawId) {
+      return res.status(400).json({ message: 'Module name and valid identifier are required.' });
+    }
+    if (db.features.some((f) => f.id === rawId)) {
+      return res.status(409).json({ message: `A module with id "${rawId}" already exists.` });
+    }
+    const nextNumber = Math.max(0, ...db.features.map((f) => f.number || 0)) + 1;
+    const mod: ManagedFeatureConfig = {
+      id: rawId,
+      number: nextNumber,
+      name,
+      description: String(b.description || `${name} platform module`).trim(),
+      iconName: String(b.iconName || 'Layers'),
+      category: (b.category || 'Productivity') as ManagedFeatureConfig['category'],
+      route: String(b.route || `/module/${rawId}`),
+      imageUrl: b.imageUrl ? String(b.imageUrl) : undefined,
+      enabled: b.enabled ?? true,
+      visible: b.visible ?? true,
+      maintenanceMode: Boolean(b.maintenanceMode),
+      maintenanceMessage: String(b.maintenanceMessage || `${name} is undergoing scheduled maintenance.`),
+      archived: false,
+      isCustom: true,
+      usageCount: 0,
+      accessPermission: b.accessPermission || 'all',
+      limits: {
+        maxItemsPerDay: Number(b.limits?.maxItemsPerDay || 25),
+        maxUploadSizeMb: Number(b.limits?.maxUploadSizeMb || 5),
+      },
+      featureSettings: b.featureSettings || {},
+      history: [{
+        id: `fhist-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        actor: member.email,
+        summary: 'Registered custom module',
+      }],
+    };
+    db.features.push(mod);
+    bumpPlatformVersion(db, 'config');
+    appendAudit(db, member.email, member.roleId, 'CREATE_MODULE', mod.name, 'Success');
+    saveDb(db);
+    return res.status(201).json({ feature: { ...mod, usageCount: 0 }, module: { ...mod, usageCount: 0 } });
+  };
+  app.post('/api/admin/features', requireAdminAuth('modules.create'), handleCreateFeature);
+  app.post('/api/admin/modules', requireAdminAuth('modules.create'), handleCreateFeature);
+
+  const handleUpdateFeature = (req: Request, res: Response) => {
     const db = loadDb();
     const member = (req as any).adminMember as AdminTeamMember;
     const idx = db.features.findIndex((f) => f.id === req.params.id);
@@ -2710,6 +3242,9 @@ export function registerSuperAdminBackend(app: Express): void {
     if (patch.maintenanceMode !== undefined && patch.maintenanceMode !== prev.maintenanceMode) {
       summaryParts.push(patch.maintenanceMode ? 'Enabled maintenance mode' : 'Cleared maintenance mode');
     }
+    if (patch.archived !== undefined && patch.archived !== prev.archived) {
+      summaryParts.push(patch.archived ? 'Archived module' : 'Restored module');
+    }
     if (patch.name && patch.name !== prev.name) summaryParts.push(`Renamed to ${patch.name}`);
     if (patch.accessPermission && patch.accessPermission !== prev.accessPermission) {
       summaryParts.push(`Access -> ${patch.accessPermission}`);
@@ -2720,8 +3255,8 @@ export function registerSuperAdminBackend(app: Express): void {
       ...prev,
       ...patch,
       id: prev.id,
-      number: prev.number,
-      route: prev.route,
+      number: patch.number ?? prev.number,
+      route: prev.isCustom && patch.route ? patch.route : prev.route,
       history: [
         {
           id: `fhist-${Date.now()}`,
@@ -2733,14 +3268,69 @@ export function registerSuperAdminBackend(app: Express): void {
       ].slice(0, 30),
     };
     db.features[idx] = updated;
+    bumpPlatformVersion(db, 'config');
     appendAudit(db, member.email, member.roleId, 'UPDATE_FEATURE_CONFIG', updated.name, 'Success', {
       enabled: updated.enabled,
       maintenanceMode: updated.maintenanceMode,
+      archived: Boolean(updated.archived),
     });
     saveDb(db);
     const usage = computeFeatureUsageMap(db);
     res.json({ feature: { ...updated, usageCount: usage[updated.id] || 0 } });
-  });
+  };
+  app.put('/api/admin/features/:id', requireAdminAuth('configure'), handleUpdateFeature);
+  app.put('/api/admin/modules/:id', requireAdminAuth('modules.update'), handleUpdateFeature);
+
+  const handleDeleteFeature = (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const idx = db.features.findIndex((f) => f.id === req.params.id);
+    if (idx === -1) return res.status(404).json({ message: 'Module not found.' });
+    const target = db.features[idx];
+    const hardDelete = req.query.hard === 'true' && target.isCustom;
+
+    if (hardDelete) {
+      db.features = db.features.filter((f) => f.id !== req.params.id);
+    } else {
+      target.archived = true;
+      target.enabled = false;
+      target.visible = false;
+      target.history.unshift({
+        id: `fhist-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        actor: member.email,
+        summary: 'Archived module',
+      });
+    }
+    bumpPlatformVersion(db, 'config');
+    appendAudit(db, member.email, member.roleId, hardDelete ? 'DELETE_MODULE' : 'ARCHIVE_MODULE', target.name, 'Success');
+    saveDb(db);
+    return res.json({ ok: true, id: target.id, archived: !hardDelete });
+  };
+  app.delete('/api/admin/features/:id', requireAdminAuth('modules.delete'), handleDeleteFeature);
+  app.delete('/api/admin/modules/:id', requireAdminAuth('modules.delete'), handleDeleteFeature);
+
+  const handleRestoreFeature = (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const target = db.features.find((f) => f.id === req.params.id);
+    if (!target) return res.status(404).json({ message: 'Module not found.' });
+    target.archived = false;
+    target.enabled = true;
+    target.visible = true;
+    target.history.unshift({
+      id: `fhist-${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      actor: member.email,
+      summary: 'Restored module from archive',
+    });
+    bumpPlatformVersion(db, 'config');
+    appendAudit(db, member.email, member.roleId, 'RESTORE_MODULE', target.name, 'Success');
+    saveDb(db);
+    return res.json({ ok: true, feature: target, module: target });
+  };
+  app.post('/api/admin/features/:id/restore', requireAdminAuth('modules.update'), handleRestoreFeature);
+  app.post('/api/admin/modules/:id/restore', requireAdminAuth('modules.update'), handleRestoreFeature);
 
   // =========================================================
   // USER & ACCOUNT MANAGEMENT
@@ -2961,6 +3551,31 @@ export function registerSuperAdminBackend(app: Express): void {
       const idx = db.academicResources.findIndex((r) => r.id === rec.id);
       if (idx >= 0) db.academicResources[idx] = rec;
       else db.academicResources.unshift(rec);
+
+      // Sync published resources into Study Hub ModuleStorage
+      const studyDb = readModuleStore<any>('studyhub', STORE_PATHS.studyhub, { notes: [], materials: [], assignments: [], plannerSessions: [], questions: [], quizAttempts: [] });
+      studyDb.materials = Array.isArray(studyDb.materials) ? studyDb.materials : [];
+      const matIdx = studyDb.materials.findIndex((m: any) => m.id === rec.id);
+      const isPublished = rec.status === 'Approved';
+      const syncedMaterial = {
+        id: rec.id,
+        userId: isPublished ? 'global_sample' : 'admin_draft',
+        title: rec.title,
+        subject: payload.subject || rec.subjectCode,
+        fileName: payload.fileName || `${rec.title.replace(/[^a-zA-Z0-9._-]+/g, '_')}.pdf`,
+        fileType: payload.fileType || 'PDF',
+        fileSize: payload.fileSize || '1.2 MB',
+        fileUri: payload.fileUri || payload.url || '',
+        description: payload.description || `${rec.category} · ${rec.subjectCode}`,
+        isPublic: isPublished,
+        downloads: matIdx >= 0 ? (studyDb.materials[matIdx].downloads || 0) : 0,
+        createdAt: rec.createdAt,
+        updatedAt: new Date().toISOString(),
+      };
+      if (matIdx >= 0) studyDb.materials[matIdx] = { ...studyDb.materials[matIdx], ...syncedMaterial };
+      else studyDb.materials.unshift(syncedMaterial);
+      saveModuleStore('studyhub', STORE_PATHS.studyhub, studyDb);
+      bumpPlatformVersion(db, 'content');
       appendAudit(db, member.email, member.roleId, 'UPSERT_STUDY_RESOURCE', rec.title, 'Success');
     } else if (kind === 'streams') {
       const name = String(payload.name || '').trim();
@@ -2984,7 +3599,15 @@ export function registerSuperAdminBackend(app: Express): void {
     const { kind, id } = req.params;
     if (kind === 'subjects') db.academicSubjects = db.academicSubjects.filter((s) => s.id !== id);
     if (kind === 'courses') db.academicCourses = db.academicCourses.filter((c) => c.id !== id);
-    if (kind === 'resources') db.academicResources = db.academicResources.filter((r) => r.id !== id);
+    if (kind === 'resources') {
+      db.academicResources = db.academicResources.filter((r) => r.id !== id);
+      const studyDb = readModuleStore<any>('studyhub', STORE_PATHS.studyhub, { materials: [] });
+      if (Array.isArray(studyDb.materials)) {
+        studyDb.materials = studyDb.materials.filter((m: any) => m.id !== id);
+        saveModuleStore('studyhub', STORE_PATHS.studyhub, studyDb);
+      }
+      bumpPlatformVersion(db, 'content');
+    }
     appendAudit(db, member.email, member.roleId, `DELETE_ACADEMIC_${kind.toUpperCase()}`, id, 'Success');
     saveDb(db);
     res.json({
@@ -2993,6 +3616,107 @@ export function registerSuperAdminBackend(app: Express): void {
       resources: db.academicResources,
       streams: db.academicStreams,
     });
+  });
+
+  app.get('/api/admin/study-resources', requireAdminAuth('view'), (_req: Request, res: Response) => {
+    const db = loadDb();
+    const studyDb = readModuleStore<any>('studyhub', STORE_PATHS.studyhub, { materials: [] });
+    res.json({
+      resources: db.academicResources,
+      materials: studyDb.materials || [],
+      subjects: db.academicSubjects,
+    });
+  });
+
+  app.post('/api/admin/study-resources', requireAdminAuth('create'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const p = req.body || {};
+    const title = String(p.title || '').trim();
+    if (!title) return res.status(400).json({ message: 'Resource title is required.' });
+    const now = new Date().toISOString();
+    const id = String(p.id || `res-${Date.now()}`);
+    const status = p.status || 'Approved';
+    const rec: AcademicResourceRecord = {
+      id,
+      title,
+      subjectCode: String(p.subjectCode || p.subject || 'CS-301'),
+      category: p.category || 'Notes',
+      status,
+      uploadedBy: p.uploadedBy || member.name,
+      createdAt: now,
+    };
+    const idx = db.academicResources.findIndex((r) => r.id === id);
+    if (idx >= 0) db.academicResources[idx] = rec;
+    else db.academicResources.unshift(rec);
+
+    const studyDb = readModuleStore<any>('studyhub', STORE_PATHS.studyhub, { notes: [], materials: [], assignments: [], plannerSessions: [], questions: [], quizAttempts: [] });
+    studyDb.materials = Array.isArray(studyDb.materials) ? studyDb.materials : [];
+    const isPublished = status === 'Approved';
+    const mat = {
+      id,
+      userId: isPublished ? 'global_sample' : 'admin_draft',
+      title,
+      subject: String(p.subject || rec.subjectCode),
+      fileName: String(p.fileName || `${title.replace(/[^a-zA-Z0-9._-]+/g, '_')}.pdf`),
+      fileType: String(p.fileType || 'PDF'),
+      fileSize: String(p.fileSize || '1.4 MB'),
+      fileUri: String(p.fileUri || p.url || ''),
+      description: String(p.description || `${rec.category} · ${rec.subjectCode}`),
+      isPublic: isPublished,
+      downloads: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const mIdx = studyDb.materials.findIndex((m: any) => m.id === id);
+    if (mIdx >= 0) studyDb.materials[mIdx] = { ...studyDb.materials[mIdx], ...mat };
+    else studyDb.materials.unshift(mat);
+
+    saveModuleStore('studyhub', STORE_PATHS.studyhub, studyDb);
+    bumpPlatformVersion(db, 'content');
+    appendAudit(db, member.email, member.roleId, 'CREATE_STUDY_RESOURCE', title, 'Success');
+    saveDb(db);
+    return res.status(201).json({ resource: rec, material: mat });
+  });
+
+  app.post('/api/admin/study-resources/:id/publish', requireAdminAuth('publish'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const rec = db.academicResources.find((r) => r.id === req.params.id);
+    if (!rec) return res.status(404).json({ message: 'Study resource not found.' });
+    rec.status = 'Approved';
+    const studyDb = readModuleStore<any>('studyhub', STORE_PATHS.studyhub, { materials: [] });
+    const mat = (studyDb.materials || []).find((m: any) => m.id === rec.id);
+    if (mat) {
+      mat.isPublic = true;
+      mat.userId = 'global_sample';
+      mat.updatedAt = new Date().toISOString();
+      saveModuleStore('studyhub', STORE_PATHS.studyhub, studyDb);
+    }
+    bumpPlatformVersion(db, 'content');
+    appendAudit(db, member.email, member.roleId, 'PUBLISH_STUDY_RESOURCE', rec.title, 'Success');
+    saveDb(db);
+    return res.json({ resource: rec });
+  });
+
+  app.post('/api/admin/study-resources/:id/unpublish', requireAdminAuth('publish'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const rec = db.academicResources.find((r) => r.id === req.params.id);
+    if (!rec) return res.status(404).json({ message: 'Study resource not found.' });
+    rec.status = 'Pending Approval';
+    const studyDb = readModuleStore<any>('studyhub', STORE_PATHS.studyhub, { materials: [] });
+    const mat = (studyDb.materials || []).find((m: any) => m.id === rec.id);
+    if (mat) {
+      mat.isPublic = false;
+      mat.userId = 'admin_draft';
+      mat.updatedAt = new Date().toISOString();
+      saveModuleStore('studyhub', STORE_PATHS.studyhub, studyDb);
+    }
+    bumpPlatformVersion(db, 'content');
+    appendAudit(db, member.email, member.roleId, 'UNPUBLISH_STUDY_RESOURCE', rec.title, 'Success');
+    saveDb(db);
+    return res.json({ resource: rec });
   });
 
   app.get('/api/admin/community', requireAdminAuth('view'), (_req: Request, res: Response) => {
@@ -3017,10 +3741,10 @@ export function registerSuperAdminBackend(app: Express): void {
   });
 
   // =========================================================
-  // COLLEGE EXPLORER, EVENTS & CLUBS, MARKETPLACE
+  // COLLEGE EXPLORER, EVENTS & CLUBS, CAREER, MARKETPLACE
   // =========================================================
   app.get('/api/admin/colleges', requireAdminAuth('view'), (_req: Request, res: Response) => {
-    const explorer = safeReadJson<any>(STORE_PATHS.collegeExplorer) || {};
+    const explorer = readModuleStore<any>('college_explorer', STORE_PATHS.collegeExplorer, {});
     res.json({
       colleges: explorer.colleges || [],
       courses: explorer.courses || [],
@@ -3032,36 +3756,96 @@ export function registerSuperAdminBackend(app: Express): void {
   app.post('/api/admin/colleges', requireAdminAuth('create'), (req: Request, res: Response) => {
     const db = loadDb();
     const member = (req as any).adminMember as AdminTeamMember;
-    const explorer = safeReadJson<any>(STORE_PATHS.collegeExplorer) || { colleges: [], courses: [], scholarships: [], admissionUpdates: [] };
-    const col = req.body;
+    const explorer = readModuleStore<any>('college_explorer', STORE_PATHS.collegeExplorer, { colleges: [], courses: [], scholarships: [], admissionUpdates: [] });
+    const col = req.body || {};
+    const name = String(col.name || '').trim();
+    if (!name) return res.status(400).json({ message: 'College name is required.' });
+    const now = new Date().toISOString();
     const record = {
       id: `col-${Date.now()}`,
-      name: String(col.name || '').trim(),
-      shortName: String(col.shortName || col.name || '').slice(0, 18),
-      city: String(col.city || ''),
-      state: String(col.state || ''),
-      type: col.type || 'Institute',
-      website: String(col.website || ''),
-      accreditation: String(col.accreditation || 'Not Listed'),
-      contactEmail: String(col.contactEmail || ''),
-      verificationStatus: col.verified ? 'Verified' : 'Unverified',
+      name,
+      shortName: String(col.shortName || name).slice(0, 18),
+      city: String(col.city || 'Campus City'),
+      state: String(col.state || 'India'),
+      address: String(col.address || `${col.city || 'Main Campus'}, ${col.state || 'India'}`),
+      nearbyTransport: String(col.nearbyTransport || 'Main Transit Hub'),
+      collegeTypes: Array.isArray(col.collegeTypes) && col.collegeTypes.length > 0 ? col.collegeTypes : [col.type || 'Engineering College'],
+      primaryCategory: col.primaryCategory || col.type || 'Engineering College',
+      establishmentYear: Number(col.establishmentYear || 2005),
+      officialWebsite: String(col.officialWebsite || col.website || 'https://kampus.edu.in'),
+      website: String(col.website || col.officialWebsite || 'https://kampus.edu.in'),
+      affiliatedUniversity: String(col.affiliatedUniversity || 'Autonomous / State University'),
+      accreditation: String(col.accreditation || 'UGC / AICTE'),
+      contactEmail: String(col.contactEmail || 'admissions@kampus.edu.in'),
+      contactPhone: String(col.contactPhone || '+91 11 4000 1000'),
+      overview: String(col.overview || col.admissionSummary || `${name} academic programs and admissions directory record.`),
+      photoKey: String(col.photoKey || 'campus'),
+      galleryPhotoKeys: Array.isArray(col.galleryPhotoKeys) ? col.galleryPhotoKeys : ['campus'],
+      logoUrl: col.logoUrl || undefined,
+      featured: Boolean(col.featured),
+      admissionStatus: col.admissionStatus || 'Open',
+      admissionProcess: Array.isArray(col.admissionProcess) ? col.admissionProcess : ['Apply via official college portal'],
+      applicationProcedure: String(col.applicationProcedure || 'Complete online admission form and document verification.'),
+      importantDates: Array.isArray(col.importantDates) ? col.importantDates : [],
+      requiredDocuments: Array.isArray(col.requiredDocuments) ? col.requiredDocuments : ['Marksheets', 'Government ID'],
+      entranceExams: Array.isArray(col.entranceExams) ? col.entranceExams : ['University Entrance'],
+      officialApplicationUrl: String(col.officialApplicationUrl || col.officialWebsite || col.website || 'https://kampus.edu.in'),
+      courses: Array.isArray(col.courses) ? col.courses : [],
+      feeInfo: col.feeInfo || {
+        tuitionRangeLabel: col.feeNote || 'Refer to official website',
+        minAnnualTuitionINR: null,
+        maxAnnualTuitionINR: null,
+        admissionFeeLabel: 'Refer to official portal',
+        hostelFeeLabel: 'Optional campus hostel',
+        otherChargesLabel: 'Standard academic fees',
+        scholarshipsSummary: 'Merit & institutional scholarships listed on portal.',
+        sourceName: 'KAMPUS Admin Directory',
+        lastUpdatedISO: now,
+      },
+      facilities: col.facilities || {
+        library: true,
+        laboratories: true,
+        hostel: true,
+        sports: true,
+        cafeteria: true,
+        wifi: true,
+        transportation: true,
+        medical: true,
+        accessibility: true,
+        highlights: ['Central Library', 'Computing Labs'],
+      },
+      placementInfo: col.placementInfo || {
+        hasPlacementSupport: true,
+        supportDescription: 'Dedicated campus Training & Placement Cell.',
+        recruiterExamples: [],
+        placementReportSummary: 'Refer to official placement disclosures.',
+        internshipOpportunities: 'Summer internships and industry projects supported.',
+        averagePackageLabel: null,
+        highestPackageLabel: null,
+        reportingYear: null,
+        sourceCitation: null,
+      },
+      scholarshipAvailable: Boolean(col.scholarshipAvailable ?? true),
+      publishStatus: col.publishStatus || 'Published',
+      verificationStatus: col.verified ? 'Verified' : (col.verificationStatus || 'Source Available'),
       verifiedSourceUrl: col.verifiedSourceUrl || '',
       feeNote: col.feeNote || 'Unverified / Refer to official website',
       feeYear: col.feeYear || '',
       admissionSummary: col.admissionSummary || 'Verify official admission portal.',
-      updatedAt: new Date().toISOString(),
+      updatedAt: now,
     };
     explorer.colleges = [record, ...(explorer.colleges || [])];
-    writeJsonSafe(STORE_PATHS.collegeExplorer, explorer);
+    saveModuleStore('college_explorer', STORE_PATHS.collegeExplorer, explorer);
+    bumpPlatformVersion(db, 'content');
     appendAudit(db, member.email, member.roleId, 'CREATE_COLLEGE_RECORD', record.name, 'Success');
     saveDb(db);
-    res.json({ college: record, colleges: explorer.colleges });
+    res.status(201).json({ college: record, colleges: explorer.colleges });
   });
 
   app.put('/api/admin/colleges/:id', requireAdminAuth('edit'), (req: Request, res: Response) => {
     const db = loadDb();
     const member = (req as any).adminMember as AdminTeamMember;
-    const explorer = safeReadJson<any>(STORE_PATHS.collegeExplorer) || { colleges: [] };
+    const explorer = readModuleStore<any>('college_explorer', STORE_PATHS.collegeExplorer, { colleges: [] });
     const idx = (explorer.colleges || []).findIndex((c: any) => c.id === req.params.id);
     if (idx === -1) return res.status(404).json({ message: 'College record not found.' });
     explorer.colleges[idx] = {
@@ -3069,25 +3853,154 @@ export function registerSuperAdminBackend(app: Express): void {
       ...req.body,
       updatedAt: new Date().toISOString(),
     };
-    writeJsonSafe(STORE_PATHS.collegeExplorer, explorer);
+    saveModuleStore('college_explorer', STORE_PATHS.collegeExplorer, explorer);
+    bumpPlatformVersion(db, 'content');
     appendAudit(db, member.email, member.roleId, 'UPDATE_COLLEGE_RECORD', explorer.colleges[idx].name, 'Success');
     saveDb(db);
     res.json({ college: explorer.colleges[idx], colleges: explorer.colleges });
   });
 
+  app.post('/api/admin/colleges/:id/publish', requireAdminAuth('publish'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const explorer = readModuleStore<any>('college_explorer', STORE_PATHS.collegeExplorer, { colleges: [] });
+    const col = (explorer.colleges || []).find((c: any) => c.id === req.params.id);
+    if (!col) return res.status(404).json({ message: 'College record not found.' });
+    col.publishStatus = 'Published';
+    col.updatedAt = new Date().toISOString();
+    saveModuleStore('college_explorer', STORE_PATHS.collegeExplorer, explorer);
+    bumpPlatformVersion(db, 'content');
+    appendAudit(db, member.email, member.roleId, 'PUBLISH_COLLEGE', col.name, 'Success');
+    saveDb(db);
+    return res.json({ college: col });
+  });
+
+  app.post('/api/admin/colleges/:id/unpublish', requireAdminAuth('publish'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const explorer = readModuleStore<any>('college_explorer', STORE_PATHS.collegeExplorer, { colleges: [] });
+    const col = (explorer.colleges || []).find((c: any) => c.id === req.params.id);
+    if (!col) return res.status(404).json({ message: 'College record not found.' });
+    col.publishStatus = 'Unpublished';
+    col.updatedAt = new Date().toISOString();
+    saveModuleStore('college_explorer', STORE_PATHS.collegeExplorer, explorer);
+    bumpPlatformVersion(db, 'content');
+    appendAudit(db, member.email, member.roleId, 'UNPUBLISH_COLLEGE', col.name, 'Success');
+    saveDb(db);
+    return res.json({ college: col });
+  });
+
+  app.post('/api/admin/colleges/:id/verify', requireAdminAuth('approve'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const explorer = readModuleStore<any>('college_explorer', STORE_PATHS.collegeExplorer, { colleges: [] });
+    const col = (explorer.colleges || []).find((c: any) => c.id === req.params.id);
+    if (!col) return res.status(404).json({ message: 'College record not found.' });
+    col.verificationStatus = 'Verified';
+    col.updatedAt = new Date().toISOString();
+    saveModuleStore('college_explorer', STORE_PATHS.collegeExplorer, explorer);
+    appendAudit(db, member.email, member.roleId, 'VERIFY_COLLEGE', col.name, 'Success');
+    saveDb(db);
+    return res.json({ college: col });
+  });
+
   app.delete('/api/admin/colleges/:id', requireAdminAuth('delete'), (req: Request, res: Response) => {
     const db = loadDb();
     const member = (req as any).adminMember as AdminTeamMember;
-    const explorer = safeReadJson<any>(STORE_PATHS.collegeExplorer) || { colleges: [] };
+    const explorer = readModuleStore<any>('college_explorer', STORE_PATHS.collegeExplorer, { colleges: [] });
     explorer.colleges = (explorer.colleges || []).filter((c: any) => c.id !== req.params.id);
-    writeJsonSafe(STORE_PATHS.collegeExplorer, explorer);
+    saveModuleStore('college_explorer', STORE_PATHS.collegeExplorer, explorer);
+    bumpPlatformVersion(db, 'content');
     appendAudit(db, member.email, member.roleId, 'DELETE_COLLEGE_RECORD', req.params.id, 'Success');
     saveDb(db);
     res.json({ colleges: explorer.colleges });
   });
 
+  const syncEventToCampusLife = (ev: any) => {
+    const cl = readModuleStore<any>('campus_life', STORE_PATHS.campusLife, { events: [], clubs: [], announcements: [], lostAndFound: [], registrations: [], memberships: [] });
+    if (!Array.isArray(cl.events)) cl.events = [];
+    const mappedStatus: 'Published' | 'Draft' | 'Unpublished' | 'Archived' =
+      ev.status === 'Draft' || ev.status === 'Pending Approval'
+        ? 'Draft'
+        : ev.status === 'Unpublished'
+          ? 'Unpublished'
+          : ev.status === 'Archived' || ev.status === 'Cancelled'
+            ? 'Archived'
+            : 'Published';
+    const idx = cl.events.findIndex((item: any) => item.id === ev.id);
+    const synced = {
+      id: ev.id,
+      title: ev.title,
+      description: ev.description || '',
+      category: ev.category || 'Technology',
+      dateISO: ev.startDateISO || ev.dateISO || new Date().toISOString().slice(0, 10),
+      time: ev.startTime || ev.time || '10:00 AM',
+      venue: ev.venue || 'Main Auditorium',
+      organizer: ev.organizerName || 'KAMPUS Events Council',
+      capacity: Number(ev.maxSeats || ev.capacity || 200),
+      registeredCount: Number(ev.registeredCount || 0),
+      bannerUrl: ev.coverImageUrl || undefined,
+      status: mappedStatus,
+    };
+    if (idx >= 0) cl.events[idx] = { ...cl.events[idx], ...synced };
+    else cl.events.unshift(synced);
+    saveModuleStore('campus_life', STORE_PATHS.campusLife, cl);
+  };
+
+  const buildFullEventRecord = (p: any, member: AdminTeamMember, existing?: any) => {
+    const now = new Date().toISOString();
+    const startDate = String(p.startDateISO || p.dateISO || existing?.startDateISO || now.slice(0, 10));
+    return {
+      ...(existing || {}),
+      id: existing?.id || p.id || `ev-adm-${Date.now()}`,
+      title: String(p.title ?? existing?.title ?? 'Campus Event').trim(),
+      description: String(p.description ?? existing?.description ?? 'Official KAMPUS campus event.'),
+      objectives: Array.isArray(p.objectives) ? p.objectives : (existing?.objectives || []),
+      highlights: Array.isArray(p.highlights) ? p.highlights : (existing?.highlights || []),
+      category: p.category ?? existing?.category ?? 'Technology',
+      subType: p.subType ?? existing?.subType ?? 'Workshops',
+      coverKey: existing?.coverKey || (p.category === 'Cultural' ? 'cultural' : p.category === 'Career' || p.category === 'Academic' ? 'workshop' : 'tech'),
+      coverImageUrl: p.coverImageUrl ?? existing?.coverImageUrl,
+      college: String(p.college ?? existing?.college ?? 'KAMPUS Partner Campus'),
+      department: String(p.department ?? existing?.department ?? 'Student Affairs'),
+      organizerId: existing?.organizerId || member.id,
+      organizerName: String(p.organizerName ?? existing?.organizerName ?? 'KAMPUS Events Council'),
+      originType: p.originType ?? existing?.originType ?? 'Official Institutional Event',
+      format: p.format ?? existing?.format ?? 'Offline',
+      dateISO: startDate,
+      startDateISO: startDate,
+      endDateISO: String(p.endDateISO ?? existing?.endDateISO ?? startDate),
+      time: String(p.startTime ?? p.time ?? existing?.startTime ?? '10:00 AM'),
+      startTime: String(p.startTime ?? p.time ?? existing?.startTime ?? '10:00 AM'),
+      endTime: String(p.endTime ?? existing?.endTime ?? '05:00 PM'),
+      venue: String(p.venue ?? existing?.venue ?? 'Main Auditorium'),
+      registrationDeadlineISO: String(p.registrationDeadlineISO ?? existing?.registrationDeadlineISO ?? `${startDate}T23:59:00.000Z`),
+      eligibility: String(p.eligibility ?? existing?.eligibility ?? 'Open to all enrolled KAMPUS students.'),
+      participationMode: existing?.participationMode || 'Individual',
+      minTeamSize: Number(p.minTeamSize ?? existing?.minTeamSize ?? 1),
+      maxTeamSize: Number(p.maxTeamSize ?? existing?.maxTeamSize ?? 4),
+      maxSeats: Number(p.maxSeats ?? p.capacity ?? existing?.maxSeats ?? 200),
+      capacity: Number(p.capacity ?? p.maxSeats ?? existing?.capacity ?? 200),
+      entryFeeInr: Number(p.entryFeeInr ?? existing?.entryFeeInr ?? 0),
+      requiresApproval: Boolean(p.requiresApproval ?? existing?.requiresApproval),
+      requiredQuestions: existing?.requiredQuestions || [],
+      schedule: Array.isArray(p.schedule) ? p.schedule : (existing?.schedule || []),
+      speakers: Array.isArray(p.speakers) ? p.speakers : (existing?.speakers || []),
+      organizingTeam: Array.isArray(p.organizingTeam) ? p.organizingTeam : (existing?.organizingTeam || [{ name: member.name, role: 'Admin Coordinator' }]),
+      rules: Array.isArray(p.rules) ? p.rules : (existing?.rules || []),
+      requiredMaterials: Array.isArray(p.requiredMaterials) ? p.requiredMaterials : (existing?.requiredMaterials || []),
+      faqs: Array.isArray(p.faqs) ? p.faqs : (existing?.faqs || []),
+      status: p.status ?? existing?.status ?? 'Upcoming',
+      isFeatured: Boolean(p.isFeatured ?? existing?.isFeatured),
+      announcements: existing?.announcements || [],
+      createdById: existing?.createdById || member.id,
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+    };
+  };
+
   app.get('/api/admin/events-clubs', requireAdminAuth('view'), (_req: Request, res: Response) => {
-    const ec = safeReadJson<any>(STORE_PATHS.eventsClubs) || {};
+    const ec = readModuleStore<any>('events_clubs', STORE_PATHS.eventsClubs, {});
     res.json({
       events: ec.events || [],
       clubs: ec.clubs || [],
@@ -3096,39 +4009,303 @@ export function registerSuperAdminBackend(app: Express): void {
     });
   });
 
+  app.get('/api/admin/events', requireAdminAuth('view'), (req: Request, res: Response) => {
+    const ec = readModuleStore<any>('events_clubs', STORE_PATHS.eventsClubs, {});
+    let events = [...(ec.events || [])];
+    const search = String(req.query.search || '').trim().toLowerCase();
+    const status = String(req.query.status || '').trim();
+    const category = String(req.query.category || '').trim();
+    const page = Math.max(1, Number(req.query.page || 1));
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit || 25)));
+
+    if (search) {
+      events = events.filter((e: any) =>
+        String(e.title || '').toLowerCase().includes(search) ||
+        String(e.venue || '').toLowerCase().includes(search) ||
+        String(e.organizerName || '').toLowerCase().includes(search)
+      );
+    }
+    if (status && status !== 'All') {
+      events = events.filter((e: any) => String(e.status || '') === status);
+    }
+    if (category && category !== 'All') {
+      events = events.filter((e: any) => String(e.category || '') === category);
+    }
+
+    const total = events.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const paged = events.slice((page - 1) * limit, page * limit);
+    return res.json({
+      events: paged,
+      total,
+      page,
+      totalPages,
+      clubs: ec.clubs || [],
+      registrations: ec.registrations || [],
+    });
+  });
+
+  app.post('/api/admin/events', requireAdminAuth('events.create'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const ec = readModuleStore<any>('events_clubs', STORE_PATHS.eventsClubs, { events: [], clubs: [], registrations: [] });
+    if (!String(req.body?.title || '').trim()) {
+      return res.status(400).json({ message: 'Event title is required.' });
+    }
+    const ev = buildFullEventRecord(req.body, member);
+    ec.events = [ev, ...(ec.events || [])];
+    saveModuleStore('events_clubs', STORE_PATHS.eventsClubs, ec);
+    syncEventToCampusLife(ev);
+    bumpPlatformVersion(db, 'content');
+    appendAudit(db, member.email, member.roleId, 'CREATE_EVENT', ev.title, 'Success');
+    saveDb(db);
+    return res.status(201).json({ event: ev, events: ec.events });
+  });
+
+  app.put('/api/admin/events/:id', requireAdminAuth('events.update'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const ec = readModuleStore<any>('events_clubs', STORE_PATHS.eventsClubs, { events: [] });
+    const idx = (ec.events || []).findIndex((e: any) => e.id === req.params.id);
+    if (idx === -1) return res.status(404).json({ message: 'Event not found.' });
+    const updated = buildFullEventRecord(req.body || {}, member, ec.events[idx]);
+    ec.events[idx] = updated;
+    saveModuleStore('events_clubs', STORE_PATHS.eventsClubs, ec);
+    syncEventToCampusLife(updated);
+    bumpPlatformVersion(db, 'content');
+    appendAudit(db, member.email, member.roleId, 'UPDATE_EVENT', updated.title, 'Success');
+    saveDb(db);
+    return res.json({ event: updated, events: ec.events });
+  });
+
+  app.post('/api/admin/events/:id/publish', requireAdminAuth('events.publish'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const ec = readModuleStore<any>('events_clubs', STORE_PATHS.eventsClubs, { events: [] });
+    const ev = (ec.events || []).find((e: any) => e.id === req.params.id);
+    if (!ev) return res.status(404).json({ message: 'Event not found.' });
+    ev.status = 'Upcoming';
+    ev.updatedAt = new Date().toISOString();
+    saveModuleStore('events_clubs', STORE_PATHS.eventsClubs, ec);
+    syncEventToCampusLife(ev);
+    bumpPlatformVersion(db, 'content');
+    appendAudit(db, member.email, member.roleId, 'PUBLISH_EVENT', ev.title, 'Success');
+    saveDb(db);
+    return res.json({ event: ev });
+  });
+
+  app.post('/api/admin/events/:id/unpublish', requireAdminAuth('events.unpublish'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const ec = readModuleStore<any>('events_clubs', STORE_PATHS.eventsClubs, { events: [] });
+    const ev = (ec.events || []).find((e: any) => e.id === req.params.id);
+    if (!ev) return res.status(404).json({ message: 'Event not found.' });
+    ev.status = 'Unpublished';
+    ev.updatedAt = new Date().toISOString();
+    saveModuleStore('events_clubs', STORE_PATHS.eventsClubs, ec);
+    syncEventToCampusLife(ev);
+    bumpPlatformVersion(db, 'content');
+    appendAudit(db, member.email, member.roleId, 'UNPUBLISH_EVENT', ev.title, 'Success');
+    saveDb(db);
+    return res.json({ event: ev });
+  });
+
+  app.post('/api/admin/events/:id/archive', requireAdminAuth('events.update'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const ec = readModuleStore<any>('events_clubs', STORE_PATHS.eventsClubs, { events: [] });
+    const ev = (ec.events || []).find((e: any) => e.id === req.params.id);
+    if (!ev) return res.status(404).json({ message: 'Event not found.' });
+    ev.status = 'Archived';
+    ev.updatedAt = new Date().toISOString();
+    saveModuleStore('events_clubs', STORE_PATHS.eventsClubs, ec);
+    syncEventToCampusLife(ev);
+    bumpPlatformVersion(db, 'content');
+    appendAudit(db, member.email, member.roleId, 'ARCHIVE_EVENT', ev.title, 'Success');
+    saveDb(db);
+    return res.json({ event: ev });
+  });
+
+  app.post('/api/admin/events/:id/restore', requireAdminAuth('events.publish'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const ec = readModuleStore<any>('events_clubs', STORE_PATHS.eventsClubs, { events: [] });
+    const ev = (ec.events || []).find((e: any) => e.id === req.params.id);
+    if (!ev) return res.status(404).json({ message: 'Event not found.' });
+    ev.status = 'Upcoming';
+    ev.updatedAt = new Date().toISOString();
+    saveModuleStore('events_clubs', STORE_PATHS.eventsClubs, ec);
+    syncEventToCampusLife(ev);
+    bumpPlatformVersion(db, 'content');
+    appendAudit(db, member.email, member.roleId, 'RESTORE_EVENT', ev.title, 'Success');
+    saveDb(db);
+    return res.json({ event: ev });
+  });
+
+  app.delete('/api/admin/events/:id', requireAdminAuth('events.delete'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const ec = readModuleStore<any>('events_clubs', STORE_PATHS.eventsClubs, { events: [], registrations: [] });
+    const ev = (ec.events || []).find((e: any) => e.id === req.params.id);
+    if (!ev) return res.status(404).json({ message: 'Event not found.' });
+
+    const regs = (ec.registrations || []).filter((r: any) => r.eventId === req.params.id);
+    const force = req.query.force === 'true';
+    if (regs.length > 0 && !force) {
+      // Preserve historical registrations by archiving cleanly instead of losing registrant trail
+      ev.status = 'Archived';
+      ev.updatedAt = new Date().toISOString();
+      saveModuleStore('events_clubs', STORE_PATHS.eventsClubs, ec);
+      syncEventToCampusLife(ev);
+      bumpPlatformVersion(db, 'content');
+      appendAudit(db, member.email, member.roleId, 'ARCHIVE_EVENT_PRESERVING_REGS', ev.title, 'Success', { registrationsCount: regs.length });
+      saveDb(db);
+      return res.json({ ok: true, archived: true, preservedRegistrations: regs.length, event: ev });
+    }
+
+    ec.events = (ec.events || []).filter((e: any) => e.id !== req.params.id);
+    saveModuleStore('events_clubs', STORE_PATHS.eventsClubs, ec);
+    const cl = readModuleStore<any>('campus_life', STORE_PATHS.campusLife, { events: [] });
+    if (Array.isArray(cl.events)) {
+      cl.events = cl.events.filter((e: any) => e.id !== req.params.id);
+      saveModuleStore('campus_life', STORE_PATHS.campusLife, cl);
+    }
+    bumpPlatformVersion(db, 'content');
+    appendAudit(db, member.email, member.roleId, 'DELETE_EVENT', ev.title, 'Success');
+    saveDb(db);
+    return res.json({ ok: true, deletedId: req.params.id });
+  });
+
   app.post('/api/admin/events-clubs/:action', requireAdminAuth('approve'), (req: Request, res: Response) => {
     const db = loadDb();
     const member = (req as any).adminMember as AdminTeamMember;
-    const ec = safeReadJson<any>(STORE_PATHS.eventsClubs) || { events: [], clubs: [], registrations: [] };
+    const ec = readModuleStore<any>('events_clubs', STORE_PATHS.eventsClubs, { events: [], clubs: [], registrations: [] });
     const { action } = req.params;
     const p = req.body || {};
 
     if (action === 'create-event') {
-      const ev = {
-        id: `ev-adm-${Date.now()}`,
-        title: String(p.title || 'Campus Event'),
-        category: p.category || 'Tech & Coding',
-        organizerName: p.organizerName || 'KAMPUS Events Council',
-        dateISO: p.dateISO || new Date().toISOString().slice(0, 10),
-        time: p.time || '10:00 AM',
-        venue: p.venue || 'Main Auditorium',
-        capacity: Number(p.capacity || 200),
-        registeredCount: 0,
-        status: p.status || 'Published',
-        description: p.description || '',
-      };
+      const ev = buildFullEventRecord(p, member);
       ec.events = [ev, ...(ec.events || [])];
+      syncEventToCampusLife(ev);
     } else if (action === 'update-event-status') {
       const ev = (ec.events || []).find((e: any) => e.id === p.id);
-      if (ev) ev.status = p.status || 'Published';
+      if (ev) {
+        ev.status = p.status || 'Upcoming';
+        syncEventToCampusLife(ev);
+      }
     } else if (action === 'update-club-status') {
       const cl = (ec.clubs || []).find((c: any) => c.id === p.id);
       if (cl) cl.status = p.status || 'Active';
     }
-    writeJsonSafe(STORE_PATHS.eventsClubs, ec);
+    saveModuleStore('events_clubs', STORE_PATHS.eventsClubs, ec);
+    bumpPlatformVersion(db, 'content');
     appendAudit(db, member.email, member.roleId, `EVENTS_CLUBS_${action.toUpperCase()}`, String(p.id || p.title || 'event'), 'Success');
     saveDb(db);
     res.json({ events: ec.events || [], clubs: ec.clubs || [], registrations: ec.registrations || [] });
+  });
+
+  // Career & Placements Admin CRUD
+  app.get('/api/admin/career', requireAdminAuth('view'), (_req: Request, res: Response) => {
+    const career = readModuleStore<any>('career', STORE_PATHS.career, { opportunities: [], scholarships: [], organizations: [], applications: [] });
+    res.json({
+      opportunities: career.opportunities || [],
+      scholarships: career.scholarships || [],
+      organizations: career.organizations || [],
+      applications: career.applications || [],
+    });
+  });
+
+  app.post('/api/admin/career', requireAdminAuth('create'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const career = readModuleStore<any>('career', STORE_PATHS.career, { organizations: [], opportunities: [], scholarships: [], applications: [] });
+    const p = req.body || {};
+    const title = String(p.title || '').trim();
+    if (!title) return res.status(400).json({ message: 'Opportunity title is required.' });
+    const now = new Date().toISOString();
+    const opp = {
+      id: `opp-adm-${Date.now()}`,
+      title,
+      organizationId: p.organizationId || 'org_kampus_cell',
+      organizationName: String(p.organizationName || p.companyName || 'Campus Placement & Career Cell'),
+      organizationVerified: Boolean(p.organizationVerified ?? true),
+      location: String(p.location || 'Bengaluru / Hybrid'),
+      workFormat: p.workFormat || 'Hybrid',
+      opportunityType: p.opportunityType || 'Internship',
+      category: String(p.category || 'Software Development'),
+      experienceLevel: String(p.experienceLevel || 'Fresher / Student'),
+      educationRequirement: String(p.educationRequirement || 'Enrolled KAMPUS student'),
+      requiredSkills: Array.isArray(p.requiredSkills) ? p.requiredSkills : ['Problem Solving'],
+      preferredSkills: Array.isArray(p.preferredSkills) ? p.preferredSkills : [],
+      isPaid: Boolean(p.isPaid ?? true),
+      compensationLabel: String(p.compensationLabel || 'Competitive Stipend / CTC'),
+      deadlineISO: String(p.deadlineISO || new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)),
+      publishedAtISO: now.slice(0, 10),
+      listingSource: 'KAMPUS Super Admin Control Center',
+      applicationMode: p.applicationMode || 'KAMPUS-Hosted',
+      externalApplicationUrl: p.externalApplicationUrl || undefined,
+      aboutOrganization: String(p.aboutOrganization || 'Verified recruiting opportunity curated by KAMPUS Career Cell.'),
+      roleDescription: String(p.roleDescription || p.description || `${title} opportunity published via Super Admin.`),
+      responsibilities: Array.isArray(p.responsibilities) ? p.responsibilities : ['Deliver assigned engineering/project milestones.'],
+      qualifications: Array.isArray(p.qualifications) ? p.qualifications : ['Currently enrolled student.'],
+      benefits: Array.isArray(p.benefits) ? p.benefits : ['Mentorship & certificate'],
+      applicationProcess: Array.isArray(p.applicationProcess) ? p.applicationProcess : ['Apply directly inside KAMPUS Career Portal.'],
+      importantDates: [`Application Deadline: ${p.deadlineISO || new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)}`],
+      status: p.status || 'Open',
+      featured: Boolean(p.featured),
+      createdById: member.id,
+      createdAt: now,
+    };
+    career.opportunities = [opp, ...(career.opportunities || [])];
+    saveModuleStore('career', STORE_PATHS.career, career);
+    bumpPlatformVersion(db, 'content');
+    appendAudit(db, member.email, member.roleId, 'CREATE_CAREER_OPPORTUNITY', opp.title, 'Success');
+    saveDb(db);
+    return res.status(201).json({ opportunity: opp, opportunities: career.opportunities });
+  });
+
+  app.put('/api/admin/career/:id', requireAdminAuth('edit'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const career = readModuleStore<any>('career', STORE_PATHS.career, { opportunities: [] });
+    const idx = (career.opportunities || []).findIndex((o: any) => o.id === req.params.id);
+    if (idx === -1) return res.status(404).json({ message: 'Opportunity not found.' });
+    career.opportunities[idx] = { ...career.opportunities[idx], ...req.body, updatedAt: new Date().toISOString() };
+    saveModuleStore('career', STORE_PATHS.career, career);
+    bumpPlatformVersion(db, 'content');
+    appendAudit(db, member.email, member.roleId, 'UPDATE_CAREER_OPPORTUNITY', career.opportunities[idx].title, 'Success');
+    saveDb(db);
+    return res.json({ opportunity: career.opportunities[idx], opportunities: career.opportunities });
+  });
+
+  app.post('/api/admin/career/:id/:action', requireAdminAuth('publish'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const career = readModuleStore<any>('career', STORE_PATHS.career, { opportunities: [] });
+    const opp = (career.opportunities || []).find((o: any) => o.id === req.params.id);
+    if (!opp) return res.status(404).json({ message: 'Opportunity not found.' });
+    const act = req.params.action;
+    if (act === 'publish' || act === 'restore') opp.status = 'Open';
+    else if (act === 'unpublish') opp.status = 'Unpublished';
+    else if (act === 'archive') opp.status = 'Archived';
+    else return res.status(400).json({ message: 'Unknown career action.' });
+    saveModuleStore('career', STORE_PATHS.career, career);
+    bumpPlatformVersion(db, 'content');
+    appendAudit(db, member.email, member.roleId, `CAREER_${act.toUpperCase()}`, opp.title, 'Success');
+    saveDb(db);
+    return res.json({ opportunity: opp });
+  });
+
+  app.delete('/api/admin/career/:id', requireAdminAuth('delete'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const member = (req as any).adminMember as AdminTeamMember;
+    const career = readModuleStore<any>('career', STORE_PATHS.career, { opportunities: [] });
+    career.opportunities = (career.opportunities || []).filter((o: any) => o.id !== req.params.id);
+    saveModuleStore('career', STORE_PATHS.career, career);
+    bumpPlatformVersion(db, 'content');
+    appendAudit(db, member.email, member.roleId, 'DELETE_CAREER_OPPORTUNITY', req.params.id, 'Success');
+    saveDb(db);
+    return res.json({ ok: true, opportunities: career.opportunities });
   });
 
   app.get('/api/admin/market', requireAdminAuth('view'), (_req: Request, res: Response) => {

@@ -34,6 +34,7 @@ export const AdminAppReleaseView: React.FC = () => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -79,6 +80,7 @@ export const AdminAppReleaseView: React.FC = () => {
       setNotice(editingId ? 'Draft saved.' : 'Release draft created.');
       setForm(emptyForm());
       setEditingId(null);
+      setPreviewOpen(false);
       await loadReleases();
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : 'Unable to save release.');
@@ -89,6 +91,7 @@ export const AdminAppReleaseView: React.FC = () => {
 
   const editDraft = (release: AppReleaseRecord) => {
     setEditingId(release.id);
+    setPreviewOpen(false);
     setForm({
       versionName: release.versionName,
       versionCode: release.versionCode,
@@ -162,7 +165,7 @@ export const AdminAppReleaseView: React.FC = () => {
             <h2 className="font-bold text-[#10233F]">{editingId ? 'Edit release draft' : 'Create release draft'}</h2>
             <p className="mt-1 text-xs text-slate-500">The server enforces the package ID, TLS URL, version sequence and signing trust.</p>
           </div>
-          {editingId && <button type="button" onClick={() => { setEditingId(null); setForm(emptyForm()); }} className="text-sm font-semibold text-slate-600 hover:text-slate-900">Cancel edit</button>}
+          {editingId && <button type="button" onClick={() => { setEditingId(null); setForm(emptyForm()); setPreviewOpen(false); }} className="text-sm font-semibold text-slate-600 hover:text-slate-900">Cancel edit</button>}
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -203,9 +206,54 @@ export const AdminAppReleaseView: React.FC = () => {
           <button disabled={saving} type="submit" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#10233F] px-5 text-sm font-bold text-white transition hover:bg-[#19385E] disabled:opacity-50">
             <Save size={16} />{saving ? 'Saving…' : editingId ? 'Save draft' : 'Create draft'}
           </button>
-          {!editingId && <button type="button" onClick={() => setForm(emptyForm())} className="min-h-11 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-600 hover:bg-slate-50">Clear</button>}
+          <button
+            type="button"
+            aria-expanded={previewOpen}
+            aria-controls="app-release-preview"
+            onClick={() => setPreviewOpen((open) => !open)}
+            className="min-h-11 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            {previewOpen ? 'Hide preview' : 'Preview release'}
+          </button>
+          {!editingId && <button type="button" onClick={() => { setForm(emptyForm()); setPreviewOpen(false); }} className="min-h-11 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-600 hover:bg-slate-50">Clear</button>}
         </div>
       </form>
+
+      {previewOpen && (
+        <section id="app-release-preview" aria-label="Student release preview" className="rounded-3xl border border-[#D8C89B] bg-[#FBF9F4] p-5 sm:p-7">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wide text-[#8B6B24]">Student update preview</p>
+              <h2 className="mt-1 text-xl font-bold text-[#10233F]">{form.title || 'Release title'} · v{form.versionName || '—'}</h2>
+              <p className="mt-1 text-sm text-slate-600">{form.description || 'Release summary will appear here.'}</p>
+            </div>
+            <span className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-600">
+              {form.mandatory ? 'Mandatory update' : 'Optional update'}
+            </span>
+          </div>
+          <p className="mt-4 text-xs text-slate-500">
+            Version code {form.versionCode || '—'} · Release date {form.releaseDate || '—'} · Minimum supported code {form.minSupportedVersionCode}
+            {form.apkSizeBytes ? ` · ${(form.apkSizeBytes / 1024 / 1024).toFixed(1)} MB` : ' · Download size unavailable'}
+          </p>
+          <h3 className="mt-4 text-sm font-bold text-[#10233F]">What’s new</h3>
+          <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-700">{form.whatsNew || 'Release notes will appear here.'}</p>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            {([
+              ['New features', form.releaseNotes.newFeatures],
+              ['Improvements', form.releaseNotes.improvements],
+              ['Bug fixes', form.releaseNotes.bugFixes],
+              ['Security updates', form.releaseNotes.securityUpdates],
+            ] as const).map(([heading, notes]) => notes.length > 0 && (
+              <div key={heading}>
+                <h4 className="text-xs font-bold uppercase tracking-wide text-slate-600">{heading}</h4>
+                <ul className="mt-1 list-inside list-disc space-y-1 text-sm text-slate-700">
+                  {notes.map((note, index) => <li key={`${heading}-${index}`}>{note}</li>)}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
         <div className="flex items-center justify-between border-b border-slate-100 p-5 sm:px-7">

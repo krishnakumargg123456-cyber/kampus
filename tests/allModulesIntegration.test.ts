@@ -95,10 +95,21 @@ async function runTests() {
       const latestData = (await latest.json()) as any;
       assert.strictEqual(latestData.packageId, 'com.kampus.studentlife');
       assert.strictEqual(typeof latestData.updateAvailable, 'boolean');
+      assert.strictEqual(Object.prototype.hasOwnProperty.call(latestData, 'release'), true);
+      if (latestData.release === null) {
+        assert.strictEqual(latestData.updateAvailable, false);
+        assert.strictEqual(latestData.mandatory, false);
+      } else {
+        const hasNewerRelease = latestData.release.versionCode > latestData.installedVersionCode;
+        assert.strictEqual(latestData.updateAvailable, hasNewerRelease);
+        assert.strictEqual(latestData.mandatory, Boolean(latestData.release.mandatory && hasNewerRelease));
+      }
 
       const history = await fetch(`${baseUrl}/api/app-releases/history`);
       assert.strictEqual(history.status, 200);
-      assert.ok(Array.isArray(((await history.json()) as any).releases));
+      const historyData = (await history.json()) as any;
+      assert.ok(Array.isArray(historyData.releases));
+      if (latestData.release === null) assert.strictEqual(historyData.releases.length, 0);
 
       const unauthorizedAdoption = await fetch(`${baseUrl}/api/app-releases/adoptions`, {
         method: 'POST',

@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 import { apiClient } from '../config/api';
 
 export interface MobileHomepageSection {
@@ -17,17 +18,31 @@ export interface MobileHomepageSection {
 
 export interface MobilePlatformConfig {
   website?: {
+    siteName?: string;
+    tagline?: string;
     primaryColor?: string;
     navyColor?: string;
     accentColor?: string;
+    maintenanceMode?: boolean;
+    maintenanceMessage?: string;
   };
   homepageSections?: MobileHomepageSection[];
   features?: Array<{
     id: string;
+    name?: string;
+    description?: string;
+    category?: string;
+    route?: string;
     enabled: boolean;
     visible: boolean;
     maintenanceMode: boolean;
+    archived?: boolean;
   }>;
+  version?: {
+    configVersion: number;
+    contentVersion: number;
+    updatedAt: string;
+  };
 }
 
 interface PlatformConfigContextValue {
@@ -55,6 +70,14 @@ export const PlatformConfigProvider: React.FC<{ children: React.ReactNode }> = (
 
   useEffect(() => {
     void refreshPlatformConfig();
+    const sub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      if (nextState === 'active') {
+        void refreshPlatformConfig();
+      }
+    });
+    return () => {
+      sub.remove();
+    };
   }, [refreshPlatformConfig]);
 
   return (

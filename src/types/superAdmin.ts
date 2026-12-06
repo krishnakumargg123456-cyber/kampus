@@ -2,7 +2,12 @@ export type AdminRoleId =
   | 'super_admin'
   | 'admin'
   | 'content_manager'
+  | 'event_manager'
+  | 'career_manager'
+  | 'college_manager'
+  | 'community_moderator'
   | 'moderator'
+  | 'support_staff'
   | 'support_admin'
   | 'custom';
 
@@ -16,7 +21,26 @@ export type AdminPermission =
   | 'export'
   | 'configure'
   | 'manage_users'
-  | 'manage_permissions';
+  | 'manage_permissions'
+  | 'events.create'
+  | 'events.update'
+  | 'events.delete'
+  | 'events.publish'
+  | 'events.unpublish'
+  | 'modules.create'
+  | 'modules.update'
+  | 'modules.delete'
+  | 'modules.configure'
+  | 'homepage.update'
+  | 'homepage.publish'
+  | 'users.read'
+  | 'users.update'
+  | 'users.suspend'
+  | 'settings.read'
+  | 'settings.update'
+  | 'releases.create'
+  | 'releases.publish'
+  | 'releases.manage';
 
 export type AdminSectionId =
   | 'overview'
@@ -99,6 +123,7 @@ export interface AdminTeamMember {
   status: 'Active' | 'Suspended';
   lastLoginAt: string | null;
   createdAt: string;
+  mustChangePassword?: boolean;
 }
 
 export interface AdminSessionRecord {
@@ -311,6 +336,9 @@ export interface ManagedFeatureConfig {
   limits: Record<string, number | string>;
   featureSettings: Record<string, string | number | boolean>;
   usageCount: number;
+  archived?: boolean;
+  isCustom?: boolean;
+  imageUrl?: string;
   history: FeatureChangeEntry[];
 }
 
@@ -484,13 +512,29 @@ export interface SystemHealthSnapshot {
   mediaCount: number;
   recentErrors: Array<{ timestamp: string; source: string; message: string }>;
   checkedAt: string;
+  services?: {
+    database: { status: 'Healthy' | 'Degraded' | 'Unconfigured'; detail: string };
+    api: { status: 'Healthy' | 'Degraded'; detail: string };
+    webApplication: { status: 'Healthy' | 'Degraded'; detail: string };
+    androidApp: { status: 'Healthy' | 'Degraded'; detail: string };
+    authentication: { status: 'Healthy' | 'Degraded'; detail: string };
+    fileStorage: { status: 'Healthy' | 'Degraded'; detail: string };
+    notifications: { status: 'Healthy' | 'Degraded'; detail: string };
+    aiServices: { status: 'Healthy' | 'Unconfigured'; detail: string };
+    releaseService: { status: 'Healthy' | 'Degraded'; detail: string };
+  };
 }
 
 export interface PublicPlatformConfig {
   website: WebsiteConfig;
   homepageSections: HomepageSectionConfig[];
   navigation: NavigationConfig;
-  features: Array<Pick<ManagedFeatureConfig, 'id' | 'name' | 'description' | 'iconName' | 'category' | 'route' | 'enabled' | 'visible' | 'maintenanceMode' | 'maintenanceMessage' | 'accessPermission'>>;
+  features: Array<Pick<ManagedFeatureConfig, 'id' | 'name' | 'description' | 'iconName' | 'category' | 'route' | 'enabled' | 'visible' | 'maintenanceMode' | 'maintenanceMessage' | 'accessPermission' | 'archived'>>;
   ads: AdCampaignRecord[];
   pages: Array<Pick<CmsPage, 'id' | 'title' | 'slug' | 'pageType' | 'status' | 'visibility'>>;
+  version?: {
+    configVersion: number;
+    contentVersion: number;
+    updatedAt: string;
+  };
 }

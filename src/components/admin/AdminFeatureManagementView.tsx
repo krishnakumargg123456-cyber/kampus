@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ExternalLink, Save } from 'lucide-react';
+import { Archive, ExternalLink, Plus, RotateCcw, Save } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { ManagedFeatureConfig } from '../../types/superAdmin';
 import { useAdminAuth } from '../../context/AdminAuthContext';
@@ -14,6 +14,12 @@ export const AdminFeatureManagementView: React.FC = () => {
   const [selectedId, setSelectedId] = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [saving, setSaving] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
+  const [newModName, setNewModName] = useState('');
+  const [newModId, setNewModId] = useState('');
+  const [newModCategory, setNewModCategory] = useState('tools');
+  const [newModRoute, setNewModRoute] = useState('/toolkit');
+  const [newModDesc, setNewModDesc] = useState('');
   const [notice, setNotice] = useState<{ kind: 'success' | 'error' | 'info'; message: string } | null>(null);
 
   const load = async () => {
@@ -59,18 +65,77 @@ export const AdminFeatureManagementView: React.FC = () => {
     }
   };
 
+  const createCustomModule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newModName.trim()) return;
+    setSaving(true);
+    try {
+      const res = await adminFetch<{ feature: ManagedFeatureConfig }>('/api/admin/features', {
+        method: 'POST',
+        body: JSON.stringify({
+          id: newModId.trim() || undefined,
+          name: newModName.trim(),
+          category: newModCategory,
+          route: newModRoute.trim() || '/toolkit',
+          description: newModDesc.trim() || `${newModName.trim()} module`,
+        }),
+      });
+      setFeatures((prev) => [...prev, res.feature]);
+      setSelectedId(res.feature.id);
+      setNewModName('');
+      setNewModId('');
+      setNewModDesc('');
+      setShowCreate(false);
+      await refreshPlatformConfig();
+      setNotice({ kind: 'success', message: `Registered module "${res.feature.name}" and synced to client apps.` });
+    } catch (e) {
+      setNotice({ kind: 'error', message: e instanceof Error ? e.message : 'Failed to create module.' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const archiveOrRestoreModule = async (target: ManagedFeatureConfig) => {
+    setSaving(true);
+    try {
+      if (target.archived) {
+        const res = await adminFetch<{ feature: ManagedFeatureConfig }>(`/api/admin/features/${target.id}/restore`, { method: 'POST' });
+        setFeatures((prev) => prev.map((f) => (f.id === target.id ? res.feature : f)));
+        setNotice({ kind: 'success', message: `Restored "${target.name}" from archive.` });
+      } else {
+        await adminFetch(`/api/admin/features/${target.id}`, { method: 'DELETE' });
+        setFeatures((prev) => prev.map((f) => (f.id === target.id ? { ...f, archived: true, enabled: false, visible: false } : f)));
+        setNotice({ kind: 'info', message: `Archived "${target.name}" and removed from active navigation.` });
+      }
+      await refreshPlatformConfig();
+    } catch (e) {
+      setNotice({ kind: 'error', message: e instanceof Error ? e.message : 'Archive operation failed.' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
-            21-Module Feature Management Center
+            Dynamic Module Registry & Feature Center
           </h1>
           <p className="text-xs text-slate-500">
-            Enable/disable modules, set maintenance screens, customize labels, permissions, and operational limits.
+            Create, configure, publish, archive, or restore KAMPUS modules and operational limits.
           </p>
         </div>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {hasPermission('modules.create') && (
+            <button
+              type="button"
+              onClick={() => setShowCreate((s) => !s)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#12284D] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#0D1E3A]"
+            >
+              <Plus className="h-3.5 w-3.5" /> Register Module
+            </button>
+          )}
           {['all', 'learn', 'connect', 'campus', 'career', 'market', 'tools', 'account'].map((cat) => (
             <button
               key={cat}
@@ -89,6 +154,44 @@ export const AdminFeatureManagementView: React.FC = () => {
       </div>
 
       <AdminFeedbackBanner notice={notice} onDismiss={() => setNotice(null)} />
+
+      {showCreate && (
+        <AdminCard title="Register New Platform Module">
+          <form onSubmit={createCustomModule} className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+            <div>
+              <label className="block text-xs font-semibold mb-1">Module Name</label>
+              <input type="text" required value={newModName} onChange={(e) => setNewModName(e.target.value)} placeholder="e.g. Research Hub" className="w-full px-3 py-1.5 text-xs rounded-lg bg-slate-50 border border-slate-200" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Slug ID (optional)</label>
+              <input type="text" value={newModId} onChange={(e) => setNewModId(e.target.value)} placeholder="research-hub" className="w-full px-3 py-1.5 text-xs rounded-lg bg-slate-50 border border-slate-200" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Category</label>
+              <select value={newModCategory} onChange={(e) => setNewModCategory(e.target.value)} className="w-full px-3 py-1.5 text-xs rounded-lg bg-slate-50 border border-slate-200">
+                <option value="learn">learn</option>
+                <option value="connect">connect</option>
+                <option value="campus">campus</option>
+                <option value="career">career</option>
+                <option value="market">market</option>
+                <option value="tools">tools</option>
+                <option value="account">account</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Target Route</label>
+              <input type="text" value={newModRoute} onChange={(e) => setNewModRoute(e.target.value)} className="w-full px-3 py-1.5 text-xs rounded-lg bg-slate-50 border border-slate-200" />
+            </div>
+            <div className="sm:col-span-3">
+              <label className="block text-xs font-semibold mb-1">Description</label>
+              <input type="text" value={newModDesc} onChange={(e) => setNewModDesc(e.target.value)} placeholder="Student module capabilities..." className="w-full px-3 py-1.5 text-xs rounded-lg bg-slate-50 border border-slate-200" />
+            </div>
+            <button type="submit" disabled={saving} className="px-4 py-2 rounded-lg bg-[#D88A00] text-white text-xs font-bold">
+              Create Module
+            </button>
+          </form>
+        </AdminCard>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* 21 Features List */}
@@ -135,6 +238,17 @@ export const AdminFeatureManagementView: React.FC = () => {
                       <ExternalLink className="w-3.5 h-3.5" />
                       Open Module
                     </Link>
+                    {hasPermission('modules.delete') && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => archiveOrRestoreModule(selected)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50"
+                      >
+                        {selected.archived ? <RotateCcw className="w-3.5 h-3.5" /> : <Archive className="w-3.5 h-3.5" />}
+                        {selected.archived ? 'Restore' : 'Archive'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={!hasPermission('configure') || saving}

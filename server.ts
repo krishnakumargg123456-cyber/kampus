@@ -32,6 +32,7 @@ import { registerNotesExchangeBackend } from './server/notesExchangeBackend.ts';
 import { registerStudyPartnerBackend } from './server/studyPartnerBackend.ts';
 import { registerHomeBackend } from './server/homeBackend.ts';
 import { attachAuthContext } from './server/middleware/auth.ts';
+import { isCorsOriginAllowed } from './server/middleware/corsPolicy.ts';
 import { apiRequestLogger, apiErrorHandler, createRateLimiter } from './server/middleware/errorHandler.ts';
 import { registerKampusAiBackend } from './server/kampusAiBackend.ts';
 import { registerCampusLifeBackend } from './server/campusLifeBackend.ts';
@@ -152,7 +153,25 @@ function validateFileHeader(buffer: Buffer, ext: string): boolean {
 async function startServer() {
   const app = express();
   const httpServer = createHttpServer(app);
-  app.use(cors());
+  const allowedOrigins = new Set(
+    String(process.env.CORS_ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+  const enforceCors = process.env.NODE_ENV === 'production' && allowedOrigins.size > 0;
+  app.use(
+    cors({
+      origin(origin, callback) {
+        if (isCorsOriginAllowed(origin, enforceCors, allowedOrigins)) {
+          callback(null, true);
+          return;
+        }
+        callback(new Error('Origin not allowed by KAMPUS CORS policy'));
+      },
+      credentials: true,
+    })
+  );
   app.use(express.json({ limit: '16mb' }));
   app.use(apiRequestLogger);
   app.use('/api', attachAuthContext);

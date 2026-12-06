@@ -10,8 +10,10 @@ interface AdminAuthContextValue {
   loading: boolean;
   isAuthenticated: boolean;
   isSuperAdmin: boolean;
+  mustChangePassword: boolean;
   hasPermission: (perm: AdminPermission) => boolean;
-  login: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  login: (email: string, password: string) => Promise<{ ok: boolean; error?: string; mustChangePassword?: boolean }>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<{ ok: boolean; error?: string }>;
   logout: () => Promise<void>;
   adminFetch: <T = any>(url: string, init?: RequestInit) => Promise<T>;
 }
@@ -32,6 +34,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [roleName, setRoleName] = useState<string>('');
   const [permissions, setPermissions] = useState<AdminPermission[]>([]);
   const [session, setSession] = useState<AdminSessionRecord | null>(null);
+  const [mustChangePassword, setMustChangePassword] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
 
   const clearAuth = useCallback(() => {
@@ -40,6 +43,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setRoleName('');
     setPermissions([]);
     setSession(null);
+    setMustChangePassword(false);
     try {
       localStorage.removeItem(TOKEN_STORAGE_KEY);
     } catch {
@@ -62,6 +66,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setRoleName(data.roleName || data.admin?.roleId || 'Administrator');
         setPermissions(Array.isArray(data.permissions) ? data.permissions : []);
         setSession(data.session || null);
+        setMustChangePassword(Boolean(data.mustChangePassword || data.admin?.mustChangePassword));
       } catch {
         clearAuth();
       } finally {
@@ -96,11 +101,33 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setRoleName(data.roleName || data.admin?.roleId || 'Administrator');
       setPermissions(Array.isArray(data.permissions) ? data.permissions : []);
       setSession(data.session || null);
-      return { ok: true };
+      setMustChangePassword(Boolean(data.mustChangePassword || data.admin?.mustChangePassword));
+      return { ok: true, mustChangePassword: Boolean(data.mustChangePassword || data.admin?.mustChangePassword) };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : 'Unable to reach admin server.' };
     }
   }, []);
+
+  const changePassword = useCallback(
+    async (currentPassword: string, newPassword: string) => {
+      if (!token) return { ok: false, error: 'Not authenticated.' };
+      try {
+        const res = await fetch('/api/admin/auth/change-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Admin-Token': token },
+          body: JSON.stringify({ currentPassword, newPassword }),
+        });
+        const data = await res.json();
+        if (!res.ok) return { ok: false, error: data?.message || 'Password update failed.' };
+        setMustChangePassword(false);
+        if (admin) setAdmin({ ...admin, mustChangePassword: false });
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : 'Unable to update password.' };
+      }
+    },
+    [token, admin]
+  );
 
   const logout = useCallback(async () => {
     if (token) {
@@ -159,8 +186,10 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         loading,
         isAuthenticated: Boolean(token && admin),
         isSuperAdmin: admin?.roleId === 'super_admin',
+        mustChangePassword,
         hasPermission,
         login,
+        changePassword,
         logout,
         adminFetch,
       }}
