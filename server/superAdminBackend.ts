@@ -2632,6 +2632,67 @@ export function registerSuperAdminBackend(app: Express): void {
     return res.json({ ok: true, mustChangePassword: false });
   });
 
+  app.post('/api/admin/auth/reset-with-passkey', async (req: Request, res: Response) => {
+    const expectedPasskey = (process.env.SUPER_ADMIN_BOOTSTRAP_PASSKEY || '').trim();
+    const providedPasskey = String(req.header('X-Bootstrap-Passkey') || req.body?.passkey || '').trim();
+    if (!expectedPasskey || !providedPasskey) {
+      return res.status(403).json({ code: 'PASSKEY_REQUIRED', message: 'Valid bootstrap authorization passkey is required.' });
+    }
+    const a = Buffer.from(providedPasskey);
+    const b = Buffer.from(expectedPasskey);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return res.status(403).json({ code: 'INVALID_PASSKEY', message: 'Invalid bootstrap authorization passkey.' });
+    }
+
+    const email = String(req.body?.email || process.env.SUPER_ADMIN_EMAIL || 'kumark04906@gmail.com').trim().toLowerCase();
+    const newPassword = String(req.body?.newPassword || '').trim();
+    if (!email.includes('@') || newPassword.length < 8) {
+      return res.status(400).json({ code: 'INVALID_RESET_PAYLOAD', message: 'Valid email and password (min 8 chars) are required.' });
+    }
+
+    const db = loadDb();
+    let member = db.teamMembers.find((m) => m.email.toLowerCase() === email);
+    const nextHashed = hashPassword(newPassword);
+    if (!member) {
+      const id = `adm-owner-${crypto.randomBytes(4).toString('hex')}`;
+      member = {
+        id,
+        name: 'KAMPUS Super Admin',
+        email,
+        roleId: 'super_admin',
+        status: 'Active',
+        mustChangePassword: false,
+        lastLoginAt: null,
+        createdAt: new Date().toISOString(),
+      };
+      db.teamMembers.push(member);
+    } else {
+      member.roleId = 'super_admin';
+      member.status = 'Active';
+      member.mustChangePassword = false;
+    }
+
+    db.credentials = db.credentials.filter((c) => c.adminId !== member!.id);
+    db.credentials.push({ adminId: member.id, passwordHash: nextHashed.hash, passwordSalt: nextHashed.salt });
+    appendAudit(db, email, 'super_admin', 'PASSKEY_PASSWORD_RESET', email, 'Success');
+    saveDb(db);
+
+    if (isDatabaseConnected()) {
+      try {
+        await query(
+          `INSERT INTO admin_users (id, email, name, password_hash, password_salt, role_id, status, must_change_password)
+           VALUES ($1, $2, $3, $4, $5, 'super_admin', 'Active', false)
+           ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, password_salt = EXCLUDED.password_salt, role_id = 'super_admin', status = 'Active', must_change_password = false`,
+          [member.id, email, member.name, nextHashed.hash, nextHashed.salt]
+        );
+      } catch (err: any) {
+        console.warn('[PG Passkey Reset Sync Notice]:', err.message);
+      }
+    }
+
+    return res.json({ ok: true, email: member.email, roleId: member.roleId });
+  });
+
   app.post('/api/admin/auth/logout', requireAdminAuth(), (req: Request, res: Response) => {
     const db = loadDb();
     const session = (req as any).adminSession as AdminSessionRecord;

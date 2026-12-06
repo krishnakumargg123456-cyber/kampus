@@ -501,22 +501,39 @@ export const AdminDashboardScreen: React.FC = () => {
   // ==========================================================
   if (!adminToken) {
     return (
-      <View style={[styles.authContainer, { paddingTop: topPad, paddingBottom: botPad }]}>
+      <ScrollView
+        style={{ flex: 1, backgroundColor: PALETTE.bg }}
+        contentContainerStyle={{ paddingTop: topPad, paddingBottom: botPad + 24, paddingHorizontal: 18, flexGrow: 1, justifyContent: 'center' }}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.authBackBtn}>
           <ArrowLeft size={20} color={PALETTE.navy} />
           <Text style={styles.authBackTxt}>Back to Student App</Text>
         </TouchableOpacity>
 
-        <View style={styles.authCard}>
-          <View style={styles.authLogoRow}>
-            <Image source={KAMPUS_LOGO_IMG} style={styles.authLogoImg} resizeMode="contain" />
-            <View style={{ flex: 1, alignItems: 'flex-end' }}>
-              <View style={styles.catPill}>
-                <Text style={styles.catPillTxt}>SUPER ADMIN</Text>
-              </View>
+        {/* Campus Hero Header matching Web & Dashboard */}
+        <View style={styles.authHeroBanner}>
+          <Image source={CAMPUS_HERO_IMG} style={StyleSheet.absoluteFillObject} resizeMode="cover" />
+          <LinearGradient
+            colors={['rgba(16,27,53,0.90)', 'rgba(16,27,53,0.72)', 'rgba(16,27,53,0.35)']}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={styles.authHeroOverlay}>
+            <View style={styles.authLogoPill}>
+              <Image source={KAMPUS_LOGO_IMG} style={{ width: 92, height: 34 }} resizeMode="contain" />
             </View>
+            <View style={styles.authHeroBadge}>
+              <ShieldCheck size={12} color="#101B35" />
+              <Text style={styles.authHeroBadgeTxt}>SUPER ADMIN CONTROL CENTER</Text>
+            </View>
+            <Text style={styles.authHeroTitle}>One platform. Control everything.</Text>
           </View>
+        </View>
 
+        <View style={styles.authCard}>
           <View style={styles.authTitleRow}>
             <Text style={styles.authHeading}>Welcome Back, Super Admin</Text>
             <Crown size={20} color={PALETTE.goldDark} fill={PALETTE.gold} />
@@ -582,7 +599,7 @@ export const AdminDashboardScreen: React.FC = () => {
             <Text style={styles.authFootTxt}>RBAC Protected • Centralized Audit Trail</Text>
           </View>
         </View>
-      </View>
+      </ScrollView>
     );
   }
 
@@ -1727,6 +1744,41 @@ const styles = StyleSheet.create({
   authContainer: { flex: 1, backgroundColor: PALETTE.bg, paddingHorizontal: 20, justifyContent: 'center' },
   authBackBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 16 },
   authBackTxt: { fontSize: 13, fontWeight: '700', color: PALETTE.navy },
+  authHeroBanner: {
+    height: 152,
+    borderRadius: 22,
+    overflow: 'hidden',
+    marginBottom: 14,
+    position: 'relative',
+    justifyContent: 'flex-end',
+    shadowColor: '#101B35',
+    shadowOpacity: 0.14,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 4,
+  },
+  authHeroOverlay: { padding: 16, zIndex: 2 },
+  authLogoPill: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    marginBottom: 8,
+  },
+  authHeroBadge: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#F5C451',
+    borderRadius: 99,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    marginBottom: 6,
+  },
+  authHeroBadgeTxt: { fontSize: 10, fontWeight: '900', color: '#101B35', letterSpacing: 0.6 },
+  authHeroTitle: { fontSize: 18, fontWeight: '900', color: '#FFFFFF' },
   authCard: {
     backgroundColor: PALETTE.surface,
     borderRadius: 24,
