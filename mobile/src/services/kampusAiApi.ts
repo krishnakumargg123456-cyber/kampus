@@ -18,12 +18,14 @@ export interface AiAttachmentItem {
   base64Data?: string;
 }
 
+export type MobileAiProviderId = 'gemini' | 'deepseek' | 'groq' | 'openai';
+
 export interface AiChatMessage {
   id: string;
   conversationId: string;
   role: 'user' | 'assistant' | 'system';
   content: string;
-  provider?: 'gemini' | 'deepseek' | 'openai' | 'system';
+  provider?: MobileAiProviderId | 'system';
   model?: string;
   fallbackUsed?: boolean;
   mode?: 'normal' | 'study';
@@ -54,10 +56,13 @@ export interface AiServiceStatus {
   primaryProvider?: string;
   fallbackProvider?: string;
   fallbackEnabled?: boolean;
+  configuredCount?: number;
+  operationalCount?: number;
   providers?: {
-    gemini?: { configured?: boolean; model?: string; models?: string[] };
-    deepseek?: { configured?: boolean; model?: string; models?: string[] };
-    openai?: { configured?: boolean; model?: string };
+    gemini?: { configured?: boolean; operational?: boolean; status?: string; model?: string; models?: string[] };
+    deepseek?: { configured?: boolean; operational?: boolean; status?: string; model?: string; models?: string[] };
+    groq?: { configured?: boolean; operational?: boolean; status?: string; model?: string; models?: string[] };
+    openai?: { configured?: boolean; operational?: boolean; status?: string; model?: string };
   };
   webSearchEnabled?: boolean;
   studyModeEnabled?: boolean;
@@ -211,7 +216,7 @@ export const kampusAiApi = {
   ): Promise<{
     reply: string;
     conversationId: string;
-    provider: 'gemini' | 'deepseek' | 'openai';
+    provider: MobileAiProviderId;
     model: string;
     fallbackUsed: boolean;
     citations: AiCitation[];
@@ -226,7 +231,7 @@ export const kampusAiApi = {
 
     const json = await res.json();
     if (!res.ok || !json.success) {
-      throw new Error(json.message || 'Failed to generate AI response.');
+      throw new Error(json.message || 'KAMPUS AI is temporarily unavailable. Please try again shortly.');
     }
 
     return json;
@@ -246,51 +251,31 @@ export const kampusAiApi = {
     callbacks?: {
       signal?: AbortSignal;
       onStart?: (meta: { conversationId: string }) => void;
+      onStatus?: (status: { stage: string; provider?: string; message: string }) => void;
       onDelta?: (delta: string, accumulated: string) => void;
     }
   ): Promise<{
     reply: string;
     conversationId: string;
-    provider: 'gemini' | 'deepseek' | 'openai';
+    provider: MobileAiProviderId;
     model: string;
     fallbackUsed: boolean;
     citations: AiCitation[];
     message: AiChatMessage;
   }> {
-    const res = await fetch(`${API_BASE_URL}/api/ai/chat/stream`, {
-      method: 'POST',
-      headers: getHeaders(token, userId),
-      signal: callbacks?.signal,
-      body: JSON.stringify(params),
-    });
-
-    if (!res.ok) {
-      const errJson = await res.json().catch(() => ({}));
-      throw new Error(errJson.message || 'Failed to start AI stream.');
-    }
-
-    if (!res.body || typeof res.body.getReader !== 'function') {
-      return kampusAiApi.sendMessage(params, token, userId, callbacks?.signal);
-    }
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder('utf-8');
-    let buffer = '';
     let accumulated = '';
     let resolvedConvId = params.conversationId || '';
     let doneEvt: any = null;
     let citations: AiCitation[] = [];
+    let sseRemainder = '';
 
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-
-      let sepIdx = buffer.indexOf('\n\n');
+    const processSseChunk = (chunkText: string) => {
+      sseRemainder += chunkText;
+      let sepIdx = sseRemainder.indexOf('\n\n');
       while (sepIdx !== -1) {
-        const block = buffer.slice(0, sepIdx).trim();
-        buffer = buffer.slice(sepIdx + 2);
-        sepIdx = buffer.indexOf('\n\n');
+        const block = sseRemainder.slice(0, sepIdx).trim();
+        sseRemainder = sseRemainder.slice(sepIdx + 2);
+        sepIdx = sseRemainder.indexOf('\n\n');
 
         if (!block) continue;
         for (const line of block.split(/\r?\n/)) {
@@ -308,6 +293,12 @@ export const kampusAiApi = {
           if (evt.type === 'start' && evt.conversationId) {
             resolvedConvId = evt.conversationId;
             callbacks?.onStart?.({ conversationId: evt.conversationId });
+          } else if (evt.type === 'status' && typeof evt.message === 'string') {
+            callbacks?.onStatus?.({
+              stage: String(evt.stage || 'connecting'),
+              provider: evt.provider ? String(evt.provider) : undefined,
+              message: evt.message,
+            });
           } else if (evt.type === 'delta' && typeof evt.delta === 'string') {
             accumulated += evt.delta;
             callbacks?.onDelta?.(evt.delta, accumulated);
@@ -316,42 +307,168 @@ export const kampusAiApi = {
           } else if (evt.type === 'done') {
             doneEvt = evt;
           } else if (evt.type === 'error') {
-            throw new Error(evt.message || 'Streaming AI response failed.');
+            throw new Error(evt.message || 'KAMPUS AI is temporarily unavailable. Please try again shortly.');
           }
         }
       }
-    }
-
-    if (doneEvt?.message) {
-      return {
-        reply: doneEvt.content || accumulated,
-        conversationId: doneEvt.conversationId || resolvedConvId,
-        provider: doneEvt.provider || 'gemini',
-        model: doneEvt.model || 'gemini-3.5-flash-lite',
-        fallbackUsed: Boolean(doneEvt.fallbackUsed),
-        citations: doneEvt.citations || citations,
-        message: doneEvt.message,
-      };
-    }
-
-    return {
-      reply: accumulated,
-      conversationId: resolvedConvId,
-      provider: 'gemini',
-      model: 'gemini-3.5-flash-lite',
-      fallbackUsed: false,
-      citations,
-      message: {
-        id: 'a_' + Date.now(),
-        conversationId: resolvedConvId,
-        role: 'assistant',
-        content: accumulated,
-        provider: 'gemini',
-        model: 'gemini-3.5-flash-lite',
-        citations,
-        createdAt: new Date().toISOString(),
-      },
     };
+
+    const finalizeResult = () => {
+      if (doneEvt?.message) {
+        return {
+          reply: doneEvt.content || accumulated,
+          conversationId: doneEvt.conversationId || resolvedConvId,
+          provider: (doneEvt.provider || 'gemini') as MobileAiProviderId,
+          model: doneEvt.model || 'gemini-3.5-flash-lite',
+          fallbackUsed: Boolean(doneEvt.fallbackUsed),
+          citations: doneEvt.citations || citations,
+          message: doneEvt.message,
+        };
+      }
+      if (!accumulated.trim()) {
+        throw new Error('KAMPUS AI is temporarily unavailable. Please try again shortly.');
+      }
+      return {
+        reply: accumulated,
+        conversationId: resolvedConvId,
+        provider: 'gemini' as MobileAiProviderId,
+        model: 'gemini-3.5-flash-lite',
+        fallbackUsed: false,
+        citations,
+        message: {
+          id: 'a_' + Date.now(),
+          conversationId: resolvedConvId,
+          role: 'assistant' as const,
+          content: accumulated,
+          provider: 'gemini' as MobileAiProviderId,
+          model: 'gemini-3.5-flash-lite',
+          citations,
+          createdAt: new Date().toISOString(),
+        },
+      };
+    };
+
+    // In React Native Android/iOS, XMLHttpRequest onprogress delivers genuine progressive SSE chunks
+    if (typeof XMLHttpRequest !== 'undefined') {
+      return await new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        let processedLength = 0;
+        let settled = false;
+
+        const onAbort = () => {
+          if (!settled) {
+            settled = true;
+            try {
+              xhr.abort();
+            } catch {
+              // ignore
+            }
+            const abortErr: any = new Error('Generation stopped.');
+            abortErr.name = 'AbortError';
+            reject(abortErr);
+          }
+        };
+
+        if (callbacks?.signal?.aborted) {
+          onAbort();
+          return;
+        }
+        callbacks?.signal?.addEventListener('abort', onAbort, { once: true });
+
+        const cleanupSignal = () => {
+          callbacks?.signal?.removeEventListener('abort', onAbort);
+        };
+
+        const flushProgress = () => {
+          if (xhr.responseText && xhr.responseText.length > processedLength) {
+            const nextSlice = xhr.responseText.slice(processedLength);
+            processedLength = xhr.responseText.length;
+            processSseChunk(nextSlice);
+          }
+        };
+
+        xhr.open('POST', `${API_BASE_URL}/api/ai/chat/stream`);
+        const headers = getHeaders(token, userId);
+        for (const [k, v] of Object.entries(headers)) {
+          xhr.setRequestHeader(k, v);
+        }
+
+        xhr.onprogress = () => {
+          if (settled || xhr.status >= 400) return;
+          try {
+            flushProgress();
+          } catch (err) {
+            settled = true;
+            cleanupSignal();
+            try {
+              xhr.abort();
+            } catch {
+              // ignore
+            }
+            reject(err);
+          }
+        };
+
+        xhr.onload = () => {
+          if (settled) return;
+          cleanupSignal();
+          if (xhr.status >= 400) {
+            settled = true;
+            let errMessage = 'KAMPUS AI is temporarily unavailable. Please try again shortly.';
+            try {
+              const parsedErr = JSON.parse(xhr.responseText || '{}');
+              if (parsedErr.message) errMessage = parsedErr.message;
+            } catch {
+              // keep safe fallback
+            }
+            reject(new Error(errMessage));
+            return;
+          }
+          try {
+            flushProgress();
+            settled = true;
+            resolve(finalizeResult());
+          } catch (err) {
+            settled = true;
+            reject(err);
+          }
+        };
+
+        xhr.onerror = () => {
+          if (settled) return;
+          settled = true;
+          cleanupSignal();
+          reject(new Error('Network connection interrupted. Please check your internet and try again.'));
+        };
+
+        xhr.send(JSON.stringify(params));
+      });
+    }
+
+    const res = await fetch(`${API_BASE_URL}/api/ai/chat/stream`, {
+      method: 'POST',
+      headers: getHeaders(token, userId),
+      signal: callbacks?.signal,
+      body: JSON.stringify(params),
+    });
+
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => ({}));
+      throw new Error(errJson.message || 'KAMPUS AI is temporarily unavailable. Please try again shortly.');
+    }
+
+    if (!res.body || typeof res.body.getReader !== 'function') {
+      return kampusAiApi.sendMessage(params, token, userId, callbacks?.signal);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      processSseChunk(decoder.decode(value, { stream: true }));
+    }
+    return finalizeResult();
   },
 
   async extractDocument(

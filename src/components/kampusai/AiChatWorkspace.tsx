@@ -63,6 +63,7 @@ export const AiChatWorkspace: React.FC = () => {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
+  const [streamingStatus, setStreamingStatus] = useState('Connecting to KAMPUS AI...');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -137,6 +138,7 @@ export const AiChatWorkspace: React.FC = () => {
     atts = activeConversation.attachments
   ) => {
     setErrorMsg(null);
+    setStreamingStatus('Connecting to KAMPUS AI...');
     setIsGenerating(true);
     const controller = new AbortController();
     abortRef.current = controller;
@@ -153,8 +155,12 @@ export const AiChatWorkspace: React.FC = () => {
         studentContext: `${profile.name}, ${profile.course}, ${profile.semester}, ${profile.college}`,
         attachments: atts,
         signal: controller.signal,
+        onStatus: (evt) => {
+          setStreamingStatus(evt.message);
+        },
         onDelta: (_delta, accumulated) => {
           hasStreamedChunk = true;
+          setStreamingStatus(`Streaming ${preferences.responseStyle.toLowerCase()}...`);
           const draftMsg: AiChatMessage = {
             id: streamMsgId,
             role: 'assistant',
@@ -594,7 +600,7 @@ export const AiChatWorkspace: React.FC = () => {
             <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300">
               <div className="flex items-center gap-2">
                 <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-600" />
-                <span>Generating {preferences.responseStyle.toLowerCase()}...</span>
+                <span>{streamingStatus}</span>
               </div>
               <button
                 onClick={handleStop}

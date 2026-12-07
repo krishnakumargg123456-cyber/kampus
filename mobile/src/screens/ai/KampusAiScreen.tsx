@@ -73,6 +73,7 @@ export const KampusAiScreen = () => {
   const [attachedFiles, setAttachedFiles] = useState<AiAttachmentItem[]>([]);
   const [isUploadingFile, setIsUploadingFile] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [streamingStatus, setStreamingStatus] = useState('Connecting to KAMPUS AI...');
 
   // UI & History Modals
   const [historyModalVisible, setHistoryModalVisible] = useState(false);
@@ -82,6 +83,7 @@ export const KampusAiScreen = () => {
   const scrollRef = useRef<ScrollView>(null);
   const isCancelledRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const lastAutoScrollRef = useRef(0);
 
   // Load Status & Initial Conversations
   const refreshAiWorkspace = useCallback(async () => {
@@ -219,6 +221,7 @@ export const KampusAiScreen = () => {
     };
 
     setMessages((prev) => [...prev, newUserMsg]);
+    setStreamingStatus(isWebSearch ? 'Searching web & connecting...' : 'Connecting to KAMPUS AI...');
     setIsGenerating(true);
 
     setTimeout(() => {
@@ -229,6 +232,7 @@ export const KampusAiScreen = () => {
     abortControllerRef.current = controller;
     const streamingAssistantId = 'stream_' + Date.now();
     let hasStreamedDelta = false;
+    let liveProvider: any = aiStatus?.provider || aiStatus?.primaryProvider || 'gemini';
 
     try {
       const response = await kampusAiApi.sendMessageStream(
@@ -244,9 +248,15 @@ export const KampusAiScreen = () => {
         user?.userId,
         {
           signal: controller.signal,
+          onStatus: (evt) => {
+            if (isCancelledRef.current) return;
+            if (evt.provider) liveProvider = evt.provider;
+            setStreamingStatus(evt.message);
+          },
           onDelta: (_delta, accumulated) => {
             if (isCancelledRef.current) return;
             hasStreamedDelta = true;
+            setStreamingStatus('Streaming response...');
             setMessages((prev) => {
               const existingIdx = prev.findIndex((m) => m.id === streamingAssistantId);
               const draftMsg: AiChatMessage = {
@@ -254,16 +264,21 @@ export const KampusAiScreen = () => {
                 conversationId: activeConversation?.id || 'pending',
                 role: 'assistant',
                 content: accumulated,
-                provider: aiStatus?.primaryProvider === 'deepseek' ? 'deepseek' : 'gemini',
-                model: aiStatus?.model || 'gemini-2.5-flash',
+                provider: liveProvider,
+                model: aiStatus?.model || 'gemini-3.5-flash-lite',
                 mode: isStudyMode ? 'study' : 'normal',
                 createdAt: new Date().toISOString(),
               };
               if (existingIdx >= 0) {
-                return prev.map((m) => (m.id === streamingAssistantId ? { ...m, content: accumulated } : m));
+                return prev.map((m) => (m.id === streamingAssistantId ? { ...m, content: accumulated, provider: liveProvider } : m));
               }
               return [...prev, draftMsg];
             });
+            const nowMs = Date.now();
+            if (nowMs - lastAutoScrollRef.current > 180) {
+              lastAutoScrollRef.current = nowMs;
+              scrollRef.current?.scrollToEnd({ animated: true });
+            }
           },
         }
       );
@@ -300,7 +315,7 @@ export const KampusAiScreen = () => {
         id: 'err_' + Date.now(),
         conversationId: activeConversation?.id || 'error',
         role: 'assistant',
-        content: `**Request Notice**: ${err.message || 'Unable to complete AI generation. Please retry.'}`,
+        content: err.message || 'KAMPUS AI is temporarily unavailable. Please try again shortly.',
         provider: 'system',
         createdAt: new Date().toISOString(),
       };
@@ -370,6 +385,21 @@ export const KampusAiScreen = () => {
   };
 
   const studentName = user?.fullName ? user.fullName.split(' ')[0] : 'Scholar';
+
+  const formatProviderDisplay = (id?: string | null) => {
+    const val = String(id || '').toLowerCase();
+    if (val === 'gemini') return 'Gemini';
+    if (val === 'deepseek') return 'DeepSeek';
+    if (val === 'groq') return 'Groq';
+    if (val === 'openai') return 'OpenAI';
+    return '';
+  };
+
+  const lastAiProvider = [...messages]
+    .reverse()
+    .find((m) => m.role === 'assistant' && m.provider && m.provider !== 'system')?.provider;
+  const headerProviderLabel =
+    formatProviderDisplay(lastAiProvider || aiStatus?.provider || aiStatus?.primaryProvider) || 'AI';
 
   const statusBarHeight = Platform.OS === 'android' ? (RNStatusBar.currentHeight || 0) : 0;
   const safeTopPadding = Platform.OS === 'ios'
@@ -451,10 +481,10 @@ export const KampusAiScreen = () => {
               <Text style={[styles.headerTitleText, { color: colors.text }]} numberOfLines={1}>
                 {activeConversation ? activeConversation.title : 'KAMPUS AI'}
               </Text>
-              {Boolean(aiStatus?.providers?.openai?.configured || aiStatus?.providers?.gemini?.configured) && (
+              {Boolean(aiStatus?.configuredCount !== 0 && headerProviderLabel) && (
                 <View style={styles.activeModelBadge}>
                   <Text style={styles.activeModelText}>
-                    {aiStatus?.providers?.openai?.configured ? 'GPT-4o Mini' : 'Gemini'}
+                    {aiStatus?.available === false && !lastAiProvider ? 'Unavailable' : headerProviderLabel}
                   </Text>
                 </View>
               )}
@@ -660,6 +690,12 @@ export const KampusAiScreen = () => {
                           >
                             <ThumbsUp size={15} color={colors.textMuted} />
                           </TouchableOpacity>
+                          <TouchableOpacity
+                            onPress={() => handleFeedback(msg.id, 'down')}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          >
+                            <ThumbsDown size={15} color={colors.textMuted} />
+                          </TouchableOpacity>
                         </View>
                       </View>
 
@@ -697,13 +733,13 @@ export const KampusAiScreen = () => {
               );
             })}
 
-            {/* Generating Loading State */}
+            {/* Generating Loading & Streaming Status Bar */}
             {isGenerating && (
               <View style={[styles.aiThinkingCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                 <View style={styles.thinkingHeader}>
                   <ActivityIndicator size="small" color="#F7941D" />
                   <Text style={[styles.thinkingText, { color: colors.textMuted }]}>
-                    {isWebSearch ? 'Searching web & reasoning...' : 'Analyzing & formulating answer...'}
+                    {streamingStatus}
                   </Text>
                 </View>
                 <TouchableOpacity style={styles.stopButton} onPress={handleStopGeneration} activeOpacity={0.7}>

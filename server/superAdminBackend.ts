@@ -5,6 +5,18 @@ import path from 'path';
 import { ModuleStorage, getRegisteredModule } from '../database/moduleStorage.ts';
 import { query, isDatabaseConnected } from '../database/db.ts';
 import { registerAdminSessionValidator } from './middleware/auth.ts';
+import {
+  ALL_AI_PROVIDERS,
+  getGroqApiKey,
+  getOpenAiApiKey,
+  type AiProviderId,
+} from './aiProviderRouter.ts';
+import {
+  getKampusAiAdminSnapshot,
+  resetKampusAiCircuits,
+  testKampusAiAdminProvider,
+  updateKampusAiAdminSettings,
+} from './kampusAiBackend.ts';
 import type {
   AcademicCourseRecord,
   AcademicResourceRecord,
@@ -1817,6 +1829,30 @@ function getIntegrationStatuses(): IntegrationStatusItem[] {
       supportsTest: true,
     },
     {
+      id: 'int-groq',
+      name: 'Groq LPU Inference Provider',
+      category: 'AI Provider',
+      connectionStatus: getGroqApiKey() ? 'Connected' : 'Not Configured',
+      configurationStatus: getGroqApiKey() ? 'Configured' : 'Missing Secrets',
+      lastCheckedAt: now,
+      details: getGroqApiKey()
+        ? 'GROQ_API_KEY configured for high-speed Llama/Mixtral inference fallback.'
+        : 'GROQ_API_KEY environment secret is not configured.',
+      supportsTest: true,
+    },
+    {
+      id: 'int-openai',
+      name: 'OpenAI Provider',
+      category: 'AI Provider',
+      connectionStatus: getOpenAiApiKey() ? 'Connected' : 'Not Configured',
+      configurationStatus: getOpenAiApiKey() ? 'Configured' : 'Missing Secrets',
+      lastCheckedAt: now,
+      details: getOpenAiApiKey()
+        ? 'OPENAI_API_KEY configured as optional AI provider.'
+        : 'OPENAI_API_KEY environment secret is not configured.',
+      supportsTest: true,
+    },
+    {
       id: 'int-email',
       name: 'SMTP Email Delivery',
       category: 'Email',
@@ -1887,6 +1923,7 @@ function getSystemHealth(db: SuperAdminDatabase): SystemHealthSnapshot {
     !process.env.DEEPSEEK_API_KEY.includes('your_') &&
     process.env.DEEPSEEK_API_KEY !== 'MY_DEEPSEEK_API_KEY'
   );
+  const groqReady = Boolean(getGroqApiKey());
   const clerkReady = Boolean(process.env.CLERK_SECRET_KEY);
   const publishedReleasesCount = (db.appReleases || []).filter((r) => r.status === 'Published').length;
 
@@ -1933,16 +1970,13 @@ function getSystemHealth(db: SuperAdminDatabase): SystemHealthSnapshot {
         detail: 'In-app WebSocket + Expo Push dispatcher ready',
       },
       aiServices: {
-        status: geminiReady || deepseekReady || openAiReady ? 'Healthy' : 'Unconfigured',
-        detail: geminiReady && deepseekReady
-          ? 'Gemini primary + DeepSeek fallback configured'
-          : geminiReady
-            ? 'Gemini API configured'
-            : deepseekReady
-              ? 'DeepSeek API configured'
-              : openAiReady
-                ? 'OpenAI API configured'
-                : 'AI provider keys not configured',
+        status: geminiReady || deepseekReady || groqReady || openAiReady ? 'Healthy' : 'Unconfigured',
+        detail: [
+          geminiReady ? 'Gemini' : null,
+          deepseekReady ? 'DeepSeek' : null,
+          groqReady ? 'Groq' : null,
+          openAiReady ? 'OpenAI' : null,
+        ].filter(Boolean).join(', ') || 'AI provider keys not configured',
       },
       releaseService: {
         status: 'Healthy',
@@ -4915,15 +4949,78 @@ export function registerSuperAdminBackend(app: Express): void {
     res.json({ integrations: getIntegrationStatuses() });
   });
 
-  app.post('/api/admin/integrations/:id/test', requireAdminAuth('configure'), (req: Request, res: Response) => {
+  app.post('/api/admin/integrations/:id/test', requireAdminAuth('configure'), async (req: Request, res: Response) => {
     const db = loadDb();
     const actor = (req as any).adminMember as AdminTeamMember;
+    const aiMap: Record<string, AiProviderId> = {
+      'int-gemini': 'gemini',
+      'int-deepseek': 'deepseek',
+      'int-groq': 'groq',
+      'int-openai': 'openai',
+    };
+
+    const providerId = aiMap[req.params.id];
+    if (providerId) {
+      const { check } = await testKampusAiAdminProvider(providerId);
+      const all = getIntegrationStatuses();
+      const baseItem = all.find((i) => i.id === req.params.id)!;
+      const updatedItem: IntegrationStatusItem = {
+        ...baseItem,
+        connectionStatus: check.ok ? 'Connected' : check.status === 'unconfigured' ? 'Not Configured' : 'Degraded',
+        lastCheckedAt: new Date().toISOString(),
+        details: check.safeMessage,
+      };
+      appendAudit(db, actor.email, actor.roleId, 'TEST_INTEGRATION', updatedItem.name, check.ok ? 'Success' : 'Failed');
+      saveDb(db);
+      return res.json({ integration: updatedItem, check });
+    }
+
     const all = getIntegrationStatuses();
     const target = all.find((i) => i.id === req.params.id);
     if (!target) return res.status(404).json({ message: 'Integration not found.' });
     appendAudit(db, actor.email, actor.roleId, 'TEST_INTEGRATION', target.name, target.connectionStatus === 'Connected' ? 'Success' : 'Failed');
     saveDb(db);
-    res.json({ integration: target });
+    return res.json({ integration: target });
+  });
+
+  // AI Provider Control Center (Super Admin RBAC protected, zero secret exposure)
+  app.get('/api/admin/ai/providers', requireAdminAuth('view'), (_req: Request, res: Response) => {
+    return res.json({
+      success: true,
+      ...getKampusAiAdminSnapshot(),
+    });
+  });
+
+  app.patch('/api/admin/ai/providers', requireAdminAuth('configure'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const actor = (req as any).adminMember as AdminTeamMember;
+    const snapshot = updateKampusAiAdminSettings(req.body || {});
+    appendAudit(db, actor.email, actor.roleId, 'UPDATE_AI_PROVIDERS', 'KAMPUS AI Router Config', 'Success');
+    saveDb(db);
+    return res.json({ success: true, ...snapshot });
+  });
+
+  app.post('/api/admin/ai/providers/:id/test', requireAdminAuth('configure'), async (req: Request, res: Response) => {
+    const db = loadDb();
+    const actor = (req as any).adminMember as AdminTeamMember;
+    const providerId = String(req.params.id || '').trim().toLowerCase() as AiProviderId;
+    if (!ALL_AI_PROVIDERS.includes(providerId)) {
+      return res.status(400).json({ message: 'Unknown AI provider.' });
+    }
+    const result = await testKampusAiAdminProvider(providerId, req.body?.model ? String(req.body.model) : undefined);
+    appendAudit(db, actor.email, actor.roleId, 'TEST_AI_PROVIDER', providerId, result.check.ok ? 'Success' : 'Failed');
+    saveDb(db);
+    return res.json({ success: true, ...result });
+  });
+
+  app.post('/api/admin/ai/providers/reset-circuit', requireAdminAuth('configure'), (req: Request, res: Response) => {
+    const db = loadDb();
+    const actor = (req as any).adminMember as AdminTeamMember;
+    const providerId = req.body?.provider ? (String(req.body.provider).trim().toLowerCase() as AiProviderId) : undefined;
+    const snapshot = resetKampusAiCircuits(providerId);
+    appendAudit(db, actor.email, actor.roleId, 'RESET_AI_CIRCUIT', providerId || 'all', 'Success');
+    saveDb(db);
+    return res.json({ success: true, ...snapshot });
   });
 
   app.get('/api/admin/audit-logs', requireAdminAuth('view'), (_req: Request, res: Response) => {

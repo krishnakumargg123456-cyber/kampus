@@ -22053,31 +22053,2014 @@ function registerAccountProfileSettingsBackend(app) {
 }
 
 // server/superAdminBackend.ts
+import crypto13 from "crypto";
+import fs13 from "fs";
+import path20 from "path";
+
+// server/aiProviderRouter.ts
 import crypto11 from "crypto";
+import { GoogleGenAI as GoogleGenAI2 } from "@google/genai";
+var AiProviderError = class extends Error {
+  constructor(message, opts) {
+    super(message);
+    this.name = "AiProviderError";
+    this.code = opts.code;
+    this.status = opts.status;
+    this.provider = opts.provider;
+    this.retryable = opts.retryable;
+    this.studentMessage = opts.studentMessage || defaultStudentSafeMessage(opts.code);
+  }
+};
+var DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+var ALL_AI_PROVIDERS = ["gemini", "deepseek", "groq", "openai"];
+var DEFAULT_TIMEOUT_MS = 22e3;
+var CIRCUIT_COOLDOWN_MS = {
+  AI_UNSUPPORTED_REGION: 10 * 60 * 1e3,
+  AI_INSUFFICIENT_BALANCE: 10 * 60 * 1e3,
+  AI_AUTH_ERROR: 5 * 60 * 1e3,
+  AI_RATE_LIMIT: 60 * 1e3,
+  AI_TIMEOUT: 30 * 1e3,
+  AI_UPSTREAM_ERROR: 45 * 1e3,
+  AI_NOT_CONFIGURED: 0,
+  AI_ALL_PROVIDERS_UNAVAILABLE: 0,
+  AI_ABORTED: 0
+};
+var telemetryMap = {
+  gemini: createEmptyTelemetry("gemini"),
+  deepseek: createEmptyTelemetry("deepseek"),
+  groq: createEmptyTelemetry("groq"),
+  openai: createEmptyTelemetry("openai")
+};
+function createEmptyTelemetry(provider) {
+  return {
+    provider,
+    requests: 0,
+    successes: 0,
+    failures: 0,
+    totalLatencyMs: 0,
+    lastLatencyMs: null,
+    tokensUsed: 0,
+    circuitOpenUntil: null,
+    lastErrorCode: null,
+    lastSafeError: null,
+    lastFailureAt: null,
+    lastSuccessAt: null
+  };
+}
+function resetAllProviderCircuits() {
+  for (const id of ALL_AI_PROVIDERS) {
+    telemetryMap[id].circuitOpenUntil = null;
+  }
+}
+function resetProviderCircuit(provider) {
+  telemetryMap[provider].circuitOpenUntil = null;
+}
+function isProviderCircuitOpen(provider, now = Date.now()) {
+  const until = telemetryMap[provider].circuitOpenUntil;
+  if (!until) return false;
+  if (now >= until) {
+    telemetryMap[provider].circuitOpenUntil = null;
+    return false;
+  }
+  return true;
+}
+function recordProviderSuccess(provider, latencyMs, tokensUsed) {
+  const entry = telemetryMap[provider];
+  entry.requests += 1;
+  entry.successes += 1;
+  entry.totalLatencyMs += latencyMs;
+  entry.lastLatencyMs = latencyMs;
+  if (typeof tokensUsed === "number" && Number.isFinite(tokensUsed)) {
+    entry.tokensUsed += tokensUsed;
+  }
+  entry.circuitOpenUntil = null;
+  entry.lastErrorCode = null;
+  entry.lastSafeError = null;
+  entry.lastSuccessAt = (/* @__PURE__ */ new Date()).toISOString();
+}
+function recordProviderFailure(provider, err, latencyMs = 0) {
+  if (err.code === "AI_ABORTED") return;
+  const entry = telemetryMap[provider];
+  entry.requests += 1;
+  entry.failures += 1;
+  if (latencyMs > 0) {
+    entry.totalLatencyMs += latencyMs;
+    entry.lastLatencyMs = latencyMs;
+  }
+  entry.lastErrorCode = err.code;
+  entry.lastSafeError = err.studentMessage;
+  entry.lastFailureAt = (/* @__PURE__ */ new Date()).toISOString();
+  const cooldown = CIRCUIT_COOLDOWN_MS[err.code] || 0;
+  if (cooldown > 0) {
+    entry.circuitOpenUntil = Date.now() + cooldown;
+  }
+}
+function defaultStudentSafeMessage(code) {
+  switch (code) {
+    case "AI_UNSUPPORTED_REGION":
+      return "Your primary AI service is temporarily unavailable in this server region. Switching to an alternative AI service...";
+    case "AI_INSUFFICIENT_BALANCE":
+      return "AI service is temporarily unavailable because the configured provider has insufficient credits.";
+    case "AI_RATE_LIMIT":
+      return "KAMPUS AI is experiencing high demand right now. Please try again in a moment.";
+    case "AI_TIMEOUT":
+      return "The AI response took too long. Please try asking again cleanly.";
+    case "AI_AUTH_ERROR":
+      return "KAMPUS AI provider configuration needs attention. Please contact an administrator.";
+    case "AI_NOT_CONFIGURED":
+    case "AI_ALL_PROVIDERS_UNAVAILABLE":
+      return "KAMPUS AI is temporarily unavailable. Please try again shortly.";
+    case "AI_ABORTED":
+      return "Generation stopped.";
+    default:
+      return "KAMPUS AI is temporarily unavailable. Please try again shortly.";
+  }
+}
+function isConfiguredSecret(val) {
+  const clean = (val || "").trim();
+  if (!clean || clean.startsWith("your_") || clean === "MY_GEMINI_API_KEY" || clean === "MY_OPENAI_API_KEY" || clean === "MY_DEEPSEEK_API_KEY" || clean === "MY_GROQ_API_KEY") {
+    return null;
+  }
+  return clean;
+}
+function getGeminiApiKey() {
+  return isConfiguredSecret(process.env.GEMINI_API_KEY);
+}
+function getDeepSeekApiKey() {
+  return isConfiguredSecret(process.env.DEEPSEEK_API_KEY);
+}
+function getGroqApiKey() {
+  return isConfiguredSecret(process.env.GROQ_API_KEY);
+}
+function getOpenAiApiKey() {
+  return isConfiguredSecret(process.env.OPENAI_API_KEY);
+}
+function isProviderConfigured(provider) {
+  if (provider === "gemini") return Boolean(getGeminiApiKey());
+  if (provider === "deepseek") return Boolean(getDeepSeekApiKey());
+  if (provider === "groq") return Boolean(getGroqApiKey());
+  return Boolean(getOpenAiApiKey());
+}
+function getProviderDisplayName(provider) {
+  if (provider === "gemini") return "Gemini";
+  if (provider === "deepseek") return "DeepSeek";
+  if (provider === "groq") return "Groq";
+  return "OpenAI";
+}
+function sanitizeAiErrorText(raw) {
+  return String(raw || "").replace(/AIza[0-9A-Za-z_-]{16,}/g, "[REDACTED_KEY]").replace(/gsk_[0-9A-Za-z_-]{12,}/g, "[REDACTED_KEY]").replace(/sk-[0-9A-Za-z_-]{12,}/g, "[REDACTED_KEY]").replace(/Bearer\s+[0-9A-Za-z._-]+/gi, "Bearer [REDACTED]").trim();
+}
+function resolveConfiguredProvider(override, fallbackDefault = "gemini") {
+  const val = String(override || "").trim().toLowerCase();
+  if (val === "gemini" || val === "deepseek" || val === "groq" || val === "openai") {
+    return val;
+  }
+  return fallbackDefault;
+}
+function resolveGeminiModel(preferred) {
+  const candidate = String(preferred || process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
+  if (!candidate || candidate === "gemini-4-hydrogen") {
+    return DEFAULT_GEMINI_MODEL;
+  }
+  return candidate;
+}
+function resolveDeepSeekModel(preferred) {
+  return String(preferred || process.env.DEEPSEEK_MODEL || "deepseek-chat").trim() || "deepseek-chat";
+}
+function resolveGroqModel(preferred) {
+  return String(preferred || process.env.GROQ_MODEL || "llama-3.3-70b-versatile").trim() || "llama-3.3-70b-versatile";
+}
+function resolveOpenAiModel(preferred) {
+  return String(preferred || process.env.OPENAI_MODEL || "gpt-4o-mini").trim() || "gpt-4o-mini";
+}
+function getGeminiCandidateModels(preferred) {
+  const primary = resolveGeminiModel(preferred);
+  const alt = primary === DEFAULT_GEMINI_MODEL ? "gemini-2.5-flash" : DEFAULT_GEMINI_MODEL;
+  return [primary, alt];
+}
+function isGeminiModelNotFoundError(err) {
+  const status = Number(err?.status || err?.statusCode || 0);
+  const msg = String(err instanceof Error ? err.message : err).toLowerCase();
+  return status === 404 || msg.includes('"code":404') || msg.includes('"status":"not_found"') || msg.includes("is no longer available to new users") || msg.includes("models/") && msg.includes("not found");
+}
+function extractDomain(urlString) {
+  try {
+    return new URL(urlString).hostname.replace(/^www\./, "");
+  } catch {
+    return "web";
+  }
+}
+function extractTextCitations(text) {
+  const citations = [];
+  const matches = text.match(/https?:\/\/[^\s\)\],"]+/g) || [];
+  const uniqueUrls = Array.from(new Set(matches));
+  for (const url of uniqueUrls.slice(0, 4)) {
+    citations.push({
+      id: "cit_" + crypto11.randomUUID().slice(0, 8),
+      title: extractDomain(url) + " Reference",
+      url,
+      domain: extractDomain(url)
+    });
+  }
+  return citations;
+}
+function classifyProviderError(provider, err, callerSignal) {
+  if (callerSignal?.aborted) {
+    return new AiProviderError("Generation stopped by user.", {
+      code: "AI_ABORTED",
+      status: 499,
+      provider,
+      retryable: false,
+      studentMessage: "Generation stopped."
+    });
+  }
+  if (err instanceof AiProviderError) {
+    return err;
+  }
+  const rawMsg = sanitizeAiErrorText(err instanceof Error ? err.message : String(err));
+  const lower = rawMsg.toLowerCase();
+  const statusFromErr = Number(err?.status || err?.statusCode || 0);
+  if (lower.includes("user location is not supported") || lower.includes("location is not supported") || lower.includes("failed_precondition") && (lower.includes("location") || lower.includes("region"))) {
+    return new AiProviderError(`${provider.toUpperCase()} region restriction (400 FAILED_PRECONDITION): ${rawMsg}`, {
+      code: "AI_UNSUPPORTED_REGION",
+      status: 503,
+      provider,
+      retryable: true,
+      studentMessage: "Your primary AI service is unavailable in this server region."
+    });
+  }
+  if (statusFromErr === 402 || lower.includes("insufficient balance") || lower.includes("insufficient_quota") || lower.includes("credit balance is too low") || lower.includes("billing") && (lower.includes("402") || lower.includes("quota") || lower.includes("limit"))) {
+    return new AiProviderError(`${provider.toUpperCase()} credit balance exhausted (402): ${rawMsg}`, {
+      code: "AI_INSUFFICIENT_BALANCE",
+      status: 402,
+      provider,
+      retryable: true,
+      studentMessage: "AI service is temporarily unavailable because the configured provider has insufficient credits."
+    });
+  }
+  if (lower.includes("timeout") || lower.includes("timed out") || lower.includes("aborted") || err?.name === "TimeoutError" || err?.name === "AbortError") {
+    return new AiProviderError(`${provider.toUpperCase()} request timed out.`, {
+      code: "AI_TIMEOUT",
+      status: 504,
+      provider,
+      retryable: true,
+      studentMessage: defaultStudentSafeMessage("AI_TIMEOUT")
+    });
+  }
+  if (statusFromErr === 401 || statusFromErr === 403 || lower.includes("api_key_invalid") || lower.includes("invalid api key") || lower.includes("incorrect api key") || lower.includes("authentication") || lower.includes("unauthorized") || lower.includes(" 401") || lower.includes(" 403")) {
+    return new AiProviderError(`${provider.toUpperCase()} authentication failed: ${rawMsg}`, {
+      code: "AI_AUTH_ERROR",
+      status: 401,
+      provider,
+      retryable: false,
+      studentMessage: defaultStudentSafeMessage("AI_AUTH_ERROR")
+    });
+  }
+  if (statusFromErr === 429 || lower.includes(" 429") || lower.includes("rate limit") || lower.includes("resource_exhausted")) {
+    return new AiProviderError(`${provider.toUpperCase()} rate limit reached: ${rawMsg}`, {
+      code: "AI_RATE_LIMIT",
+      status: 429,
+      provider,
+      retryable: true,
+      studentMessage: defaultStudentSafeMessage("AI_RATE_LIMIT")
+    });
+  }
+  return new AiProviderError(
+    rawMsg || `${provider.toUpperCase()} provider temporarily unavailable.`,
+    {
+      code: "AI_UPSTREAM_ERROR",
+      status: statusFromErr >= 400 ? statusFromErr : 502,
+      provider,
+      retryable: true,
+      studentMessage: defaultStudentSafeMessage("AI_UPSTREAM_ERROR")
+    }
+  );
+}
+function buildCombinedSignal(timeoutMs, external) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(new Error("Request timed out"));
+  }, timeoutMs);
+  const onExternalAbort = () => {
+    controller.abort(external?.reason || new Error("Aborted"));
+  };
+  if (external) {
+    if (external.aborted) {
+      onExternalAbort();
+    } else {
+      external.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      external?.removeEventListener("abort", onExternalAbort);
+    }
+  };
+}
+function withTimeoutPromise(promise, timeoutMs, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error("Request aborted"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      reject(new Error(`Timeout after ${timeoutMs}ms`));
+    }, timeoutMs);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error("Request aborted"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        reject(err);
+      }
+    );
+  });
+}
+function buildGeminiContents(messages, attachments) {
+  return messages.map((msg, idx) => {
+    const isLastUser = idx === messages.length - 1 && msg.role === "user";
+    const parts = [{ text: msg.content }];
+    if (isLastUser && attachments && attachments.length > 0) {
+      for (const att of attachments) {
+        if (att.extractedText) {
+          parts.push({
+            text: `
+
+[Attached Document: ${att.fileName}]
+${att.extractedText.slice(0, 25e3)}`
+          });
+        } else if (att.base64Data && att.mimeType) {
+          parts.push({
+            inlineData: {
+              mimeType: att.mimeType,
+              data: att.base64Data
+            }
+          });
+        }
+      }
+    }
+    return {
+      role: msg.role === "assistant" ? "model" : "user",
+      parts
+    };
+  });
+}
+function extractGeminiCitations(candidate, text, webSearch) {
+  const citations = [];
+  const groundingChunks = candidate?.groundingMetadata?.groundingChunks;
+  if (Array.isArray(groundingChunks)) {
+    for (const chunk of groundingChunks) {
+      if (chunk.web?.uri) {
+        citations.push({
+          id: "cit_" + crypto11.randomUUID().slice(0, 8),
+          title: chunk.web.title || extractDomain(chunk.web.uri),
+          url: chunk.web.uri,
+          domain: extractDomain(chunk.web.uri)
+        });
+      }
+    }
+  }
+  if (citations.length === 0 && webSearch) {
+    return extractTextCitations(text);
+  }
+  return citations;
+}
+async function generateWithGemini(opts) {
+  if (opts.signal?.aborted) {
+    throw classifyProviderError("gemini", new Error("Request aborted"), opts.signal);
+  }
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    throw new AiProviderError("GEMINI_API_KEY is not configured.", {
+      code: "AI_NOT_CONFIGURED",
+      status: 503,
+      provider: "gemini",
+      retryable: false
+    });
+  }
+  const client = new GoogleGenAI2({ apiKey });
+  const candidates = getGeminiCandidateModels(opts.geminiModel);
+  const contents = buildGeminiContents(opts.messages, opts.attachments);
+  const config = {
+    systemInstruction: opts.systemInstruction,
+    ...opts.signal ? { abortSignal: opts.signal } : {},
+    ...opts.maxTokens ? { maxOutputTokens: opts.maxTokens } : {}
+  };
+  if (opts.webSearch && !opts.jsonMode) {
+    config.tools = [{ googleSearch: {} }];
+  }
+  if (opts.jsonMode) {
+    config.responseMimeType = "application/json";
+    if (opts.responseSchema) {
+      config.responseSchema = opts.responseSchema;
+    }
+  }
+  const timeoutMs = opts.timeoutMs || Number(process.env.AI_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
+  for (let i = 0; i < candidates.length; i++) {
+    const model = candidates[i];
+    try {
+      const response = await withTimeoutPromise(
+        client.models.generateContent({ model, contents, config }),
+        timeoutMs,
+        opts.signal
+      );
+      const text = response.text?.trim() || "";
+      if (!text) {
+        throw new Error("Gemini returned an empty response.");
+      }
+      const candidate = response.candidates?.[0];
+      const citations = extractGeminiCitations(candidate, text, Boolean(opts.webSearch));
+      const tokensUsed = response.usageMetadata?.totalTokenCount;
+      return { content: text, model, citations, tokensUsed };
+    } catch (err) {
+      if (i + 1 < candidates.length && !opts.signal?.aborted && isGeminiModelNotFoundError(err)) {
+        console.warn(`[KAMPUS AI] Gemini model "${model}" returned 404 NOT_FOUND; retrying once with "${candidates[i + 1]}".`);
+        continue;
+      }
+      throw classifyProviderError("gemini", err, opts.signal);
+    }
+  }
+  throw classifyProviderError("gemini", new Error("No supported Gemini model succeeded."), opts.signal);
+}
+async function streamWithGemini(opts, onChunk) {
+  if (opts.signal?.aborted) {
+    throw classifyProviderError("gemini", new Error("Request aborted"), opts.signal);
+  }
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    throw new AiProviderError("GEMINI_API_KEY is not configured.", {
+      code: "AI_NOT_CONFIGURED",
+      status: 503,
+      provider: "gemini",
+      retryable: false
+    });
+  }
+  const client = new GoogleGenAI2({ apiKey });
+  const candidates = getGeminiCandidateModels(opts.geminiModel);
+  const contents = buildGeminiContents(opts.messages, opts.attachments);
+  const config = {
+    systemInstruction: opts.systemInstruction,
+    ...opts.signal ? { abortSignal: opts.signal } : {},
+    ...opts.maxTokens ? { maxOutputTokens: opts.maxTokens } : {}
+  };
+  if (opts.webSearch) {
+    config.tools = [{ googleSearch: {} }];
+  }
+  const timeoutMs = opts.timeoutMs || Number(process.env.AI_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
+  for (let i = 0; i < candidates.length; i++) {
+    const model = candidates[i];
+    let emittedChunks = false;
+    try {
+      const stream = await withTimeoutPromise(
+        client.models.generateContentStream({ model, contents, config }),
+        timeoutMs,
+        opts.signal
+      );
+      let fullText = "";
+      let lastCandidate = null;
+      let tokensUsed;
+      for await (const chunk of stream) {
+        if (opts.signal?.aborted) {
+          throw new Error("Request aborted");
+        }
+        const delta = typeof chunk.text === "string" ? chunk.text : "";
+        if (delta) {
+          emittedChunks = true;
+          fullText += delta;
+          onChunk(delta);
+        }
+        if (chunk.candidates?.[0]) {
+          lastCandidate = chunk.candidates[0];
+        }
+        if (chunk.usageMetadata?.totalTokenCount) {
+          tokensUsed = chunk.usageMetadata.totalTokenCount;
+        }
+      }
+      const trimmed = fullText.trim();
+      if (!trimmed) {
+        throw new Error("Gemini stream completed without output.");
+      }
+      return {
+        content: trimmed,
+        model,
+        citations: extractGeminiCitations(lastCandidate, trimmed, Boolean(opts.webSearch)),
+        tokensUsed
+      };
+    } catch (err) {
+      if (!emittedChunks && i + 1 < candidates.length && !opts.signal?.aborted && isGeminiModelNotFoundError(err)) {
+        console.warn(`[KAMPUS AI] Gemini stream model "${model}" returned 404 NOT_FOUND; retrying once with "${candidates[i + 1]}".`);
+        continue;
+      }
+      throw classifyProviderError("gemini", err, opts.signal);
+    }
+  }
+  throw classifyProviderError("gemini", new Error("No supported Gemini stream model succeeded."), opts.signal);
+}
+function buildOpenAiCompatibleMessages(messages, systemInstruction, attachments, jsonMode) {
+  const formatted = [
+    {
+      role: "system",
+      content: jsonMode ? `${systemInstruction}
+CRITICAL: Respond with strictly valid JSON only (no markdown fences).` : systemInstruction
+    }
+  ];
+  messages.forEach((msg, idx) => {
+    const isLastUser = idx === messages.length - 1 && msg.role === "user";
+    let textContent = msg.content;
+    if (isLastUser && attachments && attachments.length > 0) {
+      for (const att of attachments) {
+        if (att.extractedText) {
+          textContent += `
+
+[Attached Document: ${att.fileName}]
+${att.extractedText.slice(0, 25e3)}`;
+        }
+      }
+    }
+    formatted.push({
+      role: msg.role === "assistant" ? "assistant" : "user",
+      content: textContent
+    });
+  });
+  return formatted;
+}
+function getOpenAiCompatConfig(provider, opts) {
+  if (provider === "deepseek") {
+    return {
+      provider,
+      apiKey: getDeepSeekApiKey(),
+      envHint: "DEEPSEEK_API_KEY",
+      baseUrl: (process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com").replace(/\/+$/, ""),
+      model: resolveDeepSeekModel(opts.deepseekModel)
+    };
+  }
+  if (provider === "groq") {
+    return {
+      provider,
+      apiKey: getGroqApiKey(),
+      envHint: "GROQ_API_KEY",
+      baseUrl: (process.env.GROQ_BASE_URL || "https://api.groq.com/openai/v1").replace(/\/+$/, ""),
+      model: resolveGroqModel(opts.groqModel)
+    };
+  }
+  return {
+    provider,
+    apiKey: getOpenAiApiKey(),
+    envHint: "OPENAI_API_KEY",
+    baseUrl: (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, ""),
+    model: resolveOpenAiModel(opts.openaiModel)
+  };
+}
+async function generateOpenAiCompatible(provider, opts) {
+  const cfg = getOpenAiCompatConfig(provider, opts);
+  if (!cfg.apiKey) {
+    throw new AiProviderError(`${cfg.envHint} is not configured.`, {
+      code: "AI_NOT_CONFIGURED",
+      status: 503,
+      provider,
+      retryable: false
+    });
+  }
+  const timeoutMs = opts.timeoutMs || Number(process.env.AI_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
+  const { signal, cleanup } = buildCombinedSignal(timeoutMs, opts.signal);
+  const payload = {
+    model: cfg.model,
+    messages: buildOpenAiCompatibleMessages(opts.messages, opts.systemInstruction, opts.attachments, opts.jsonMode),
+    temperature: opts.jsonMode ? 0.2 : 0.7,
+    max_tokens: opts.maxTokens || 3500,
+    stream: false
+  };
+  if (opts.jsonMode) {
+    payload.response_format = { type: "json_object" };
+  }
+  try {
+    const response = await fetch(`${cfg.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${cfg.apiKey}`
+      },
+      body: JSON.stringify(payload),
+      signal
+    });
+    if (!response.ok) {
+      const errText = await response.text().catch(() => "");
+      let msg = errText;
+      try {
+        const parsed = JSON.parse(errText);
+        msg = parsed.error?.message || parsed.message || errText;
+      } catch {
+      }
+      const err = new Error(`${getProviderDisplayName(provider)} API error (${response.status}): ${sanitizeAiErrorText(msg)}`);
+      err.status = response.status;
+      throw err;
+    }
+    const json = await response.json();
+    const content = String(json.choices?.[0]?.message?.content || "").trim();
+    if (!content) {
+      throw new Error(`${getProviderDisplayName(provider)} returned an empty completion.`);
+    }
+    return {
+      content,
+      model: String(json.model || cfg.model),
+      citations: opts.webSearch ? extractTextCitations(content) : [],
+      tokensUsed: typeof json.usage?.total_tokens === "number" ? json.usage.total_tokens : void 0
+    };
+  } catch (err) {
+    throw classifyProviderError(provider, err, opts.signal);
+  } finally {
+    cleanup();
+  }
+}
+async function streamOpenAiCompatible(provider, opts, onChunk) {
+  const cfg = getOpenAiCompatConfig(provider, opts);
+  if (!cfg.apiKey) {
+    throw new AiProviderError(`${cfg.envHint} is not configured.`, {
+      code: "AI_NOT_CONFIGURED",
+      status: 503,
+      provider,
+      retryable: false
+    });
+  }
+  const timeoutMs = opts.timeoutMs || Number(process.env.AI_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
+  const { signal, cleanup } = buildCombinedSignal(timeoutMs, opts.signal);
+  const payload = {
+    model: cfg.model,
+    messages: buildOpenAiCompatibleMessages(opts.messages, opts.systemInstruction, opts.attachments),
+    temperature: 0.7,
+    max_tokens: opts.maxTokens || 3500,
+    stream: true
+  };
+  try {
+    const response = await fetch(`${cfg.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${cfg.apiKey}`
+      },
+      body: JSON.stringify(payload),
+      signal
+    });
+    if (!response.ok || !response.body) {
+      const errText = await response.text().catch(() => "");
+      const err = new Error(`${getProviderDisplayName(provider)} stream error (${response.status}): ${sanitizeAiErrorText(errText)}`);
+      err.status = response.status || 502;
+      throw err;
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
+    let fullText = "";
+    let resolvedModel = cfg.model;
+    let tokensUsed;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let sepIndex = buffer.indexOf("\n\n");
+      while (sepIndex !== -1) {
+        const eventBlock = buffer.slice(0, sepIndex).trim();
+        buffer = buffer.slice(sepIndex + 2);
+        sepIndex = buffer.indexOf("\n\n");
+        if (!eventBlock) continue;
+        for (const line of eventBlock.split(/\r?\n/)) {
+          if (!line.startsWith("data:")) continue;
+          const raw = line.slice(5).trim();
+          if (!raw || raw === "[DONE]") continue;
+          let parsed;
+          try {
+            parsed = JSON.parse(raw);
+          } catch {
+            continue;
+          }
+          if (parsed.model) resolvedModel = String(parsed.model);
+          if (typeof parsed.usage?.total_tokens === "number") {
+            tokensUsed = parsed.usage.total_tokens;
+          }
+          const delta = parsed.choices?.[0]?.delta?.content;
+          if (typeof delta === "string" && delta.length > 0) {
+            fullText += delta;
+            onChunk(delta);
+          }
+        }
+      }
+    }
+    const trimmed = fullText.trim();
+    if (!trimmed) {
+      throw new Error(`${getProviderDisplayName(provider)} stream finished with empty response.`);
+    }
+    return {
+      content: trimmed,
+      model: resolvedModel,
+      citations: opts.webSearch ? extractTextCitations(trimmed) : [],
+      tokensUsed
+    };
+  } catch (err) {
+    throw classifyProviderError(provider, err, opts.signal);
+  } finally {
+    cleanup();
+  }
+}
+function getProviderChain(primaryOverride, fallbackOverride, opts) {
+  const ordered = [];
+  const pushUnique = (p) => {
+    if (p && ALL_AI_PROVIDERS.includes(p) && !ordered.includes(p)) {
+      ordered.push(p);
+    }
+  };
+  if (Array.isArray(opts?.providerPriority) && opts.providerPriority.length > 0) {
+    opts.providerPriority.forEach(pushUnique);
+  } else {
+    pushUnique(resolveConfiguredProvider(process.env.AI_PRIMARY_PROVIDER || primaryOverride, "gemini"));
+    pushUnique(resolveConfiguredProvider(process.env.AI_FALLBACK_PROVIDER || fallbackOverride, "deepseek"));
+    if (process.env.AI_TERTIARY_PROVIDER) {
+      pushUnique(resolveConfiguredProvider(process.env.AI_TERTIARY_PROVIDER, "groq"));
+    }
+  }
+  for (const extra of ALL_AI_PROVIDERS) pushUnique(extra);
+  return ordered.filter((p) => {
+    if (!isProviderConfigured(p)) return false;
+    if (opts?.enabledProviders && opts.enabledProviders[p] === false) return false;
+    if (!opts?.includeCircuitOpen && isProviderCircuitOpen(p)) return false;
+    return true;
+  });
+}
+function buildAllUnavailableError(configuredChain, lastErr) {
+  const errorCodes = configuredChain.map((p) => telemetryMap[p].lastErrorCode).filter((c) => Boolean(c));
+  const hasCreditsError = lastErr?.code === "AI_INSUFFICIENT_BALANCE" || errorCodes.includes("AI_INSUFFICIENT_BALANCE");
+  const onlyRegionAndBilling = errorCodes.length > 0 && errorCodes.every((c) => c === "AI_UNSUPPORTED_REGION" || c === "AI_INSUFFICIENT_BALANCE");
+  const studentMessage = hasCreditsError && (onlyRegionAndBilling || errorCodes.length <= 2) ? "AI service is temporarily unavailable because the configured provider has insufficient credits." : "KAMPUS AI is temporarily unavailable. Please try again shortly.";
+  const code = lastErr?.code === "AI_INSUFFICIENT_BALANCE" ? "AI_INSUFFICIENT_BALANCE" : "AI_ALL_PROVIDERS_UNAVAILABLE";
+  return new AiProviderError(
+    `All configured AI providers unavailable (${configuredChain.join(", ")}).`,
+    {
+      code,
+      status: lastErr?.status || 503,
+      provider: lastErr?.provider || "router",
+      retryable: false,
+      studentMessage
+    }
+  );
+}
+async function routeAiGeneration(opts) {
+  const configuredChain = getProviderChain(opts.primaryProvider, opts.fallbackProvider, {
+    providerPriority: opts.providerPriority,
+    enabledProviders: opts.enabledProviders,
+    includeCircuitOpen: true
+  });
+  if (configuredChain.length === 0) {
+    throw new AiProviderError(
+      "No enabled AI provider API keys are configured on the server.",
+      {
+        code: "AI_NOT_CONFIGURED",
+        status: 503,
+        provider: "router",
+        retryable: false
+      }
+    );
+  }
+  const healthyChain = opts.bypassCircuitBreaker ? configuredChain : configuredChain.filter((p) => !isProviderCircuitOpen(p));
+  if (healthyChain.length === 0) {
+    throw buildAllUnavailableError(configuredChain);
+  }
+  const runOne = async (p) => {
+    if (p === "gemini") return generateWithGemini(opts);
+    return generateOpenAiCompatible(p, opts);
+  };
+  const start = Date.now();
+  const initialProvider = healthyChain[0];
+  let lastError;
+  for (let i = 0; i < healthyChain.length; i++) {
+    const provider = healthyChain[i];
+    const attemptStart = Date.now();
+    try {
+      const res = await runOne(provider);
+      const attemptMs = Date.now() - attemptStart;
+      recordProviderSuccess(provider, attemptMs, res.tokensUsed);
+      return {
+        content: res.content,
+        provider,
+        model: res.model,
+        fallbackUsed: i > 0,
+        fallbackFrom: i > 0 ? initialProvider : void 0,
+        citations: res.citations,
+        tokensUsed: res.tokensUsed,
+        latencyMs: Date.now() - start
+      };
+    } catch (err) {
+      const classified = classifyProviderError(provider, err, opts.signal);
+      recordProviderFailure(provider, classified, Date.now() - attemptStart);
+      lastError = classified;
+      if (classified.code === "AI_ABORTED" || !classified.retryable) {
+        throw classified;
+      }
+      if (i + 1 < healthyChain.length) {
+        console.warn(
+          `[KAMPUS AI Router] ${provider} failed [${classified.code}]; falling back to ${healthyChain[i + 1]}.`
+        );
+      }
+    }
+  }
+  throw buildAllUnavailableError(configuredChain, lastError);
+}
+async function routeAiStream(opts, onChunk, onStatus) {
+  const configuredChain = getProviderChain(opts.primaryProvider, opts.fallbackProvider, {
+    providerPriority: opts.providerPriority,
+    enabledProviders: opts.enabledProviders,
+    includeCircuitOpen: true
+  });
+  if (configuredChain.length === 0) {
+    throw new AiProviderError(
+      "No enabled AI provider API keys are configured on the server.",
+      {
+        code: "AI_NOT_CONFIGURED",
+        status: 503,
+        provider: "router",
+        retryable: false
+      }
+    );
+  }
+  const healthyChain = opts.bypassCircuitBreaker ? configuredChain : configuredChain.filter((p) => !isProviderCircuitOpen(p));
+  if (healthyChain.length === 0) {
+    throw buildAllUnavailableError(configuredChain);
+  }
+  const runStreamOne = async (p, emit) => {
+    if (p === "gemini") return streamWithGemini(opts, emit);
+    return streamOpenAiCompatible(p, opts, emit);
+  };
+  const start = Date.now();
+  const initialProvider = healthyChain[0];
+  let lastError;
+  for (let i = 0; i < healthyChain.length; i++) {
+    const provider = healthyChain[i];
+    const attemptStart = Date.now();
+    let emittedChunks = false;
+    onStatus?.({
+      stage: i === 0 ? "connecting" : "switching",
+      provider,
+      fromProvider: i > 0 ? healthyChain[i - 1] : void 0,
+      message: i === 0 ? `Connecting to ${getProviderDisplayName(provider)}...` : "Switching AI provider..."
+    });
+    try {
+      const res = await runStreamOne(provider, (delta) => {
+        if (!emittedChunks) {
+          emittedChunks = true;
+          onStatus?.({
+            stage: "streaming",
+            provider,
+            message: `${getProviderDisplayName(provider)} is responding...`
+          });
+        }
+        onChunk(delta);
+      });
+      const attemptMs = Date.now() - attemptStart;
+      recordProviderSuccess(provider, attemptMs, res.tokensUsed);
+      return {
+        content: res.content,
+        provider,
+        model: res.model,
+        fallbackUsed: i > 0,
+        fallbackFrom: i > 0 ? initialProvider : void 0,
+        citations: res.citations,
+        tokensUsed: res.tokensUsed,
+        latencyMs: Date.now() - start
+      };
+    } catch (err) {
+      const classified = classifyProviderError(provider, err, opts.signal);
+      recordProviderFailure(provider, classified, Date.now() - attemptStart);
+      lastError = classified;
+      if (emittedChunks || classified.code === "AI_ABORTED" || !classified.retryable) {
+        throw classified;
+      }
+      if (i + 1 < healthyChain.length) {
+        console.warn(
+          `[KAMPUS AI Stream Router] ${provider} failed before first chunk [${classified.code}]; switching to ${healthyChain[i + 1]}.`
+        );
+        onStatus?.({
+          stage: "switching",
+          provider: healthyChain[i + 1],
+          fromProvider: provider,
+          message: "Your primary AI service is temporarily unavailable. Connecting to an alternative AI service..."
+        });
+      }
+    }
+  }
+  throw buildAllUnavailableError(configuredChain, lastError);
+}
+async function testProviderConnection(provider, modelOverride) {
+  const model = provider === "gemini" ? resolveGeminiModel(modelOverride) : provider === "deepseek" ? resolveDeepSeekModel(modelOverride) : provider === "groq" ? resolveGroqModel(modelOverride) : resolveOpenAiModel(modelOverride);
+  if (!isProviderConfigured(provider)) {
+    return {
+      ok: false,
+      provider,
+      model,
+      status: "unconfigured",
+      latencyMs: 0,
+      errorCode: "AI_NOT_CONFIGURED",
+      safeMessage: `${getProviderDisplayName(provider)} API key is not configured on the server.`
+    };
+  }
+  resetProviderCircuit(provider);
+  const start = Date.now();
+  try {
+    const req = {
+      messages: [{ role: "user", content: "Reply with the single word OK." }],
+      systemInstruction: "Reply concisely with OK.",
+      timeoutMs: 12e3,
+      maxTokens: 16,
+      geminiModel: provider === "gemini" ? model : void 0,
+      deepseekModel: provider === "deepseek" ? model : void 0,
+      groqModel: provider === "groq" ? model : void 0,
+      openaiModel: provider === "openai" ? model : void 0
+    };
+    const res = provider === "gemini" ? await generateWithGemini(req) : await generateOpenAiCompatible(provider, req);
+    const latencyMs = Date.now() - start;
+    recordProviderSuccess(provider, latencyMs, res.tokensUsed);
+    return {
+      ok: true,
+      provider,
+      model: res.model,
+      status: "healthy",
+      latencyMs,
+      safeMessage: `${getProviderDisplayName(provider)} connected (${res.model}) in ${latencyMs}ms.`
+    };
+  } catch (err) {
+    const latencyMs = Date.now() - start;
+    const classified = classifyProviderError(provider, err);
+    recordProviderFailure(provider, classified, latencyMs);
+    return {
+      ok: false,
+      provider,
+      model,
+      status: classified.code === "AI_RATE_LIMIT" ? "degraded" : "unavailable",
+      latencyMs,
+      errorCode: classified.code,
+      safeMessage: classified.studentMessage
+    };
+  }
+}
+function getAiRouterDiagnostics(opts) {
+  const configuredPriority = getProviderChain(void 0, void 0, {
+    providerPriority: opts?.providerPriority,
+    enabledProviders: opts?.enabledProviders,
+    includeCircuitOpen: true
+  });
+  const operationalChain = getProviderChain(void 0, void 0, {
+    providerPriority: opts?.providerPriority,
+    enabledProviders: opts?.enabledProviders,
+    includeCircuitOpen: false
+  });
+  const primaryProvider = operationalChain[0] || configuredPriority[0] || resolveConfiguredProvider(process.env.AI_PRIMARY_PROVIDER, "gemini");
+  const fallbackProvider = operationalChain[1] || configuredPriority[1] || resolveConfiguredProvider(process.env.AI_FALLBACK_PROVIDER, "deepseek");
+  const providerDetails = (id) => {
+    const configured = isProviderConfigured(id);
+    const enabled = opts?.enabledProviders ? opts.enabledProviders[id] !== false : true;
+    const open = isProviderCircuitOpen(id);
+    const t = telemetryMap[id];
+    const model = id === "gemini" ? resolveGeminiModel(opts?.models?.gemini) : id === "deepseek" ? resolveDeepSeekModel(opts?.models?.deepseek) : id === "groq" ? resolveGroqModel(opts?.models?.groq) : resolveOpenAiModel(opts?.models?.openai);
+    const status = !configured ? "unconfigured" : !enabled ? "disabled" : open ? t.lastErrorCode === "AI_RATE_LIMIT" ? "degraded" : "unavailable" : "healthy";
+    return {
+      id,
+      name: getProviderDisplayName(id),
+      configured,
+      enabled,
+      operational: configured && enabled && !open,
+      circuitOpen: open,
+      circuitOpenUntil: t.circuitOpenUntil ? new Date(t.circuitOpenUntil).toISOString() : null,
+      status,
+      model,
+      stats: {
+        requests: t.requests,
+        successes: t.successes,
+        failures: t.failures,
+        avgLatencyMs: t.requests > 0 ? Math.round(t.totalLatencyMs / t.requests) : null,
+        lastLatencyMs: t.lastLatencyMs,
+        tokensUsed: t.tokensUsed
+      },
+      lastErrorCode: t.lastErrorCode,
+      lastSafeError: t.lastSafeError,
+      lastFailureAt: t.lastFailureAt,
+      lastSuccessAt: t.lastSuccessAt
+    };
+  };
+  return {
+    primaryProvider,
+    fallbackProvider,
+    operationalCount: operationalChain.length,
+    configuredCount: configuredPriority.length,
+    fallbackEnabled: operationalChain.length > 1 || configuredPriority.length > 1,
+    priorityOrder: opts?.providerPriority || [...ALL_AI_PROVIDERS],
+    providers: {
+      gemini: providerDetails("gemini"),
+      deepseek: providerDetails("deepseek"),
+      groq: providerDetails("groq"),
+      openai: providerDetails("openai")
+    }
+  };
+}
+
+// server/kampusAiBackend.ts
 import fs12 from "fs";
 import path19 from "path";
-var DB_PATH9 = path19.join(process.cwd(), ".kampus_super_admin_db.json");
-var MEDIA_DIR = path19.join(process.cwd(), ".kampus_admin_media");
-var BACKUP_DIR = path19.join(process.cwd(), ".kampus_backups");
+import crypto12 from "crypto";
+import JSZip2 from "jszip";
+var DB_PATH9 = path19.join(process.cwd(), ".kampus_ai_db.json");
+var MAX_UPLOAD_BYTES8 = 10 * 1024 * 1024;
+var MAX_CONTEXT_MESSAGES = 24;
+var MAX_PROMPT_CHARS = 32e3;
+function normalizePriorityOrder(raw, fallbackPrimary = "gemini", fallbackSecondary = "deepseek") {
+  const ordered = [];
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      const p = String(item || "").trim().toLowerCase();
+      if (ALL_AI_PROVIDERS.includes(p) && !ordered.includes(p)) ordered.push(p);
+    }
+  }
+  if (!ordered.includes(fallbackPrimary)) ordered.unshift(fallbackPrimary);
+  if (fallbackSecondary !== fallbackPrimary && !ordered.includes(fallbackSecondary)) ordered.push(fallbackSecondary);
+  for (const p of ALL_AI_PROVIDERS) {
+    if (!ordered.includes(p)) ordered.push(p);
+  }
+  return ordered;
+}
+function defaultAiDatabase() {
+  const defaultProvider = resolveConfiguredProvider(process.env.AI_PRIMARY_PROVIDER, "gemini");
+  const fallbackProvider = resolveConfiguredProvider(process.env.AI_FALLBACK_PROVIDER, "deepseek");
+  return {
+    conversations: {},
+    messages: {},
+    usageByUser: {},
+    feedback: [],
+    settings: {
+      aiEnabled: true,
+      defaultProvider,
+      fallbackProvider,
+      providerPriority: normalizePriorityOrder(void 0, defaultProvider, fallbackProvider),
+      enabledProviders: {
+        gemini: true,
+        deepseek: true,
+        groq: true,
+        openai: true
+      },
+      openaiModel: resolveOpenAiModel(),
+      geminiModel: resolveGeminiModel(),
+      deepseekModel: resolveDeepSeekModel(),
+      groqModel: resolveGroqModel(),
+      timeoutMs: Number(process.env.AI_TIMEOUT_MS) || 22e3,
+      webSearchEnabled: true,
+      studyModeEnabled: true,
+      dailyLimitPerUser: 100,
+      emergencyShutdown: false
+    }
+  };
+}
+function loadAiDatabase() {
+  const base = defaultAiDatabase();
+  try {
+    if (fs12.existsSync(DB_PATH9)) {
+      const raw = fs12.readFileSync(DB_PATH9, "utf8");
+      const parsed = JSON.parse(raw);
+      const defaultProvider = process.env.AI_PRIMARY_PROVIDER ? resolveConfiguredProvider(process.env.AI_PRIMARY_PROVIDER, "gemini") : resolveConfiguredProvider(parsed.settings?.defaultProvider, "gemini");
+      const fallbackProvider = process.env.AI_FALLBACK_PROVIDER ? resolveConfiguredProvider(process.env.AI_FALLBACK_PROVIDER, "deepseek") : resolveConfiguredProvider(parsed.settings?.fallbackProvider, "deepseek");
+      return {
+        conversations: parsed.conversations || {},
+        messages: parsed.messages || {},
+        usageByUser: parsed.usageByUser || {},
+        feedback: parsed.feedback || [],
+        settings: {
+          aiEnabled: parsed.settings?.aiEnabled ?? true,
+          defaultProvider,
+          fallbackProvider,
+          providerPriority: normalizePriorityOrder(parsed.settings?.providerPriority, defaultProvider, fallbackProvider),
+          enabledProviders: {
+            gemini: parsed.settings?.enabledProviders?.gemini ?? true,
+            deepseek: parsed.settings?.enabledProviders?.deepseek ?? true,
+            groq: parsed.settings?.enabledProviders?.groq ?? true,
+            openai: parsed.settings?.enabledProviders?.openai ?? true
+          },
+          openaiModel: resolveOpenAiModel(parsed.settings?.openaiModel),
+          geminiModel: process.env.GEMINI_MODEL ? resolveGeminiModel(process.env.GEMINI_MODEL) : resolveGeminiModel(parsed.settings?.geminiModel === "gemini-2.5-flash" ? void 0 : parsed.settings?.geminiModel),
+          deepseekModel: resolveDeepSeekModel(parsed.settings?.deepseekModel),
+          groqModel: resolveGroqModel(parsed.settings?.groqModel),
+          timeoutMs: Math.min(6e4, Math.max(5e3, Number(parsed.settings?.timeoutMs || base.settings.timeoutMs))),
+          webSearchEnabled: parsed.settings?.webSearchEnabled ?? true,
+          studyModeEnabled: parsed.settings?.studyModeEnabled ?? true,
+          dailyLimitPerUser: parsed.settings?.dailyLimitPerUser || 100,
+          emergencyShutdown: parsed.settings?.emergencyShutdown ?? false
+        }
+      };
+    }
+  } catch (err) {
+    console.warn("[KAMPUS AI DB] Failed to parse database, initializing fresh store:", err);
+  }
+  saveAiDatabase(base);
+  return base;
+}
+function saveAiDatabase(db) {
+  try {
+    fs12.writeFileSync(DB_PATH9, JSON.stringify(db, null, 2), "utf8");
+    if (isDatabaseConnected()) {
+      const serialized = JSON.stringify(db);
+      const checksum = crypto12.createHash("sha256").update(serialized).digest("hex");
+      const count = Object.keys(db.conversations).length;
+      void query(
+        `INSERT INTO module_state (module_key, state, version, checksum, record_count, updated_at)
+         VALUES ('kampus_ai', $1::jsonb, 1, $2, $3, NOW())
+         ON CONFLICT (module_key) DO UPDATE SET
+           state = EXCLUDED.state,
+           version = module_state.version + 1,
+           checksum = EXCLUDED.checksum,
+           record_count = EXCLUDED.record_count,
+           updated_at = NOW()`,
+        [serialized, checksum, count]
+      ).catch(() => {
+      });
+    }
+  } catch (err) {
+    console.error("[KAMPUS AI DB] Error saving database:", err);
+  }
+}
+function getAuthenticatedUserId3(req) {
+  return extractAuthenticatedUserId(req, "");
+}
+function requireAiUserId(req, res) {
+  const userId = getAuthenticatedUserId3(req);
+  if (!userId) {
+    res.status(401).json({
+      success: false,
+      code: "AUTH_REQUIRED",
+      message: "Authentication required. Please sign in to use KAMPUS AI."
+    });
+    return null;
+  }
+  return userId;
+}
+function checkAndIncrementUsage(db, userId, limit) {
+  const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+  if (!db.usageByUser[userId] || db.usageByUser[userId].lastDate !== today) {
+    db.usageByUser[userId] = {
+      requestsToday: 0,
+      tokensToday: 0,
+      lastDate: today
+    };
+  }
+  const usage = db.usageByUser[userId];
+  if (usage.requestsToday >= limit) {
+    return { allowed: false, remaining: 0 };
+  }
+  usage.requestsToday += 1;
+  return { allowed: true, remaining: limit - usage.requestsToday };
+}
+function buildAdminDiagnosticsPayload(db) {
+  return getAiRouterDiagnostics({
+    enabledProviders: db.settings.enabledProviders,
+    providerPriority: db.settings.providerPriority,
+    models: {
+      gemini: db.settings.geminiModel,
+      deepseek: db.settings.deepseekModel,
+      groq: db.settings.groqModel,
+      openai: db.settings.openaiModel
+    }
+  });
+}
+function getKampusAiAdminSnapshot() {
+  const db = loadAiDatabase();
+  const diagnostics = buildAdminDiagnosticsPayload(db);
+  return {
+    settings: db.settings,
+    diagnostics,
+    stats: {
+      totalConversations: Object.keys(db.conversations).length,
+      totalMessages: Object.values(db.messages).reduce((acc, curr) => acc + curr.length, 0),
+      feedbackCount: db.feedback.length
+    }
+  };
+}
+function updateKampusAiAdminSettings(patch) {
+  const db = loadAiDatabase();
+  if (patch.aiEnabled !== void 0) db.settings.aiEnabled = Boolean(patch.aiEnabled);
+  if (patch.defaultProvider && ALL_AI_PROVIDERS.includes(patch.defaultProvider)) {
+    db.settings.defaultProvider = patch.defaultProvider;
+  }
+  if (patch.fallbackProvider && ALL_AI_PROVIDERS.includes(patch.fallbackProvider)) {
+    db.settings.fallbackProvider = patch.fallbackProvider;
+  }
+  if (Array.isArray(patch.providerPriority)) {
+    db.settings.providerPriority = normalizePriorityOrder(
+      patch.providerPriority,
+      db.settings.defaultProvider,
+      db.settings.fallbackProvider
+    );
+    db.settings.defaultProvider = db.settings.providerPriority[0] || db.settings.defaultProvider;
+    db.settings.fallbackProvider = db.settings.providerPriority[1] || db.settings.fallbackProvider;
+  }
+  if (patch.enabledProviders && typeof patch.enabledProviders === "object") {
+    for (const p of ALL_AI_PROVIDERS) {
+      if (patch.enabledProviders[p] !== void 0) {
+        const nextEnabled = Boolean(patch.enabledProviders[p]);
+        db.settings.enabledProviders[p] = nextEnabled;
+        if (nextEnabled) resetProviderCircuit(p);
+      }
+    }
+  }
+  if (patch.openaiModel) db.settings.openaiModel = String(patch.openaiModel).trim();
+  if (patch.geminiModel) db.settings.geminiModel = String(patch.geminiModel).trim();
+  if (patch.deepseekModel) db.settings.deepseekModel = String(patch.deepseekModel).trim();
+  if (patch.groqModel) db.settings.groqModel = String(patch.groqModel).trim();
+  if (patch.timeoutMs !== void 0) {
+    db.settings.timeoutMs = Math.min(6e4, Math.max(5e3, Number(patch.timeoutMs)));
+  }
+  if (patch.webSearchEnabled !== void 0) db.settings.webSearchEnabled = Boolean(patch.webSearchEnabled);
+  if (patch.studyModeEnabled !== void 0) db.settings.studyModeEnabled = Boolean(patch.studyModeEnabled);
+  if (patch.dailyLimitPerUser !== void 0) {
+    db.settings.dailyLimitPerUser = Math.min(1e3, Math.max(1, Number(patch.dailyLimitPerUser)));
+  }
+  if (patch.emergencyShutdown !== void 0) db.settings.emergencyShutdown = Boolean(patch.emergencyShutdown);
+  saveAiDatabase(db);
+  return getKampusAiAdminSnapshot();
+}
+async function testKampusAiAdminProvider(providerId, modelOverride) {
+  const db = loadAiDatabase();
+  const configuredModel = modelOverride || (providerId === "gemini" ? db.settings.geminiModel : providerId === "deepseek" ? db.settings.deepseekModel : providerId === "groq" ? db.settings.groqModel : db.settings.openaiModel);
+  const check = await testProviderConnection(providerId, configuredModel);
+  return {
+    check,
+    snapshot: getKampusAiAdminSnapshot()
+  };
+}
+function resetKampusAiCircuits(providerId) {
+  if (providerId && ALL_AI_PROVIDERS.includes(providerId)) {
+    resetProviderCircuit(providerId);
+  } else {
+    resetAllProviderCircuits();
+  }
+  return getKampusAiAdminSnapshot();
+}
+function stripXmlTags(xml) {
+  return xml.replace(/<w:p[^>]*>/g, "\n").replace(/<a:p[^>]*>/g, "\n").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+}
+function validateFileHeader(buffer, ext) {
+  if (buffer.length === 0) return false;
+  if (ext === ".pdf") {
+    return buffer.subarray(0, 5).toString("ascii") === "%PDF-";
+  }
+  if (ext === ".docx" || ext === ".pptx") {
+    return buffer[0] === 80 && buffer[1] === 75;
+  }
+  if (ext === ".png") {
+    return buffer[0] === 137 && buffer[1] === 80 && buffer[2] === 78 && buffer[3] === 71;
+  }
+  if (ext === ".jpg" || ext === ".jpeg") {
+    return buffer[0] === 255 && buffer[1] === 216;
+  }
+  if (ext === ".webp") {
+    return buffer.subarray(0, 4).toString("ascii") === "RIFF";
+  }
+  return true;
+}
+function buildSystemInstruction(mode, webSearch, studentContext) {
+  const base = [
+    "You are KAMPUS AI, a world-class academic intelligence workspace for Indian college, university, and competitive exam students.",
+    `Student Context: ${studentContext || "Dedicated university scholar"}.`,
+    "Always format answers beautifully with Markdown: clear headings (##, ###), bullet lists, bold highlights, LaTeX formulas where appropriate ($formula$), and code blocks with syntax highlighting."
+  ];
+  if (webSearch) {
+    base.push(
+      "Live Web Search is active for this inquiry. Verify current data, statistics, syllabus revisions, or recent developments.",
+      "Explicitly cite your sources with domain names or titles so the student can verify findings."
+    );
+  }
+  if (mode === "study") {
+    base.push(
+      "=== STUDY MODE ACTIVE ===",
+      "Adopt the role of an elite academic mentor and university professor:",
+      "1. Step-by-Step Clarity: Break down complex topics into intuitive, bite-sized stages.",
+      "2. Real-World Student Analogy: Provide a relatable physical or engineering intuition before diving into technical details.",
+      '3. Core Formulations & Derivations: Explain the "why" and "how", not just final results.',
+      "4. Common Exam Traps: Point out common misconceptions, edge-cases, or calculation pitfalls students frequently lose marks on.",
+      "5. Active Recall Check: Conclude with 2 brief self-assessment questions or MCQs to test comprehension."
+    );
+  } else {
+    base.push(
+      "Provide concise, accurate, and direct responses. Emphasize clarity and academic rigor without unnecessary verbosity."
+    );
+  }
+  return base.join("\n\n");
+}
+function registerKampusAiBackend(app) {
+  if (isDatabaseConnected() && !fs12.existsSync(DB_PATH9)) {
+    void query(`SELECT state FROM module_state WHERE module_key = 'kampus_ai'`).then((res) => {
+      if (res.rows[0]?.state) {
+        fs12.writeFileSync(DB_PATH9, JSON.stringify(res.rows[0].state, null, 2), "utf8");
+      }
+    }).catch(() => {
+    });
+  }
+  app.get("/api/ai/status", (req, res) => {
+    const db = loadAiDatabase();
+    const userId = getAuthenticatedUserId3(req);
+    const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+    const userUsage = userId && db.usageByUser[userId]?.lastDate === today ? db.usageByUser[userId].requestsToday : 0;
+    const limit = db.settings.dailyLimitPerUser || 100;
+    const diag = buildAdminDiagnosticsPayload(db);
+    const activeProvider = diag.primaryProvider;
+    const isAvailable = diag.operationalCount > 0 && db.settings.aiEnabled && !db.settings.emergencyShutdown;
+    const activeModel = activeProvider === "gemini" ? resolveGeminiModel(db.settings.geminiModel) : activeProvider === "deepseek" ? resolveDeepSeekModel(db.settings.deepseekModel) : activeProvider === "groq" ? resolveGroqModel(db.settings.groqModel) : resolveOpenAiModel(db.settings.openaiModel);
+    return res.json({
+      success: true,
+      available: isAvailable,
+      provider: activeProvider,
+      model: activeModel,
+      primaryProvider: diag.primaryProvider,
+      fallbackProvider: diag.fallbackProvider,
+      fallbackEnabled: diag.fallbackEnabled,
+      priorityOrder: diag.priorityOrder,
+      operationalCount: diag.operationalCount,
+      configuredCount: diag.configuredCount,
+      providers: diag.providers,
+      webSearchEnabled: db.settings.webSearchEnabled,
+      studyModeEnabled: db.settings.studyModeEnabled,
+      maxUploadBytes: MAX_UPLOAD_BYTES8,
+      supportedFormats: [".pdf", ".docx", ".pptx", ".txt", ".png", ".jpg", ".jpeg", ".webp"],
+      userQuota: {
+        requestsToday: userUsage,
+        dailyLimit: limit,
+        remaining: Math.max(0, limit - userUsage)
+      },
+      message: isAvailable ? `KAMPUS AI online (${activeProvider} active${diag.fallbackEnabled ? `, ${diag.fallbackProvider} fallback` : ""}).` : diag.configuredCount === 0 ? "AI service credentials pending configuration." : "KAMPUS AI is temporarily unavailable. Please try again shortly."
+    });
+  });
+  app.get("/api/ai/history", (req, res) => {
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+    const db = loadAiDatabase();
+    const convId = String(req.query.conversationId || "").trim();
+    if (convId) {
+      const conv = db.conversations[convId];
+      if (!conv) {
+        return res.status(404).json({ success: false, code: "CONVERSATION_NOT_FOUND", message: "Conversation not found." });
+      }
+      if (conv.userId !== userId) {
+        return res.status(403).json({ success: false, code: "FORBIDDEN", message: "Unauthorized conversation access." });
+      }
+      return res.json({
+        success: true,
+        conversation: conv,
+        messages: db.messages[convId] || []
+      });
+    }
+    const conversations = Object.values(db.conversations).filter((c) => c.userId === userId).sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+    const history = conversations.map((c) => ({
+      id: c.id,
+      conversationId: c.id,
+      title: c.title,
+      mode: c.mode,
+      messageCount: c.messageCount,
+      lastMessageSnippet: c.lastMessageSnippet || "",
+      updatedAt: c.updatedAt,
+      createdAt: c.createdAt
+    }));
+    return res.json({
+      success: true,
+      conversations,
+      history
+    });
+  });
+  app.get("/api/ai/conversations", (req, res) => {
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+    const db = loadAiDatabase();
+    const userConvs = Object.values(db.conversations).filter((c) => c.userId === userId).sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+    return res.json({
+      success: true,
+      conversations: userConvs
+    });
+  });
+  app.post("/api/ai/conversations", (req, res) => {
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+    const db = loadAiDatabase();
+    const { title, mode = "normal", webSearchEnabled = false } = req.body || {};
+    const id = "conv_" + Date.now() + "_" + crypto12.randomUUID().slice(0, 6);
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const newConv = {
+      id,
+      userId,
+      title: (title || "New Workspace Chat").trim(),
+      mode: mode === "study" ? "study" : "normal",
+      webSearchEnabled: Boolean(webSearchEnabled),
+      createdAt: now,
+      updatedAt: now,
+      messageCount: 0,
+      lastMessageSnippet: ""
+    };
+    db.conversations[id] = newConv;
+    db.messages[id] = [];
+    saveAiDatabase(db);
+    return res.json({
+      success: true,
+      conversation: newConv
+    });
+  });
+  app.get("/api/ai/conversations/:id", (req, res) => {
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+    const db = loadAiDatabase();
+    const convId = req.params.id;
+    const conv = db.conversations[convId];
+    if (!conv) {
+      return res.status(404).json({ success: false, message: "Conversation not found." });
+    }
+    if (conv.userId !== userId) {
+      return res.status(403).json({ success: false, message: "Unauthorized conversation access." });
+    }
+    const messages = db.messages[convId] || [];
+    return res.json({
+      success: true,
+      conversation: conv,
+      messages
+    });
+  });
+  app.patch("/api/ai/conversations/:id", (req, res) => {
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+    const db = loadAiDatabase();
+    const convId = req.params.id;
+    const conv = db.conversations[convId];
+    if (!conv) {
+      return res.status(404).json({ success: false, message: "Conversation not found." });
+    }
+    if (conv.userId !== userId) {
+      return res.status(403).json({ success: false, message: "Unauthorized conversation access." });
+    }
+    const { title, mode, webSearchEnabled } = req.body || {};
+    if (title !== void 0) conv.title = String(title).trim();
+    if (mode === "normal" || mode === "study") conv.mode = mode;
+    if (webSearchEnabled !== void 0) conv.webSearchEnabled = Boolean(webSearchEnabled);
+    conv.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    saveAiDatabase(db);
+    return res.json({ success: true, conversation: conv });
+  });
+  app.delete("/api/ai/conversations/:id", (req, res) => {
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+    const db = loadAiDatabase();
+    const convId = req.params.id;
+    const conv = db.conversations[convId];
+    if (!conv) {
+      return res.status(404).json({ success: false, message: "Conversation not found." });
+    }
+    if (conv.userId !== userId) {
+      return res.status(403).json({ success: false, message: "Unauthorized conversation access." });
+    }
+    delete db.conversations[convId];
+    delete db.messages[convId];
+    saveAiDatabase(db);
+    return res.json({ success: true, message: "Conversation deleted successfully." });
+  });
+  app.post("/api/ai/chat", async (req, res) => {
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+    const db = loadAiDatabase();
+    const {
+      conversationId,
+      message,
+      messages: clientMessages,
+      mode = "normal",
+      webSearch = false,
+      attachments = [],
+      studentContext = ""
+    } = req.body || {};
+    if (!db.settings.aiEnabled || db.settings.emergencyShutdown) {
+      return res.status(503).json({
+        success: false,
+        code: "AI_DISABLED",
+        message: "KAMPUS AI is temporarily disabled for maintenance by administrators."
+      });
+    }
+    const limit = db.settings.dailyLimitPerUser || 100;
+    const usageCheck = checkAndIncrementUsage(db, userId, limit);
+    if (!usageCheck.allowed) {
+      return res.status(429).json({
+        success: false,
+        code: "DAILY_QUOTA_REACHED",
+        message: `You have reached your daily quota of ${limit} AI queries. Quota resets at midnight.`
+      });
+    }
+    let convId = conversationId;
+    let conv = convId ? db.conversations[convId] : null;
+    if (conv && conv.userId !== userId) {
+      return res.status(403).json({ success: false, code: "FORBIDDEN", message: "Unauthorized conversation access." });
+    }
+    if (!conv) {
+      convId = "conv_" + Date.now() + "_" + crypto12.randomUUID().slice(0, 6);
+      const now2 = (/* @__PURE__ */ new Date()).toISOString();
+      const seedText = message || (Array.isArray(clientMessages) && clientMessages.length > 0 ? String(clientMessages[clientMessages.length - 1]?.content || "") : "");
+      const initialTitle = seedText ? seedText.length > 36 ? seedText.slice(0, 36) + "..." : seedText : "Workspace Session";
+      conv = {
+        id: convId,
+        userId,
+        title: initialTitle,
+        mode: mode === "study" ? "study" : "normal",
+        webSearchEnabled: Boolean(webSearch),
+        createdAt: now2,
+        updatedAt: now2,
+        messageCount: 0,
+        lastMessageSnippet: ""
+      };
+      db.conversations[convId] = conv;
+      db.messages[convId] = [];
+    }
+    const existingMessages = db.messages[convId] || [];
+    let chatHistory = [];
+    if (Array.isArray(clientMessages) && clientMessages.length > 0) {
+      chatHistory = clientMessages.map((m) => ({
+        role: m.role === "assistant" ? "assistant" : "user",
+        content: String(m.content || m.text || "")
+      }));
+    } else {
+      chatHistory = existingMessages.map((m) => ({
+        role: m.role === "assistant" ? "assistant" : "user",
+        content: m.content
+      }));
+      if (message) {
+        chatHistory.push({ role: "user", content: String(message) });
+      }
+    }
+    if (chatHistory.length === 0 || !chatHistory[chatHistory.length - 1].content.trim()) {
+      return res.status(400).json({ success: false, code: "EMPTY_PROMPT", message: "No message prompt provided." });
+    }
+    const lastUserPrompt = chatHistory[chatHistory.length - 1].content;
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const userMsgRecord = {
+      id: "msg_" + Date.now() + "_u",
+      conversationId: convId,
+      role: "user",
+      content: lastUserPrompt,
+      mode: conv.mode,
+      webSearch: Boolean(webSearch),
+      attachments,
+      createdAt: now
+    };
+    db.messages[convId].push(userMsgRecord);
+    const systemInstruction = buildSystemInstruction(conv.mode, Boolean(webSearch), studentContext);
+    const abortCtrl = new AbortController();
+    res.on("close", () => {
+      if (!res.writableFinished) abortCtrl.abort();
+    });
+    try {
+      const boundedHistory = chatHistory.slice(-MAX_CONTEXT_MESSAGES).map((m) => ({
+        role: m.role,
+        content: m.content.slice(0, MAX_PROMPT_CHARS)
+      }));
+      const result = await routeAiGeneration({
+        messages: boundedHistory,
+        systemInstruction,
+        webSearch: Boolean(webSearch),
+        attachments,
+        primaryProvider: db.settings.defaultProvider,
+        fallbackProvider: db.settings.fallbackProvider,
+        providerPriority: db.settings.providerPriority,
+        enabledProviders: db.settings.enabledProviders,
+        geminiModel: db.settings.geminiModel,
+        deepseekModel: db.settings.deepseekModel,
+        groqModel: db.settings.groqModel,
+        openaiModel: db.settings.openaiModel,
+        timeoutMs: db.settings.timeoutMs,
+        signal: abortCtrl.signal
+      });
+      const aiMsgRecord = {
+        id: "msg_" + Date.now() + "_a",
+        conversationId: convId,
+        role: "assistant",
+        content: result.content,
+        provider: result.provider,
+        model: result.model,
+        fallbackUsed: result.fallbackUsed,
+        fallbackFrom: result.fallbackFrom,
+        mode: conv.mode,
+        webSearch: Boolean(webSearch),
+        citations: result.citations,
+        tokensUsed: result.tokensUsed,
+        createdAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      db.messages[convId].push(aiMsgRecord);
+      if (typeof result.tokensUsed === "number" && db.usageByUser[userId]) {
+        db.usageByUser[userId].tokensToday += result.tokensUsed;
+      }
+      conv.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      conv.messageCount = db.messages[convId].length;
+      conv.lastMessageSnippet = result.content.slice(0, 80);
+      saveAiDatabase(db);
+      return res.json({
+        success: true,
+        conversationId: convId,
+        reply: result.content,
+        content: result.content,
+        provider: result.provider,
+        model: result.model,
+        fallbackUsed: result.fallbackUsed,
+        fallbackFrom: result.fallbackFrom,
+        citations: result.citations,
+        tokensUsed: result.tokensUsed,
+        latencyMs: result.latencyMs,
+        remainingDailyQuota: usageCheck.remaining,
+        message: aiMsgRecord
+      });
+    } catch (err) {
+      const status = err instanceof AiProviderError ? err.status : 500;
+      const code = err instanceof AiProviderError ? err.code : "GENERATION_FAILED";
+      const internalSafeLog = sanitizeAiErrorText(err?.message || "Failed to generate AI response.");
+      const studentSafeMsg = err instanceof AiProviderError ? err.studentMessage : "KAMPUS AI is temporarily unavailable. Please try again shortly.";
+      console.error(`[KAMPUS AI CHAT ERROR] (${code}):`, internalSafeLog);
+      return res.status(status >= 400 && status < 600 ? status : 500).json({
+        success: false,
+        code,
+        message: studentSafeMsg
+      });
+    }
+  });
+  app.post("/api/ai/chat/stream", async (req, res) => {
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+    const db = loadAiDatabase();
+    const {
+      conversationId,
+      message,
+      messages: clientMessages,
+      mode = "normal",
+      webSearch = false,
+      attachments = [],
+      studentContext = ""
+    } = req.body || {};
+    if (!db.settings.aiEnabled || db.settings.emergencyShutdown) {
+      return res.status(503).json({
+        success: false,
+        code: "AI_DISABLED",
+        message: "KAMPUS AI is temporarily disabled for maintenance."
+      });
+    }
+    const limit = db.settings.dailyLimitPerUser || 100;
+    const usageCheck = checkAndIncrementUsage(db, userId, limit);
+    if (!usageCheck.allowed) {
+      return res.status(429).json({
+        success: false,
+        code: "DAILY_QUOTA_REACHED",
+        message: `You have reached your daily quota of ${limit} AI queries. Quota resets at midnight.`
+      });
+    }
+    let convId = conversationId;
+    let conv = convId ? db.conversations[convId] : null;
+    if (conv && conv.userId !== userId) {
+      return res.status(403).json({ success: false, code: "FORBIDDEN", message: "Unauthorized conversation access." });
+    }
+    if (!conv) {
+      convId = "conv_" + Date.now() + "_" + crypto12.randomUUID().slice(0, 6);
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const seedText = message || (Array.isArray(clientMessages) && clientMessages.length > 0 ? String(clientMessages[clientMessages.length - 1]?.content || "") : "");
+      conv = {
+        id: convId,
+        userId,
+        title: seedText ? seedText.length > 36 ? seedText.slice(0, 36) + "..." : seedText : "Workspace Session",
+        mode: mode === "study" ? "study" : "normal",
+        webSearchEnabled: Boolean(webSearch),
+        createdAt: now,
+        updatedAt: now,
+        messageCount: 0,
+        lastMessageSnippet: ""
+      };
+      db.conversations[convId] = conv;
+      db.messages[convId] = [];
+    }
+    let chatHistory = [];
+    if (Array.isArray(clientMessages) && clientMessages.length > 0) {
+      chatHistory = clientMessages.map((m) => ({
+        role: m.role === "assistant" ? "assistant" : "user",
+        content: String(m.content || m.text || "")
+      }));
+    } else {
+      chatHistory = (db.messages[convId] || []).map((m) => ({
+        role: m.role === "assistant" ? "assistant" : "user",
+        content: m.content
+      }));
+      if (message) {
+        chatHistory.push({ role: "user", content: String(message) });
+      }
+    }
+    if (chatHistory.length === 0 || !chatHistory[chatHistory.length - 1].content.trim()) {
+      return res.status(400).json({ success: false, code: "EMPTY_PROMPT", message: "No message prompt provided." });
+    }
+    const lastPrompt = chatHistory[chatHistory.length - 1].content;
+    db.messages[convId].push({
+      id: "msg_" + Date.now() + "_u",
+      conversationId: convId,
+      role: "user",
+      content: lastPrompt,
+      mode: conv.mode,
+      webSearch: Boolean(webSearch),
+      attachments,
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    });
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no"
+    });
+    res.flushHeaders?.();
+    const systemInstruction = buildSystemInstruction(conv.mode, Boolean(webSearch), studentContext);
+    const abortCtrl = new AbortController();
+    res.on("close", () => {
+      if (!res.writableFinished) abortCtrl.abort();
+    });
+    res.write(
+      `data: ${JSON.stringify({
+        type: "start",
+        conversationId: convId,
+        mode: conv.mode,
+        webSearch: Boolean(webSearch)
+      })}
+
+`
+    );
+    try {
+      const boundedHistory = chatHistory.slice(-MAX_CONTEXT_MESSAGES).map((m) => ({
+        role: m.role,
+        content: m.content.slice(0, MAX_PROMPT_CHARS)
+      }));
+      const result = await routeAiStream(
+        {
+          messages: boundedHistory,
+          systemInstruction,
+          webSearch: Boolean(webSearch),
+          attachments,
+          primaryProvider: db.settings.defaultProvider,
+          fallbackProvider: db.settings.fallbackProvider,
+          providerPriority: db.settings.providerPriority,
+          enabledProviders: db.settings.enabledProviders,
+          geminiModel: db.settings.geminiModel,
+          deepseekModel: db.settings.deepseekModel,
+          groqModel: db.settings.groqModel,
+          openaiModel: db.settings.openaiModel,
+          timeoutMs: db.settings.timeoutMs,
+          signal: abortCtrl.signal
+        },
+        (chunk) => {
+          if (!res.writableEnded) {
+            res.write(`data: ${JSON.stringify({ type: "delta", delta: chunk })}
+
+`);
+          }
+        },
+        (statusEvt) => {
+          if (!res.writableEnded) {
+            res.write(`data: ${JSON.stringify({ type: "status", ...statusEvt })}
+
+`);
+          }
+        }
+      );
+      if (result.citations && result.citations.length > 0 && !res.writableEnded) {
+        res.write(`data: ${JSON.stringify({ type: "citations", citations: result.citations })}
+
+`);
+      }
+      const aiMsgRecord = {
+        id: "msg_" + Date.now() + "_a",
+        conversationId: convId,
+        role: "assistant",
+        content: result.content,
+        provider: result.provider,
+        model: result.model,
+        fallbackUsed: result.fallbackUsed,
+        fallbackFrom: result.fallbackFrom,
+        mode: conv.mode,
+        webSearch: Boolean(webSearch),
+        citations: result.citations,
+        tokensUsed: result.tokensUsed,
+        createdAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      db.messages[convId].push(aiMsgRecord);
+      if (typeof result.tokensUsed === "number" && db.usageByUser[userId]) {
+        db.usageByUser[userId].tokensToday += result.tokensUsed;
+      }
+      conv.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      conv.messageCount = db.messages[convId].length;
+      conv.lastMessageSnippet = result.content.slice(0, 80);
+      saveAiDatabase(db);
+      if (!res.writableEnded) {
+        res.write(
+          `data: ${JSON.stringify({
+            type: "done",
+            conversationId: convId,
+            content: result.content,
+            provider: result.provider,
+            model: result.model,
+            fallbackUsed: result.fallbackUsed,
+            fallbackFrom: result.fallbackFrom,
+            citations: result.citations,
+            tokensUsed: result.tokensUsed,
+            remainingDailyQuota: usageCheck.remaining,
+            message: aiMsgRecord
+          })}
+
+`
+        );
+        res.end();
+      }
+    } catch (streamErr) {
+      const code = streamErr instanceof AiProviderError ? streamErr.code : "STREAM_FAILED";
+      const status = streamErr instanceof AiProviderError ? streamErr.status : 502;
+      const internalSafeLog = sanitizeAiErrorText(streamErr?.message || "Stream generation failed.");
+      const studentSafeMsg = streamErr instanceof AiProviderError ? streamErr.studentMessage : "KAMPUS AI is temporarily unavailable. Please try again shortly.";
+      console.error(`[KAMPUS AI STREAM ERROR] (${code}):`, internalSafeLog);
+      if (!res.writableEnded) {
+        res.write(
+          `data: ${JSON.stringify({
+            type: "error",
+            code,
+            status,
+            message: studentSafeMsg
+          })}
+
+`
+        );
+        res.end();
+      }
+    }
+  });
+  app.post("/api/ai/extract-document", async (req, res) => {
+    try {
+      const { fileName, mimeType, base64Data } = req.body;
+      if (!fileName || !base64Data) {
+        return res.status(400).json({ error: "INVALID_FILE", message: "File name and data are required." });
+      }
+      const ext = path19.extname(fileName).toLowerCase();
+      const allowedExts = [".pdf", ".docx", ".pptx", ".txt", ".md", ".png", ".jpg", ".jpeg", ".webp"];
+      if (!allowedExts.includes(ext)) {
+        return res.status(400).json({
+          error: "UNSUPPORTED_FORMAT",
+          message: `Unsupported file type "${ext}". Supported: PDF, DOCX, PPTX, TXT, PNG, JPG, WEBP.`
+        });
+      }
+      const cleanBase64 = base64Data.includes(",") ? base64Data.split(",")[1] : base64Data;
+      const buffer = Buffer.from(cleanBase64, "base64");
+      if (buffer.length === 0) {
+        return res.status(400).json({ error: "EMPTY_FILE", message: "The uploaded file is empty." });
+      }
+      if (buffer.length > MAX_UPLOAD_BYTES8) {
+        return res.status(400).json({
+          error: "FILE_TOO_LARGE",
+          message: "File exceeds the 10 MB upload limit."
+        });
+      }
+      if (!validateFileHeader(buffer, ext)) {
+        return res.status(400).json({
+          error: "CORRUPTED_FILE",
+          message: `The uploaded ${ext.toUpperCase()} file appears corrupted or invalid.`
+        });
+      }
+      if (ext === ".txt" || ext === ".md") {
+        const text = buffer.toString("utf8").trim();
+        return res.json({
+          ok: true,
+          fileName,
+          kind: "text",
+          mimeType: mimeType || "text/plain",
+          extractedText: text.slice(0, 6e4),
+          pageOrSlideCount: Math.max(1, Math.ceil(text.length / 2200))
+        });
+      }
+      if (ext === ".docx") {
+        const zip = await JSZip2.loadAsync(buffer);
+        const docXml = await zip.file("word/document.xml")?.async("string");
+        const extracted = docXml ? stripXmlTags(docXml) : "";
+        return res.json({
+          ok: true,
+          fileName,
+          kind: "docx",
+          mimeType: "text/plain",
+          extractedText: extracted.slice(0, 6e4),
+          pageOrSlideCount: Math.max(1, Math.ceil(extracted.length / 2200))
+        });
+      }
+      if (ext === ".pptx") {
+        const zip = await JSZip2.loadAsync(buffer);
+        const slideFiles = Object.keys(zip.files).filter((name) => /^ppt\/slides\/slide\d+\.xml$/i.test(name)).sort((a, b) => {
+          const na = parseInt(a.match(/\d+/)?.[0] || "0", 10);
+          const nb = parseInt(b.match(/\d+/)?.[0] || "0", 10);
+          return na - nb;
+        });
+        const slidesText = [];
+        for (let i = 0; i < slideFiles.length; i++) {
+          const xml = await zip.file(slideFiles[i])?.async("string");
+          const txt = xml ? stripXmlTags(xml) : "";
+          if (txt) slidesText.push(`[Slide ${i + 1}]
+${txt}`);
+        }
+        return res.json({
+          ok: true,
+          fileName,
+          kind: "pptx",
+          mimeType: "text/plain",
+          extractedText: slidesText.join("\n\n").slice(0, 6e4),
+          pageOrSlideCount: slideFiles.length
+        });
+      }
+      const resolvedMime = ext === ".pdf" ? "application/pdf" : ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
+      return res.json({
+        ok: true,
+        fileName,
+        kind: ext === ".pdf" ? "pdf" : "image",
+        mimeType: resolvedMime,
+        base64Data: cleanBase64,
+        pageOrSlideCount: ext === ".pdf" ? void 0 : 1
+      });
+    } catch (err) {
+      return res.status(400).json({
+        error: "DOCUMENT_PARSE_FAILED",
+        message: err.message || "Unable to process uploaded file."
+      });
+    }
+  });
+  app.post("/api/ai/feedback", (req, res) => {
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+    const db = loadAiDatabase();
+    const { messageId, rating, comment } = req.body || {};
+    if (!messageId || rating !== "up" && rating !== "down") {
+      return res.status(400).json({ success: false, message: "Invalid feedback data." });
+    }
+    db.feedback.push({
+      id: "fb_" + Date.now(),
+      messageId,
+      userId,
+      rating,
+      comment: comment ? String(comment).slice(0, 500) : void 0,
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    });
+    saveAiDatabase(db);
+    return res.json({ success: true, message: "Feedback recorded. Thank you!" });
+  });
+  app.get("/api/ai/admin/config", requireVerifiedAdmin, (_req, res) => {
+    return res.json({
+      success: true,
+      ...getKampusAiAdminSnapshot()
+    });
+  });
+  app.patch("/api/ai/admin/config", requireVerifiedAdmin, (req, res) => {
+    const updated = updateKampusAiAdminSettings(req.body || {});
+    return res.json({ success: true, ...updated });
+  });
+  app.post("/api/ai/admin/test-provider", requireVerifiedAdmin, async (req, res) => {
+    const provider = String(req.body?.provider || "").trim().toLowerCase();
+    if (!ALL_AI_PROVIDERS.includes(provider)) {
+      return res.status(400).json({ success: false, message: "Unsupported AI provider id." });
+    }
+    const result = await testKampusAiAdminProvider(provider, req.body?.model ? String(req.body.model) : void 0);
+    return res.json({ success: true, ...result });
+  });
+  app.post("/api/ai/admin/reset-circuit", requireVerifiedAdmin, (req, res) => {
+    const provider = req.body?.provider ? String(req.body.provider).trim().toLowerCase() : void 0;
+    const snapshot = resetKampusAiCircuits(provider);
+    return res.json({ success: true, ...snapshot });
+  });
+}
+
+// server/superAdminBackend.ts
+var DB_PATH10 = path20.join(process.cwd(), ".kampus_super_admin_db.json");
+var MEDIA_DIR = path20.join(process.cwd(), ".kampus_admin_media");
+var BACKUP_DIR = path20.join(process.cwd(), ".kampus_backups");
 var STORE_PATHS = {
-  account: path19.join(process.cwd(), ".kampus_account_db.json"),
-  campusLife: path19.join(process.cwd(), ".kampus_campus_life_db.json"),
-  campusPulse: path19.join(process.cwd(), ".kampus_campus_pulse_db.json"),
-  career: path19.join(process.cwd(), ".kampus_career_db.json"),
-  chat: path19.join(process.cwd(), ".kampus_chat_db.json"),
-  collegeExplorer: path19.join(process.cwd(), ".kampus_college_explorer_db.json"),
-  community: path19.join(process.cwd(), ".kampus_community_db.json"),
-  eventsClubs: path19.join(process.cwd(), ".kampus_events_clubs_db.json"),
-  kampusId: path19.join(process.cwd(), ".kampus_kampus_id_db.json"),
-  locker: path19.join(process.cwd(), ".kampus_locker_db.json"),
-  market: path19.join(process.cwd(), ".kampus_market_db.json"),
-  notifications: path19.join(process.cwd(), ".kampus_notifications_db.json"),
-  planner: path19.join(process.cwd(), ".kampus_planner_db.json"),
-  rewards: path19.join(process.cwd(), ".kampus_rewards_db.json"),
-  skillswap: path19.join(process.cwd(), ".kampus_skillswap_db.json"),
-  studentVoice: path19.join(process.cwd(), ".kampus_student_voice_db.json"),
-  studyhub: path19.join(process.cwd(), ".kampus_studyhub_db.json"),
-  studyRooms: path19.join(process.cwd(), ".kampus_study_rooms_db.json")
+  account: path20.join(process.cwd(), ".kampus_account_db.json"),
+  campusLife: path20.join(process.cwd(), ".kampus_campus_life_db.json"),
+  campusPulse: path20.join(process.cwd(), ".kampus_campus_pulse_db.json"),
+  career: path20.join(process.cwd(), ".kampus_career_db.json"),
+  chat: path20.join(process.cwd(), ".kampus_chat_db.json"),
+  collegeExplorer: path20.join(process.cwd(), ".kampus_college_explorer_db.json"),
+  community: path20.join(process.cwd(), ".kampus_community_db.json"),
+  eventsClubs: path20.join(process.cwd(), ".kampus_events_clubs_db.json"),
+  kampusId: path20.join(process.cwd(), ".kampus_kampus_id_db.json"),
+  locker: path20.join(process.cwd(), ".kampus_locker_db.json"),
+  market: path20.join(process.cwd(), ".kampus_market_db.json"),
+  notifications: path20.join(process.cwd(), ".kampus_notifications_db.json"),
+  planner: path20.join(process.cwd(), ".kampus_planner_db.json"),
+  rewards: path20.join(process.cwd(), ".kampus_rewards_db.json"),
+  skillswap: path20.join(process.cwd(), ".kampus_skillswap_db.json"),
+  studentVoice: path20.join(process.cwd(), ".kampus_student_voice_db.json"),
+  studyhub: path20.join(process.cwd(), ".kampus_studyhub_db.json"),
+  studyRooms: path20.join(process.cwd(), ".kampus_study_rooms_db.json")
 };
 var ALL_PERMISSIONS = [
   "view",
@@ -22132,8 +24115,8 @@ function bumpPlatformVersion(db, kind = "content") {
   }
 }
 function hashPassword(password, salt) {
-  const usedSalt = salt || crypto11.randomBytes(16).toString("hex");
-  const derived = crypto11.scryptSync(password, usedSalt, 64).toString("hex");
+  const usedSalt = salt || crypto13.randomBytes(16).toString("hex");
+  const derived = crypto13.scryptSync(password, usedSalt, 64).toString("hex");
   return { salt: usedSalt, hash: derived };
 }
 function verifyPassword(password, salt, expectedHash) {
@@ -22141,23 +24124,23 @@ function verifyPassword(password, salt, expectedHash) {
   const a = Buffer.from(hash, "hex");
   const b = Buffer.from(expectedHash, "hex");
   if (a.length !== b.length) return false;
-  return crypto11.timingSafeEqual(a, b);
+  return crypto13.timingSafeEqual(a, b);
 }
 function safeReadJson3(filePath) {
   try {
-    if (!fs12.existsSync(filePath)) return null;
-    return JSON.parse(fs12.readFileSync(filePath, "utf8"));
+    if (!fs13.existsSync(filePath)) return null;
+    return JSON.parse(fs13.readFileSync(filePath, "utf8"));
   } catch {
     return null;
   }
 }
 function writeJsonSafe(filePath, data) {
-  fs12.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf8");
+  fs13.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf8");
 }
 function ensureDir(dirPath) {
   try {
-    if (!fs12.existsSync(dirPath)) {
-      fs12.mkdirSync(dirPath, { recursive: true });
+    if (!fs13.existsSync(dirPath)) {
+      fs13.mkdirSync(dirPath, { recursive: true });
     }
     return true;
   } catch {
@@ -22974,7 +24957,7 @@ function createInitialDb() {
     }
   ];
   return {
-    tokenSecret: crypto11.randomBytes(32).toString("hex"),
+    tokenSecret: crypto13.randomBytes(32).toString("hex"),
     roles,
     teamMembers,
     credentials,
@@ -23103,7 +25086,7 @@ function createInitialDb() {
 }
 var superAdminStorage = new ModuleStorage(
   "super_admin",
-  DB_PATH9,
+  DB_PATH10,
   () => createInitialDb()
 );
 function bootstrapInitialSuperAdmin(db) {
@@ -23117,7 +25100,7 @@ function bootstrapInitialSuperAdmin(db) {
     return false;
   }
   const now = (/* @__PURE__ */ new Date()).toISOString();
-  const id = `adm-owner-${crypto11.randomBytes(4).toString("hex")}`;
+  const id = `adm-owner-${crypto13.randomBytes(4).toString("hex")}`;
   const hashed = hashPassword(initialPassword);
   const member = {
     id,
@@ -23232,7 +25215,7 @@ function saveDb14(db) {
 }
 function appendAudit(db, actor, actorRole, action, target, result = "Success", metadata) {
   db.auditLogs.unshift({
-    id: `aud-${Date.now()}-${crypto11.randomBytes(2).toString("hex")}`,
+    id: `aud-${Date.now()}-${crypto13.randomBytes(2).toString("hex")}`,
     actor,
     actorRole,
     action,
@@ -23247,17 +25230,17 @@ function appendAudit(db, actor, actorRole, action, target, result = "Success", m
 }
 function signSessionToken(secret, sessionId, adminId) {
   const payload = `${sessionId}.${adminId}`;
-  const sig = crypto11.createHmac("sha256", secret).update(payload).digest("hex");
+  const sig = crypto13.createHmac("sha256", secret).update(payload).digest("hex");
   return `${payload}.${sig}`;
 }
 function verifySessionToken(db, token) {
   const parts = token.split(".");
   if (parts.length !== 3) return null;
   const [sessionId, adminId, sig] = parts;
-  const expectedSig = crypto11.createHmac("sha256", db.tokenSecret).update(`${sessionId}.${adminId}`).digest("hex");
+  const expectedSig = crypto13.createHmac("sha256", db.tokenSecret).update(`${sessionId}.${adminId}`).digest("hex");
   const a = Buffer.from(sig, "hex");
   const b = Buffer.from(expectedSig, "hex");
-  if (a.length !== b.length || !crypto11.timingSafeEqual(a, b)) return null;
+  if (a.length !== b.length || !crypto13.timingSafeEqual(a, b)) return null;
   const session = db.sessions.find((s) => s.id === sessionId && s.adminId === adminId && s.active);
   if (!session) return null;
   const member = db.teamMembers.find((m) => m.id === adminId && m.status === "Active");
@@ -23614,7 +25597,7 @@ function getIntegrationStatuses() {
   const hasSmtp = Boolean(process.env.SMTP_HOST && process.env.SMTP_USER);
   const hasVapid = Boolean(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY);
   const hasPayment = Boolean(process.env.STRIPE_SECRET_KEY || process.env.RAZORPAY_KEY_ID);
-  const dbReady = Object.values(STORE_PATHS).some((p) => fs12.existsSync(p));
+  const dbReady = Object.values(STORE_PATHS).some((p) => fs13.existsSync(p));
   const storageWritable = ensureDir(MEDIA_DIR) && ensureDir(BACKUP_DIR);
   return [
     {
@@ -23634,7 +25617,7 @@ function getIntegrationStatuses() {
       connectionStatus: dbReady ? "Connected" : "Degraded",
       configurationStatus: "Local Adapter",
       lastCheckedAt: now,
-      details: `${Object.values(STORE_PATHS).filter((p) => fs12.existsSync(p)).length} active domain stores detected in workspace.`,
+      details: `${Object.values(STORE_PATHS).filter((p) => fs13.existsSync(p)).length} active domain stores detected in workspace.`,
       supportsTest: true
     },
     {
@@ -23665,6 +25648,26 @@ function getIntegrationStatuses() {
       configurationStatus: process.env.DEEPSEEK_API_KEY?.trim() && !process.env.DEEPSEEK_API_KEY.includes("your_") ? "Configured" : "Missing Secrets",
       lastCheckedAt: now,
       details: process.env.DEEPSEEK_API_KEY?.trim() && !process.env.DEEPSEEK_API_KEY.includes("your_") ? "DEEPSEEK_API_KEY configured for automated AI fallback." : "DEEPSEEK_API_KEY environment secret is not configured.",
+      supportsTest: true
+    },
+    {
+      id: "int-groq",
+      name: "Groq LPU Inference Provider",
+      category: "AI Provider",
+      connectionStatus: getGroqApiKey() ? "Connected" : "Not Configured",
+      configurationStatus: getGroqApiKey() ? "Configured" : "Missing Secrets",
+      lastCheckedAt: now,
+      details: getGroqApiKey() ? "GROQ_API_KEY configured for high-speed Llama/Mixtral inference fallback." : "GROQ_API_KEY environment secret is not configured.",
+      supportsTest: true
+    },
+    {
+      id: "int-openai",
+      name: "OpenAI Provider",
+      category: "AI Provider",
+      connectionStatus: getOpenAiApiKey() ? "Connected" : "Not Configured",
+      configurationStatus: getOpenAiApiKey() ? "Configured" : "Missing Secrets",
+      lastCheckedAt: now,
+      details: getOpenAiApiKey() ? "OPENAI_API_KEY configured as optional AI provider." : "OPENAI_API_KEY environment secret is not configured.",
       supportsTest: true
     },
     {
@@ -23701,11 +25704,11 @@ function getIntegrationStatuses() {
 }
 function getSystemHealth(db) {
   const mem = process.memoryUsage();
-  const existingDbFiles = Object.values(STORE_PATHS).filter((p) => fs12.existsSync(p));
-  if (fs12.existsSync(DB_PATH9)) existingDbFiles.push(DB_PATH9);
+  const existingDbFiles = Object.values(STORE_PATHS).filter((p) => fs13.existsSync(p));
+  if (fs13.existsSync(DB_PATH10)) existingDbFiles.push(DB_PATH10);
   const totalBytes = existingDbFiles.reduce((acc, p) => {
     try {
-      return acc + fs12.statSync(p).size;
+      return acc + fs13.statSync(p).size;
     } catch {
       return acc;
     }
@@ -23717,7 +25720,7 @@ function getSystemHealth(db) {
   }));
   const pgConnected = isDatabaseConnected();
   const storageWritable = ensureDir(MEDIA_DIR) && ensureDir(BACKUP_DIR);
-  const webDistReady = fs12.existsSync(path19.join(process.cwd(), "dist", "index.html"));
+  const webDistReady = fs13.existsSync(path20.join(process.cwd(), "dist", "index.html"));
   const geminiReady = Boolean(
     process.env.GEMINI_API_KEY?.trim() && !process.env.GEMINI_API_KEY.includes("your_") && process.env.GEMINI_API_KEY !== "MY_GEMINI_API_KEY"
   );
@@ -23727,6 +25730,7 @@ function getSystemHealth(db) {
   const deepseekReady = Boolean(
     process.env.DEEPSEEK_API_KEY?.trim() && !process.env.DEEPSEEK_API_KEY.includes("your_") && process.env.DEEPSEEK_API_KEY !== "MY_DEEPSEEK_API_KEY"
   );
+  const groqReady = Boolean(getGroqApiKey());
   const clerkReady = Boolean(process.env.CLERK_SECRET_KEY);
   const publishedReleasesCount = (db.appReleases || []).filter((r) => r.status === "Published").length;
   return {
@@ -23772,8 +25776,13 @@ function getSystemHealth(db) {
         detail: "In-app WebSocket + Expo Push dispatcher ready"
       },
       aiServices: {
-        status: geminiReady || deepseekReady || openAiReady ? "Healthy" : "Unconfigured",
-        detail: geminiReady && deepseekReady ? "Gemini primary + DeepSeek fallback configured" : geminiReady ? "Gemini API configured" : deepseekReady ? "DeepSeek API configured" : openAiReady ? "OpenAI API configured" : "AI provider keys not configured"
+        status: geminiReady || deepseekReady || groqReady || openAiReady ? "Healthy" : "Unconfigured",
+        detail: [
+          geminiReady ? "Gemini" : null,
+          deepseekReady ? "DeepSeek" : null,
+          groqReady ? "Groq" : null,
+          openAiReady ? "OpenAI" : null
+        ].filter(Boolean).join(", ") || "AI provider keys not configured"
       },
       releaseService: {
         status: "Healthy",
@@ -23908,7 +25917,7 @@ function registerSuperAdminBackend(app) {
     const whatsNew = typeof body.whatsNew === "string" ? body.whatsNew.trim() : existing?.whatsNew || "";
     if (!title || title.length > 100 || !description || description.length > 1e3 || !whatsNew || whatsNew.length > 1e3) return null;
     return {
-      id: existing?.id || crypto11.randomBytes(12).toString("hex"),
+      id: existing?.id || crypto13.randomBytes(12).toString("hex"),
       versionName,
       versionCode,
       packageId: "com.kampus.studentlife",
@@ -23969,7 +25978,7 @@ function registerSuperAdminBackend(app) {
     if (!release || installedVersionCode !== release.versionCode) {
       return res.status(400).json({ code: "INVALID_ADOPTION", message: "The installed app version does not match the selected release." });
     }
-    const userHash = crypto11.createHmac("sha256", hashSecret).update(identity.userId).digest("hex");
+    const userHash = crypto13.createHmac("sha256", hashSecret).update(identity.userId).digest("hex");
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const adoption = db.appReleaseAdoptions.find((item) => item.releaseId === releaseId && item.userHash === userHash);
     if (adoption) {
@@ -24151,12 +26160,12 @@ function registerSuperAdminBackend(app) {
     if (asset.url.startsWith("/src/")) {
       return res.redirect(asset.url);
     }
-    const diskPath = path19.join(MEDIA_DIR, asset.id);
-    if (!fs12.existsSync(diskPath)) {
+    const diskPath = path20.join(MEDIA_DIR, asset.id);
+    if (!fs13.existsSync(diskPath)) {
       return res.status(404).send("Media file missing from disk");
     }
     res.setHeader("Content-Type", asset.mimeType || "application/octet-stream");
-    fs12.createReadStream(diskPath).pipe(res);
+    fs13.createReadStream(diskPath).pipe(res);
   });
   app.post("/api/admin/bootstrap", async (req, res) => {
     const expectedPasskey = (process.env.SUPER_ADMIN_BOOTSTRAP_PASSKEY || "").trim();
@@ -24166,7 +26175,7 @@ function registerSuperAdminBackend(app) {
     }
     const a = Buffer.from(providedPasskey);
     const b = Buffer.from(expectedPasskey);
-    if (a.length !== b.length || !crypto11.timingSafeEqual(a, b)) {
+    if (a.length !== b.length || !crypto13.timingSafeEqual(a, b)) {
       return res.status(403).json({ code: "BOOTSTRAP_FORBIDDEN", message: "Invalid bootstrap authorization passkey." });
     }
     const db = loadDb14();
@@ -24188,7 +26197,7 @@ function registerSuperAdminBackend(app) {
       return res.status(400).json({ code: "WEAK_PASSWORD", message: "Super Admin password must be at least 8 characters." });
     }
     const now = (/* @__PURE__ */ new Date()).toISOString();
-    const id = `adm-owner-${crypto11.randomBytes(4).toString("hex")}`;
+    const id = `adm-owner-${crypto13.randomBytes(4).toString("hex")}`;
     const hashed = hashPassword(password);
     const mustChangePassword = Boolean(req.body?.forcePasswordChange ?? !req.body?.password);
     const member = {
@@ -24305,7 +26314,7 @@ function registerSuperAdminBackend(app) {
     if (!db.credentials.some((credential) => credential.adminId === member.id)) {
       db.credentials.push(cred);
     }
-    const sessionId = `adm-sess-${crypto11.randomBytes(6).toString("hex")}`;
+    const sessionId = `adm-sess-${crypto13.randomBytes(6).toString("hex")}`;
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const session = {
       id: sessionId,
@@ -24399,7 +26408,7 @@ function registerSuperAdminBackend(app) {
     }
     const a = Buffer.from(providedPasskey);
     const b = Buffer.from(expectedPasskey);
-    if (a.length !== b.length || !crypto11.timingSafeEqual(a, b)) {
+    if (a.length !== b.length || !crypto13.timingSafeEqual(a, b)) {
       return res.status(403).json({ code: "INVALID_PASSKEY", message: "Invalid bootstrap authorization passkey." });
     }
     const email = String(req.body?.email || process.env.SUPER_ADMIN_EMAIL || "kumark04906@gmail.com").trim().toLowerCase();
@@ -24411,7 +26420,7 @@ function registerSuperAdminBackend(app) {
     let member = db.teamMembers.find((m) => m.email.toLowerCase() === email);
     const nextHashed = hashPassword(newPassword);
     if (!member) {
-      const id = `adm-owner-${crypto11.randomBytes(4).toString("hex")}`;
+      const id = `adm-owner-${crypto13.randomBytes(4).toString("hex")}`;
       member = {
         id,
         name: "KAMPUS Super Admin",
@@ -26088,7 +28097,7 @@ function registerSuperAdminBackend(app) {
     notifs.announcements = [ann, ...notifs.announcements || []];
     const users = aggregateUnifiedUsers(db);
     const createdNotifs = users.slice(0, 50).map((u) => ({
-      id: `notif-${Date.now()}-${crypto11.randomBytes(2).toString("hex")}`,
+      id: `notif-${Date.now()}-${crypto13.randomBytes(2).toString("hex")}`,
       userId: u.userId,
       title: ann.title,
       description: ann.message,
@@ -26183,7 +28192,7 @@ function registerSuperAdminBackend(app) {
     }
     const id = `med-${Date.now()}`;
     ensureDir(MEDIA_DIR);
-    fs12.writeFileSync(path19.join(MEDIA_DIR, id), buf);
+    fs13.writeFileSync(path20.join(MEDIA_DIR, id), buf);
     const asset = {
       id,
       name: name.trim(),
@@ -26211,7 +28220,7 @@ function registerSuperAdminBackend(app) {
       const clean = String(req.body.base64Data).includes(",") ? String(req.body.base64Data).split(",")[1] : String(req.body.base64Data);
       const buf = Buffer.from(clean, "base64");
       if (buf.length > 0 && buf.length <= 5 * 1024 * 1024) {
-        fs12.writeFileSync(path19.join(MEDIA_DIR, asset.id), buf);
+        fs13.writeFileSync(path20.join(MEDIA_DIR, asset.id), buf);
         asset.sizeBytes = buf.length;
         asset.mimeType = req.body.mimeType;
         asset.url = `/api/admin/media/file/${asset.id}`;
@@ -26233,8 +28242,8 @@ function registerSuperAdminBackend(app) {
       });
     }
     db.mediaAssets = db.mediaAssets.filter((m) => m.id !== req.params.id);
-    const filePath = path19.join(MEDIA_DIR, asset.id);
-    if (fs12.existsSync(filePath)) fs12.unlinkSync(filePath);
+    const filePath = path20.join(MEDIA_DIR, asset.id);
+    if (fs13.existsSync(filePath)) fs13.unlinkSync(filePath);
     appendAudit(db, member.email, member.roleId, "DELETE_MEDIA_ASSET", asset.name, "Success");
     saveDb14(db);
     res.json({ assets: db.mediaAssets });
@@ -26402,15 +28411,71 @@ function registerSuperAdminBackend(app) {
   app.get("/api/admin/integrations", requireAdminAuth("view"), (_req, res) => {
     res.json({ integrations: getIntegrationStatuses() });
   });
-  app.post("/api/admin/integrations/:id/test", requireAdminAuth("configure"), (req, res) => {
+  app.post("/api/admin/integrations/:id/test", requireAdminAuth("configure"), async (req, res) => {
     const db = loadDb14();
     const actor = req.adminMember;
+    const aiMap = {
+      "int-gemini": "gemini",
+      "int-deepseek": "deepseek",
+      "int-groq": "groq",
+      "int-openai": "openai"
+    };
+    const providerId = aiMap[req.params.id];
+    if (providerId) {
+      const { check } = await testKampusAiAdminProvider(providerId);
+      const all2 = getIntegrationStatuses();
+      const baseItem = all2.find((i) => i.id === req.params.id);
+      const updatedItem = {
+        ...baseItem,
+        connectionStatus: check.ok ? "Connected" : check.status === "unconfigured" ? "Not Configured" : "Degraded",
+        lastCheckedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        details: check.safeMessage
+      };
+      appendAudit(db, actor.email, actor.roleId, "TEST_INTEGRATION", updatedItem.name, check.ok ? "Success" : "Failed");
+      saveDb14(db);
+      return res.json({ integration: updatedItem, check });
+    }
     const all = getIntegrationStatuses();
     const target = all.find((i) => i.id === req.params.id);
     if (!target) return res.status(404).json({ message: "Integration not found." });
     appendAudit(db, actor.email, actor.roleId, "TEST_INTEGRATION", target.name, target.connectionStatus === "Connected" ? "Success" : "Failed");
     saveDb14(db);
-    res.json({ integration: target });
+    return res.json({ integration: target });
+  });
+  app.get("/api/admin/ai/providers", requireAdminAuth("view"), (_req, res) => {
+    return res.json({
+      success: true,
+      ...getKampusAiAdminSnapshot()
+    });
+  });
+  app.patch("/api/admin/ai/providers", requireAdminAuth("configure"), (req, res) => {
+    const db = loadDb14();
+    const actor = req.adminMember;
+    const snapshot = updateKampusAiAdminSettings(req.body || {});
+    appendAudit(db, actor.email, actor.roleId, "UPDATE_AI_PROVIDERS", "KAMPUS AI Router Config", "Success");
+    saveDb14(db);
+    return res.json({ success: true, ...snapshot });
+  });
+  app.post("/api/admin/ai/providers/:id/test", requireAdminAuth("configure"), async (req, res) => {
+    const db = loadDb14();
+    const actor = req.adminMember;
+    const providerId = String(req.params.id || "").trim().toLowerCase();
+    if (!ALL_AI_PROVIDERS.includes(providerId)) {
+      return res.status(400).json({ message: "Unknown AI provider." });
+    }
+    const result = await testKampusAiAdminProvider(providerId, req.body?.model ? String(req.body.model) : void 0);
+    appendAudit(db, actor.email, actor.roleId, "TEST_AI_PROVIDER", providerId, result.check.ok ? "Success" : "Failed");
+    saveDb14(db);
+    return res.json({ success: true, ...result });
+  });
+  app.post("/api/admin/ai/providers/reset-circuit", requireAdminAuth("configure"), (req, res) => {
+    const db = loadDb14();
+    const actor = req.adminMember;
+    const providerId = req.body?.provider ? String(req.body.provider).trim().toLowerCase() : void 0;
+    const snapshot = resetKampusAiCircuits(providerId);
+    appendAudit(db, actor.email, actor.roleId, "RESET_AI_CIRCUIT", providerId || "all", "Success");
+    saveDb14(db);
+    return res.json({ success: true, ...snapshot });
   });
   app.get("/api/admin/audit-logs", requireAdminAuth("view"), (_req, res) => {
     const db = loadDb14();
@@ -26419,7 +28484,7 @@ function registerSuperAdminBackend(app) {
   app.get("/api/admin/backups", requireAdminAuth("view"), (_req, res) => {
     const db = loadDb14();
     const account = safeReadJson3(STORE_PATHS.account) || {};
-    const verifiedBackups = db.backups.filter((b) => fs12.existsSync(path19.join(BACKUP_DIR, b.fileName)));
+    const verifiedBackups = db.backups.filter((b) => fs13.existsSync(path20.join(BACKUP_DIR, b.fileName)));
     res.json({
       backups: verifiedBackups.map((b) => ({ ...b, verified: true })),
       retentionConfig: db.retentionConfig,
@@ -26443,9 +28508,9 @@ function registerSuperAdminBackend(app) {
     }
     const jsonString = JSON.stringify(storesPayload, null, 2);
     const fileName = `kampus-backup-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}.json`;
-    const filePath = path19.join(BACKUP_DIR, fileName);
-    fs12.writeFileSync(filePath, jsonString, "utf8");
-    const checksum = crypto11.createHash("sha256").update(jsonString).digest("hex");
+    const filePath = path20.join(BACKUP_DIR, fileName);
+    fs13.writeFileSync(filePath, jsonString, "utf8");
+    const checksum = crypto13.createHash("sha256").update(jsonString).digest("hex");
     const rec = {
       id: `bkp-${Date.now()}`,
       fileName,
@@ -26512,11 +28577,11 @@ function registerSuperAdminBackend(app) {
 }
 
 // server/studyHubBackend.ts
-import crypto12 from "crypto";
-import fs13 from "fs";
-import path20 from "path";
-var DB_PATH10 = path20.join(process.cwd(), ".kampus_studyhub_db.json");
-var UPLOADS_DIR = path20.join(process.cwd(), "uploads", "study-materials");
+import crypto14 from "crypto";
+import fs14 from "fs";
+import path21 from "path";
+var DB_PATH11 = path21.join(process.cwd(), ".kampus_studyhub_db.json");
+var UPLOADS_DIR = path21.join(process.cwd(), "uploads", "study-materials");
 var INITIAL_QUESTIONS = [
   // Data Structures & Algorithms
   {
@@ -26796,7 +28861,7 @@ var INITIAL_FALLBACK_STATE = {
 };
 var studyhubStorage = new ModuleStorage(
   "studyhub",
-  DB_PATH10,
+  DB_PATH11,
   () => INITIAL_FALLBACK_STATE
 );
 function loadDb15() {
@@ -26814,16 +28879,16 @@ function loadDb15() {
 function saveDb15(db) {
   studyhubStorage.saveSync(db);
 }
-function getAuthenticatedUserId3(req) {
+function getAuthenticatedUserId4(req) {
   return extractAuthenticatedUserId(req, "student_default");
 }
 function registerStudyHubBackend(app) {
-  if (!fs13.existsSync(UPLOADS_DIR)) {
-    fs13.mkdirSync(UPLOADS_DIR, { recursive: true });
+  if (!fs14.existsSync(UPLOADS_DIR)) {
+    fs14.mkdirSync(UPLOADS_DIR, { recursive: true });
   }
   app.get("/api/studyhub/notes", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const { search, subject, sort = "updated" } = req.query;
       const db = loadDb15();
       let notes = db.notes.filter((n) => n.userId === userId || n.userId === "global_sample");
@@ -26849,7 +28914,7 @@ function registerStudyHubBackend(app) {
   });
   app.post("/api/studyhub/notes", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const { title, content, subject, tags, pinned = false } = req.body;
       if (!title || !title.trim()) {
         res.status(400).json({ success: false, error: "Note title is required." });
@@ -26857,7 +28922,7 @@ function registerStudyHubBackend(app) {
       }
       const now = (/* @__PURE__ */ new Date()).toISOString();
       const newNote = {
-        id: "note_" + Date.now().toString(36) + "_" + crypto12.randomBytes(3).toString("hex"),
+        id: "note_" + Date.now().toString(36) + "_" + crypto14.randomBytes(3).toString("hex"),
         userId,
         title: title.trim(),
         content: content || "",
@@ -26877,7 +28942,7 @@ function registerStudyHubBackend(app) {
   });
   app.get("/api/studyhub/notes/:id", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const { id } = req.params;
       const db = loadDb15();
       const note = db.notes.find((n) => n.id === id && (n.userId === userId || n.userId === "global_sample"));
@@ -26892,7 +28957,7 @@ function registerStudyHubBackend(app) {
   });
   app.put("/api/studyhub/notes/:id", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const { id } = req.params;
       const { title, content, subject, tags, pinned } = req.body;
       const db = loadDb15();
@@ -26923,7 +28988,7 @@ function registerStudyHubBackend(app) {
   });
   app.patch("/api/studyhub/notes/:id/pin", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const { id } = req.params;
       const db = loadDb15();
       const note = db.notes.find((n) => n.id === id);
@@ -26941,7 +29006,7 @@ function registerStudyHubBackend(app) {
   });
   app.delete("/api/studyhub/notes/:id", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const { id } = req.params;
       const db = loadDb15();
       const note = db.notes.find((n) => n.id === id);
@@ -26962,7 +29027,7 @@ function registerStudyHubBackend(app) {
   });
   app.get("/api/studyhub/materials", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const { search, subject } = req.query;
       const db = loadDb15();
       let materials = db.materials.filter((m) => m.isPublic || m.userId === userId || m.userId === "global_sample");
@@ -26983,14 +29048,14 @@ function registerStudyHubBackend(app) {
   });
   app.post("/api/studyhub/materials", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const { title, subject, fileName, fileType, fileSize, fileBase64, isPublic = true } = req.body;
       if (!title || !title.trim()) {
         res.status(400).json({ success: false, error: "Material title is required." });
         return;
       }
       const cleanFileName = (fileName || "document.pdf").replace(/[^a-zA-Z0-9._-]/g, "_");
-      const ext = path20.extname(cleanFileName).toLowerCase();
+      const ext = path21.extname(cleanFileName).toLowerCase();
       const allowedExts = [".pdf", ".docx", ".pptx", ".txt", ".png", ".jpg", ".jpeg"];
       if (!allowedExts.includes(ext) && ext !== "") {
         res.status(400).json({
@@ -27010,8 +29075,8 @@ function registerStudyHubBackend(app) {
           return;
         }
         const safeSavedName = `${Date.now()}_${cleanFileName}`;
-        const targetPath = path20.join(UPLOADS_DIR, safeSavedName);
-        fs13.writeFileSync(targetPath, fileBuffer);
+        const targetPath = path21.join(UPLOADS_DIR, safeSavedName);
+        fs14.writeFileSync(targetPath, fileBuffer);
         storedUri = `/uploads/study-materials/${safeSavedName}`;
       } else if (req.body.fileUri && typeof req.body.fileUri === "string" && req.body.fileUri.trim()) {
         storedUri = req.body.fileUri.trim();
@@ -27024,7 +29089,7 @@ function registerStudyHubBackend(app) {
       }
       const formattedSize = fileSize || (calculatedBytes > 0 ? (calculatedBytes / (1024 * 1024)).toFixed(1) + " MB" : "1.5 MB");
       const newMaterial = {
-        id: "mat_" + Date.now().toString(36) + "_" + crypto12.randomBytes(3).toString("hex"),
+        id: "mat_" + Date.now().toString(36) + "_" + crypto14.randomBytes(3).toString("hex"),
         userId,
         title: title.trim(),
         subject: subject?.trim() || "General Studies",
@@ -27063,7 +29128,7 @@ function registerStudyHubBackend(app) {
   });
   app.delete("/api/studyhub/materials/:id", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const { id } = req.params;
       const db = loadDb15();
       const mat = db.materials.find((m) => m.id === id);
@@ -27076,10 +29141,10 @@ function registerStudyHubBackend(app) {
         return;
       }
       if (mat.fileUri && mat.fileUri.startsWith("/uploads/")) {
-        const localFilePath = path20.join(process.cwd(), mat.fileUri);
-        if (fs13.existsSync(localFilePath)) {
+        const localFilePath = path21.join(process.cwd(), mat.fileUri);
+        if (fs14.existsSync(localFilePath)) {
           try {
-            fs13.unlinkSync(localFilePath);
+            fs14.unlinkSync(localFilePath);
           } catch {
           }
         }
@@ -27093,7 +29158,7 @@ function registerStudyHubBackend(app) {
   });
   app.get("/api/studyhub/assignments", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const { search, status, priority, subject, sort = "dueDate" } = req.query;
       const db = loadDb15();
       let assignments = db.assignments.filter(
@@ -27127,7 +29192,7 @@ function registerStudyHubBackend(app) {
   });
   app.post("/api/studyhub/assignments", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const { title, description, subject, dueDate, priority = "Medium", status = "Pending" } = req.body;
       if (!title || !title.trim()) {
         res.status(400).json({ success: false, error: "Assignment title is required." });
@@ -27139,7 +29204,7 @@ function registerStudyHubBackend(app) {
       }
       const now = (/* @__PURE__ */ new Date()).toISOString();
       const newAssignment = {
-        id: "asgn_" + Date.now().toString(36) + "_" + crypto12.randomBytes(3).toString("hex"),
+        id: "asgn_" + Date.now().toString(36) + "_" + crypto14.randomBytes(3).toString("hex"),
         userId,
         title: title.trim(),
         description: description?.trim() || "",
@@ -27160,7 +29225,7 @@ function registerStudyHubBackend(app) {
   });
   app.put("/api/studyhub/assignments/:id", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const { id } = req.params;
       const { title, description, subject, dueDate, priority, status } = req.body;
       const db = loadDb15();
@@ -27195,7 +29260,7 @@ function registerStudyHubBackend(app) {
   });
   app.patch("/api/studyhub/assignments/:id/status", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const { id } = req.params;
       const { status } = req.body;
       const db = loadDb15();
@@ -27224,7 +29289,7 @@ function registerStudyHubBackend(app) {
   });
   app.delete("/api/studyhub/assignments/:id", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const { id } = req.params;
       const db = loadDb15();
       const asgn = db.assignments.find((a) => a.id === id);
@@ -27245,7 +29310,7 @@ function registerStudyHubBackend(app) {
   });
   app.get("/api/studyhub/planner/sessions", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const { date, startDate, endDate, subject } = req.query;
       const db = loadDb15();
       let sessions = db.plannerSessions.filter(
@@ -27271,7 +29336,7 @@ function registerStudyHubBackend(app) {
   });
   app.post("/api/studyhub/planner/sessions", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const { subject, topic, date, startTime, endTime, goals, status = "Scheduled" } = req.body;
       if (!subject || !subject.trim()) {
         res.status(400).json({ success: false, error: "Subject is required." });
@@ -27303,7 +29368,7 @@ function registerStudyHubBackend(app) {
         return;
       }
       const newSession = {
-        id: "sess_" + Date.now().toString(36) + "_" + crypto12.randomBytes(3).toString("hex"),
+        id: "sess_" + Date.now().toString(36) + "_" + crypto14.randomBytes(3).toString("hex"),
         userId,
         subject: subject.trim(),
         topic: topic.trim(),
@@ -27323,7 +29388,7 @@ function registerStudyHubBackend(app) {
   });
   app.patch("/api/studyhub/planner/sessions/:id/complete", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const { id } = req.params;
       const db = loadDb15();
       const sess = db.plannerSessions.find((s) => s.id === id);
@@ -27349,7 +29414,7 @@ function registerStudyHubBackend(app) {
   });
   app.delete("/api/studyhub/planner/sessions/:id", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const { id } = req.params;
       const db = loadDb15();
       const sess = db.plannerSessions.find((s) => s.id === id);
@@ -27418,7 +29483,7 @@ function registerStudyHubBackend(app) {
   });
   app.post("/api/studyhub/quiz/submit", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const { subject, topic, answers } = req.body;
       if (!answers || typeof answers !== "object") {
         res.status(400).json({ success: false, error: "User answers object is required." });
@@ -27446,7 +29511,7 @@ function registerStudyHubBackend(app) {
         });
       }
       const percentage = totalQuestions > 0 ? Math.round(score / totalQuestions * 100) : 0;
-      const attemptId = "attempt_" + Date.now().toString(36) + "_" + crypto12.randomBytes(3).toString("hex");
+      const attemptId = "attempt_" + Date.now().toString(36) + "_" + crypto14.randomBytes(3).toString("hex");
       const completedAt = (/* @__PURE__ */ new Date()).toISOString();
       const newAttempt = {
         id: attemptId,
@@ -27482,7 +29547,7 @@ function registerStudyHubBackend(app) {
   });
   app.get("/api/studyhub/quiz/history", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const db = loadDb15();
       const attempts = db.quizAttempts.filter(
         (a) => a.userId === userId || a.userId === "global_sample"
@@ -27495,7 +29560,7 @@ function registerStudyHubBackend(app) {
   });
   app.get("/api/studyhub/progress", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const db = loadDb15();
       const userNotes = db.notes.filter((n) => n.userId === userId || n.userId === "global_sample");
       const userAssignments = db.assignments.filter((a) => a.userId === userId || a.userId === "global_sample");
@@ -27599,7 +29664,7 @@ function registerStudyHubBackend(app) {
   });
   app.get("/api/studyhub/overview", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const db = loadDb15();
       const todayStr = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
       const userNotes = db.notes.filter((n) => n.userId === userId || n.userId === "global_sample");
@@ -27646,9 +29711,9 @@ function registerStudyHubBackend(app) {
   function isUserAdmin2(userId, req) {
     if (isVerifiedAdminRequest(req)) return true;
     try {
-      const accPath = path20.join(process.cwd(), ".kampus_account_db.json");
-      if (fs13.existsSync(accPath)) {
-        const acc = JSON.parse(fs13.readFileSync(accPath, "utf-8"));
+      const accPath = path21.join(process.cwd(), ".kampus_account_db.json");
+      if (fs14.existsSync(accPath)) {
+        const acc = JSON.parse(fs14.readFileSync(accPath, "utf-8"));
         if (acc.modRoleOverrides?.[userId]?.role === "Moderator Admin") return true;
       }
     } catch {
@@ -27657,7 +29722,7 @@ function registerStudyHubBackend(app) {
   }
   app.get("/api/studyhub/subjects", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const db = loadDb15();
       const allSubjects = Array.isArray(db.subjects) ? db.subjects : [];
       const visibleSubjects = allSubjects.filter(
@@ -27674,7 +29739,7 @@ function registerStudyHubBackend(app) {
   });
   app.post("/api/studyhub/subjects", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const { code, name, level, course, semesterOrClass, description, isCommon } = req.body || {};
       const db = loadDb15();
       if (!Array.isArray(db.subjects)) db.subjects = [];
@@ -27692,7 +29757,7 @@ function registerStudyHubBackend(app) {
         return;
       }
       const newSubject = {
-        id: `subj_${Date.now()}_${crypto12.randomBytes(4).toString("hex")}`,
+        id: `subj_${Date.now()}_${crypto14.randomBytes(4).toString("hex")}`,
         code: String(code || "").trim(),
         name: String(name).trim(),
         level: level || "Undergraduate",
@@ -27717,7 +29782,7 @@ function registerStudyHubBackend(app) {
   });
   app.put("/api/studyhub/subjects/:id", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const { id } = req.params;
       const updates = req.body || {};
       const db = loadDb15();
@@ -27762,7 +29827,7 @@ function registerStudyHubBackend(app) {
   });
   app.delete("/api/studyhub/subjects/:id", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const { id } = req.params;
       const db = loadDb15();
       if (!Array.isArray(db.subjects)) db.subjects = [];
@@ -27796,7 +29861,7 @@ function registerStudyHubBackend(app) {
   });
   app.get("/api/studyhub/bootstrap", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const db = loadDb15();
       const userNotes = db.notes.filter((n) => n.userId === userId);
       const userMaterials = db.materials.filter((m) => m.isPublic || m.userId === userId);
@@ -27830,7 +29895,7 @@ function registerStudyHubBackend(app) {
   });
   app.post("/api/studyhub/sync", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const incoming = req.body || {};
       const db = loadDb15();
       if (Array.isArray(incoming.notes)) {
@@ -27874,7 +29939,7 @@ function registerStudyHubBackend(app) {
   });
   app.get("/api/study/subjects", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const db = loadDb15();
       const subjects = (Array.isArray(db.subjects) ? db.subjects : []).filter(
         (s) => s.isCommon === true || !s.ownerId || s.ownerId === userId
@@ -27886,7 +29951,7 @@ function registerStudyHubBackend(app) {
   });
   app.post("/api/study/subjects", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const db = loadDb15();
       if (!Array.isArray(db.subjects)) db.subjects = [];
       const name = String(req.body?.name || req.body?.title || "").trim();
@@ -27912,7 +29977,7 @@ function registerStudyHubBackend(app) {
   });
   app.get("/api/study/materials", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const subject = req.query.subject ? String(req.query.subject).toLowerCase() : null;
       const db = loadDb15();
       let list = db.materials.filter((m) => m.isPublic || m.userId === userId);
@@ -27926,7 +29991,7 @@ function registerStudyHubBackend(app) {
   });
   app.post("/api/study/materials", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const { title, subject, fileName, fileType, fileUri, fileSize } = req.body || {};
       if (!String(title || "").trim() || !String(fileUri || "").trim()) {
         res.status(400).json({ success: false, error: "title and fileUri are required." });
@@ -27934,7 +29999,7 @@ function registerStudyHubBackend(app) {
       }
       const db = loadDb15();
       const created = {
-        id: `mat_${Date.now().toString(36)}_${crypto12.randomBytes(2).toString("hex")}`,
+        id: `mat_${Date.now().toString(36)}_${crypto14.randomBytes(2).toString("hex")}`,
         userId,
         title: String(title).trim(),
         subject: String(subject || "General").trim(),
@@ -27956,7 +30021,7 @@ function registerStudyHubBackend(app) {
   });
   app.get("/api/study/progress", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const db = loadDb15();
       const assignments = db.assignments.filter((a) => a.userId === userId);
       const sessions = db.plannerSessions.filter((s) => s.userId === userId);
@@ -27980,7 +30045,7 @@ function registerStudyHubBackend(app) {
   });
   app.patch("/api/study/progress", (req, res) => {
     try {
-      const userId = getAuthenticatedUserId3(req);
+      const userId = getAuthenticatedUserId4(req);
       const db = loadDb15();
       if (!db.progressByUser) db.progressByUser = {};
       db.progressByUser[userId] = {
@@ -27995,14 +30060,14 @@ function registerStudyHubBackend(app) {
     }
   });
   app.get("/api/study/saved", (req, res) => {
-    const userId = getAuthenticatedUserId3(req);
+    const userId = getAuthenticatedUserId4(req);
     const db = loadDb15();
     const savedIds = Array.isArray(db.savedMaterialsByUser?.[userId]) ? db.savedMaterialsByUser[userId] : [];
     const savedMaterials = db.materials.filter((m) => savedIds.includes(m.id));
     res.json({ success: true, savedIds, materials: savedMaterials, data: savedMaterials });
   });
   app.post("/api/study/saved", (req, res) => {
-    const userId = getAuthenticatedUserId3(req);
+    const userId = getAuthenticatedUserId4(req);
     const materialId = String(req.body?.materialId || req.body?.id || "").trim();
     if (!materialId) {
       res.status(400).json({ success: false, error: "materialId is required." });
@@ -28017,7 +30082,7 @@ function registerStudyHubBackend(app) {
     res.status(201).json({ success: true, savedIds: list });
   });
   app.delete("/api/study/saved/:id", (req, res) => {
-    const userId = getAuthenticatedUserId3(req);
+    const userId = getAuthenticatedUserId4(req);
     const db = loadDb15();
     if (!db.savedMaterialsByUser) db.savedMaterialsByUser = {};
     db.savedMaterialsByUser[userId] = (db.savedMaterialsByUser[userId] || []).filter(
@@ -28029,9 +30094,9 @@ function registerStudyHubBackend(app) {
 }
 
 // server/communityBackend.ts
-import crypto13 from "crypto";
-import path21 from "path";
-var DB_PATH11 = path21.join(process.cwd(), ".kampus_community_db.json");
+import crypto15 from "crypto";
+import path22 from "path";
+var DB_PATH12 = path22.join(process.cwd(), ".kampus_community_db.json");
 var CLERK_SECRET_KEY4 = process.env.CLERK_SECRET_KEY || "";
 var COMMUNITY_ADMIN_PASSKEY = "KMP-COMMUNITY-ADMIN-2026";
 var MAX_MEDIA_BYTES = 5 * 1024 * 1024;
@@ -28340,7 +30405,7 @@ var INITIAL_FALLBACK_STATE2 = {
 };
 var communityStorage = new ModuleStorage(
   "community",
-  DB_PATH11,
+  DB_PATH12,
   () => INITIAL_FALLBACK_STATE2
 );
 var communityAdminSessions = /* @__PURE__ */ new Set();
@@ -28487,7 +30552,7 @@ function computeSuggestedConnections(db, userId) {
 function appendAudit2(db, actorId, action, targetType, targetId, summary) {
   if (!Array.isArray(db.auditLogs)) db.auditLogs = [];
   db.auditLogs.unshift({
-    id: `caud_${Date.now()}_${crypto13.randomBytes(2).toString("hex")}`,
+    id: `caud_${Date.now()}_${crypto15.randomBytes(2).toString("hex")}`,
     actorId,
     action,
     targetType,
@@ -28701,7 +30766,7 @@ function registerCommunityBackend(app) {
       res.status(400).json({ success: false, error: "Missing media payload." });
       return;
     }
-    const ext = path21.extname(String(fileName)).toLowerCase();
+    const ext = path22.extname(String(fileName)).toLowerCase();
     if (![".png", ".jpg", ".jpeg", ".webp", ".pdf", ".mp4"].includes(ext)) {
       res.status(400).json({ success: false, error: "Unsupported media format. Use PNG, JPG, WEBP, PDF, or MP4." });
       return;
@@ -28713,7 +30778,7 @@ function registerCommunityBackend(app) {
       return;
     }
     const db = loadDb16();
-    const id = `cmed_${Date.now()}_${crypto13.randomBytes(2).toString("hex")}`;
+    const id = `cmed_${Date.now()}_${crypto15.randomBytes(2).toString("hex")}`;
     db.mediaFiles[id] = {
       id,
       ownerId: userId,
@@ -28797,7 +30862,7 @@ function registerCommunityBackend(app) {
       }
       const cleanTags = Array.isArray(tags) ? tags.map((t) => String(t).startsWith("#") ? String(t).trim() : `#${String(t).trim()}`).filter(Boolean) : [];
       const newPost = {
-        id: "post_" + Date.now().toString(36) + "_" + crypto13.randomBytes(2).toString("hex"),
+        id: "post_" + Date.now().toString(36) + "_" + crypto15.randomBytes(2).toString("hex"),
         communityId: communityId || "comm_tech_coding",
         authorId: userId,
         authorName: String(authorName || db.profilesByUser?.[userId]?.name || "Campus Scholar").slice(0, 60),
@@ -29106,7 +31171,7 @@ function registerCommunityBackend(app) {
         return;
       }
       const newComment = {
-        id: "com_" + Date.now().toString(36) + "_" + crypto13.randomBytes(2).toString("hex"),
+        id: "com_" + Date.now().toString(36) + "_" + crypto15.randomBytes(2).toString("hex"),
         parentId: parentId ? String(parentId) : void 0,
         authorId: userId,
         authorName: String(authorName || db.profilesByUser?.[userId]?.name || "Campus Scholar"),
@@ -29208,7 +31273,7 @@ function registerCommunityBackend(app) {
         return;
       }
       const newAnswer = {
-        id: "ans_" + Date.now().toString(36) + "_" + crypto13.randomBytes(2).toString("hex"),
+        id: "ans_" + Date.now().toString(36) + "_" + crypto15.randomBytes(2).toString("hex"),
         postId: id,
         authorId: userId,
         authorName: String(authorName || db.profilesByUser?.[userId]?.name || "Campus Scholar"),
@@ -29636,7 +31701,7 @@ function registerCommunityBackend(app) {
       requirePostApproval: Boolean(b.requirePostApproval),
       visibility: b.visibility === "private" ? "private" : "public",
       pendingMemberIds: [],
-      inviteCode: `kmp-${crypto13.randomBytes(3).toString("hex")}`,
+      inviteCode: `kmp-${crypto15.randomBytes(3).toString("hex")}`,
       inviteExpiresAt: new Date(Date.now() + 7 * 864e5).toISOString(),
       isStudyGroup: Boolean(b.isStudyGroup),
       subject: b.subject ? String(b.subject) : void 0,
@@ -29921,7 +31986,7 @@ function registerCommunityBackend(app) {
       return;
     }
     const newComment = {
-      id: "com_" + Date.now().toString(36) + "_" + crypto13.randomBytes(2).toString("hex"),
+      id: "com_" + Date.now().toString(36) + "_" + crypto15.randomBytes(2).toString("hex"),
       parentId: parentId ? String(parentId) : void 0,
       authorId: userId,
       authorName: String(authorName || db.profilesByUser?.[userId]?.name || "Campus Scholar"),
@@ -29962,9 +32027,9 @@ function registerCommunityBackend(app) {
 }
 
 // server/notesExchangeBackend.ts
-import crypto14 from "crypto";
-import path22 from "path";
-var DB_PATH12 = path22.join(process.cwd(), ".kampus_notes_exchange_db.json");
+import crypto16 from "crypto";
+import path23 from "path";
+var DB_PATH13 = path23.join(process.cwd(), ".kampus_notes_exchange_db.json");
 var INITIAL_NOTES = [
   {
     id: "sn-1",
@@ -30070,7 +32135,7 @@ var INITIAL_FALLBACK_STATE3 = {
 };
 var notesExchangeStorage = new ModuleStorage(
   "notes_exchange",
-  DB_PATH12,
+  DB_PATH13,
   () => INITIAL_FALLBACK_STATE3
 );
 function loadDb17() {
@@ -30112,7 +32177,7 @@ function registerNotesExchangeBackend(app) {
         return;
       }
       const db = loadDb17();
-      const newNoteId = "sn-" + Date.now().toString(36) + "_" + crypto14.randomBytes(2).toString("hex");
+      const newNoteId = "sn-" + Date.now().toString(36) + "_" + crypto16.randomBytes(2).toString("hex");
       const newNote = {
         id: newNoteId,
         title: title.trim(),
@@ -30253,8 +32318,8 @@ function registerNotesExchangeBackend(app) {
 }
 
 // server/studyPartnerBackend.ts
-import path23 from "path";
-var DB_PATH13 = path23.join(process.cwd(), ".kampus_study_partner_db.json");
+import path24 from "path";
+var DB_PATH14 = path24.join(process.cwd(), ".kampus_study_partner_db.json");
 var INITIAL_PEERS = [
   {
     id: "peer-aditya",
@@ -30420,7 +32485,7 @@ var INITIAL_FALLBACK_STATE4 = {
 };
 var studyPartnerStorage = new ModuleStorage(
   "study_partner",
-  DB_PATH13,
+  DB_PATH14,
   () => INITIAL_FALLBACK_STATE4
 );
 function loadDb18() {
@@ -30735,1592 +32800,6 @@ function apiErrorHandler(err, _req, res, _next) {
     success: false,
     code: typeof err?.code === "string" ? err.code : "INTERNAL_SERVER_ERROR",
     message: status < 500 && err?.message ? String(err.message) : "An unexpected server error occurred. Please try again."
-  });
-}
-
-// server/kampusAiBackend.ts
-import fs14 from "fs";
-import path24 from "path";
-import crypto16 from "crypto";
-import JSZip2 from "jszip";
-
-// server/aiProviderRouter.ts
-import crypto15 from "crypto";
-import { GoogleGenAI as GoogleGenAI2 } from "@google/genai";
-var AiProviderError = class extends Error {
-  constructor(message, opts) {
-    super(message);
-    this.name = "AiProviderError";
-    this.code = opts.code;
-    this.status = opts.status;
-    this.provider = opts.provider;
-    this.retryable = opts.retryable;
-  }
-};
-var DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
-var DEFAULT_TIMEOUT_MS = 25e3;
-function isConfiguredSecret(val) {
-  const clean = (val || "").trim();
-  if (!clean || clean.startsWith("your_") || clean === "MY_GEMINI_API_KEY" || clean === "MY_OPENAI_API_KEY" || clean === "MY_DEEPSEEK_API_KEY") {
-    return null;
-  }
-  return clean;
-}
-function getGeminiApiKey() {
-  return isConfiguredSecret(process.env.GEMINI_API_KEY);
-}
-function getDeepSeekApiKey() {
-  return isConfiguredSecret(process.env.DEEPSEEK_API_KEY);
-}
-function getOpenAiApiKey() {
-  return isConfiguredSecret(process.env.OPENAI_API_KEY);
-}
-function sanitizeAiErrorText(raw) {
-  return String(raw || "").replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED_KEY]").replace(/sk-[0-9A-Za-z_-]{12,}/g, "[REDACTED_KEY]").replace(/Bearer\s+[0-9A-Za-z._-]+/gi, "Bearer [REDACTED]").trim();
-}
-function resolveConfiguredProvider(override, fallbackDefault = "gemini") {
-  const val = String(override || "").trim().toLowerCase();
-  if (val === "gemini" || val === "deepseek" || val === "openai") {
-    return val;
-  }
-  return fallbackDefault;
-}
-function resolveGeminiModel(preferred) {
-  const candidate = String(preferred || process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
-  if (!candidate || candidate === "gemini-4-hydrogen") {
-    return DEFAULT_GEMINI_MODEL;
-  }
-  return candidate;
-}
-function getGeminiCandidateModels(preferred) {
-  const primary = resolveGeminiModel(preferred);
-  const alt = primary === DEFAULT_GEMINI_MODEL ? "gemini-2.5-flash" : DEFAULT_GEMINI_MODEL;
-  return [primary, alt];
-}
-function isGeminiModelNotFoundError(err) {
-  const status = Number(err?.status || err?.statusCode || 0);
-  const msg = String(err instanceof Error ? err.message : err).toLowerCase();
-  return status === 404 || msg.includes('"code":404') || msg.includes('"status":"not_found"') || msg.includes("is no longer available to new users") || msg.includes("models/") && msg.includes("not found");
-}
-function resolveDeepSeekModel(preferred) {
-  const candidate = String(preferred || process.env.DEEPSEEK_MODEL || "deepseek-chat").trim();
-  return candidate || "deepseek-chat";
-}
-function extractDomain(urlString) {
-  try {
-    return new URL(urlString).hostname.replace(/^www\./, "");
-  } catch {
-    return "web";
-  }
-}
-function extractTextCitations(text) {
-  const citations = [];
-  const matches = text.match(/https?:\/\/[^\s\)\],"]+/g) || [];
-  const uniqueUrls = Array.from(new Set(matches));
-  for (const url of uniqueUrls.slice(0, 4)) {
-    citations.push({
-      id: "cit_" + crypto15.randomUUID().slice(0, 8),
-      title: extractDomain(url) + " Reference",
-      url,
-      domain: extractDomain(url)
-    });
-  }
-  return citations;
-}
-function classifyProviderError(provider, err, callerSignal) {
-  if (callerSignal?.aborted) {
-    return new AiProviderError("Generation stopped by user.", {
-      code: "AI_ABORTED",
-      status: 499,
-      provider,
-      retryable: false
-    });
-  }
-  if (err instanceof AiProviderError) {
-    return err;
-  }
-  const rawMsg = sanitizeAiErrorText(err instanceof Error ? err.message : String(err));
-  const lower = rawMsg.toLowerCase();
-  const statusFromErr = Number(err?.status || err?.statusCode || 0);
-  if (lower.includes("timeout") || lower.includes("timed out") || lower.includes("aborted") || err?.name === "TimeoutError" || err?.name === "AbortError") {
-    return new AiProviderError(`${provider.toUpperCase()} request timed out. Please try again.`, {
-      code: "AI_TIMEOUT",
-      status: 504,
-      provider,
-      retryable: true
-    });
-  }
-  if (statusFromErr === 401 || statusFromErr === 403 || lower.includes("api_key_invalid") || lower.includes("invalid api key") || lower.includes("incorrect api key") || lower.includes("authentication") || lower.includes("unauthorized") || lower.includes("401") || lower.includes("403")) {
-    return new AiProviderError(`${provider.toUpperCase()} API authentication failed.`, {
-      code: "AI_AUTH_ERROR",
-      status: 401,
-      provider,
-      retryable: false
-    });
-  }
-  if (statusFromErr === 429 || lower.includes("429") || lower.includes("rate limit") || lower.includes("resource_exhausted") || lower.includes("quota")) {
-    return new AiProviderError(`${provider.toUpperCase()} rate limit reached. Retrying with fallback provider.`, {
-      code: "AI_RATE_LIMIT",
-      status: 429,
-      provider,
-      retryable: true
-    });
-  }
-  return new AiProviderError(
-    rawMsg || `${provider.toUpperCase()} provider temporarily unavailable.`,
-    {
-      code: "AI_UPSTREAM_ERROR",
-      status: statusFromErr >= 400 ? statusFromErr : 502,
-      provider,
-      retryable: true
-    }
-  );
-}
-function buildCombinedSignal(timeoutMs, external) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => {
-    controller.abort(new Error("Request timed out"));
-  }, timeoutMs);
-  const onExternalAbort = () => {
-    controller.abort(external?.reason || new Error("Aborted"));
-  };
-  if (external) {
-    if (external.aborted) {
-      onExternalAbort();
-    } else {
-      external.addEventListener("abort", onExternalAbort, { once: true });
-    }
-  }
-  return {
-    signal: controller.signal,
-    cleanup: () => {
-      clearTimeout(timer);
-      external?.removeEventListener("abort", onExternalAbort);
-    }
-  };
-}
-function withTimeoutPromise(promise, timeoutMs, signal) {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new Error("Request aborted"));
-      return;
-    }
-    const timer = setTimeout(() => {
-      reject(new Error(`Timeout after ${timeoutMs}ms`));
-    }, timeoutMs);
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(new Error("Request aborted"));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    promise.then(
-      (val) => {
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", onAbort);
-        resolve(val);
-      },
-      (err) => {
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", onAbort);
-        reject(err);
-      }
-    );
-  });
-}
-function buildGeminiContents(messages, attachments) {
-  return messages.map((msg, idx) => {
-    const isLastUser = idx === messages.length - 1 && msg.role === "user";
-    const parts = [{ text: msg.content }];
-    if (isLastUser && attachments && attachments.length > 0) {
-      for (const att of attachments) {
-        if (att.extractedText) {
-          parts.push({
-            text: `
-
-[Attached Document: ${att.fileName}]
-${att.extractedText.slice(0, 25e3)}`
-          });
-        } else if (att.base64Data && att.mimeType) {
-          parts.push({
-            inlineData: {
-              mimeType: att.mimeType,
-              data: att.base64Data
-            }
-          });
-        }
-      }
-    }
-    return {
-      role: msg.role === "assistant" ? "model" : "user",
-      parts
-    };
-  });
-}
-function extractGeminiCitations(candidate, text, webSearch) {
-  const citations = [];
-  const groundingChunks = candidate?.groundingMetadata?.groundingChunks;
-  if (Array.isArray(groundingChunks)) {
-    for (const chunk of groundingChunks) {
-      if (chunk.web?.uri) {
-        citations.push({
-          id: "cit_" + crypto15.randomUUID().slice(0, 8),
-          title: chunk.web.title || extractDomain(chunk.web.uri),
-          url: chunk.web.uri,
-          domain: extractDomain(chunk.web.uri)
-        });
-      }
-    }
-  }
-  if (webSearch && citations.length === 0) {
-    return extractTextCitations(text);
-  }
-  return citations;
-}
-async function generateWithGemini(opts) {
-  const apiKey = getGeminiApiKey();
-  if (!apiKey) {
-    throw new AiProviderError("GEMINI_API_KEY is not configured.", {
-      code: "AI_NOT_CONFIGURED",
-      status: 503,
-      provider: "gemini",
-      retryable: false
-    });
-  }
-  const client = new GoogleGenAI2({ apiKey });
-  const candidates = getGeminiCandidateModels(opts.geminiModel);
-  const contents = buildGeminiContents(opts.messages, opts.attachments);
-  const config = { systemInstruction: opts.systemInstruction };
-  if (opts.webSearch && !opts.jsonMode) {
-    config.tools = [{ googleSearch: {} }];
-  }
-  if (opts.jsonMode) {
-    config.responseMimeType = "application/json";
-    if (opts.responseSchema) {
-      config.responseSchema = opts.responseSchema;
-    }
-  }
-  const timeoutMs = opts.timeoutMs || Number(process.env.AI_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
-  for (let i = 0; i < candidates.length; i++) {
-    const model = candidates[i];
-    try {
-      const response = await withTimeoutPromise(
-        client.models.generateContent({ model, contents, config }),
-        timeoutMs,
-        opts.signal
-      );
-      const text = response.text?.trim() || "";
-      if (!text) {
-        throw new Error("Gemini returned an empty response.");
-      }
-      const candidate = response.candidates?.[0];
-      const citations = extractGeminiCitations(candidate, text, Boolean(opts.webSearch));
-      const tokensUsed = response.usageMetadata?.totalTokenCount;
-      return { content: text, model, citations, tokensUsed };
-    } catch (err) {
-      if (i + 1 < candidates.length && !opts.signal?.aborted && isGeminiModelNotFoundError(err)) {
-        console.warn(`[KAMPUS AI] Gemini model "${model}" returned 404 NOT_FOUND; retrying once with "${candidates[i + 1]}".`);
-        continue;
-      }
-      throw classifyProviderError("gemini", err, opts.signal);
-    }
-  }
-  throw classifyProviderError("gemini", new Error("No supported Gemini model succeeded."), opts.signal);
-}
-async function streamWithGemini(opts, onChunk) {
-  const apiKey = getGeminiApiKey();
-  if (!apiKey) {
-    throw new AiProviderError("GEMINI_API_KEY is not configured.", {
-      code: "AI_NOT_CONFIGURED",
-      status: 503,
-      provider: "gemini",
-      retryable: false
-    });
-  }
-  const client = new GoogleGenAI2({ apiKey });
-  const candidates = getGeminiCandidateModels(opts.geminiModel);
-  const contents = buildGeminiContents(opts.messages, opts.attachments);
-  const config = { systemInstruction: opts.systemInstruction };
-  if (opts.webSearch) {
-    config.tools = [{ googleSearch: {} }];
-  }
-  const timeoutMs = opts.timeoutMs || Number(process.env.AI_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
-  for (let i = 0; i < candidates.length; i++) {
-    const model = candidates[i];
-    let emittedChunks = false;
-    try {
-      const stream = await withTimeoutPromise(
-        client.models.generateContentStream({ model, contents, config }),
-        timeoutMs,
-        opts.signal
-      );
-      let fullText = "";
-      let lastCandidate = null;
-      let tokensUsed;
-      for await (const chunk of stream) {
-        if (opts.signal?.aborted) {
-          throw new Error("Request aborted");
-        }
-        const delta = typeof chunk.text === "string" ? chunk.text : "";
-        if (delta) {
-          emittedChunks = true;
-          fullText += delta;
-          onChunk(delta);
-        }
-        if (chunk.candidates?.[0]) {
-          lastCandidate = chunk.candidates[0];
-        }
-        if (chunk.usageMetadata?.totalTokenCount) {
-          tokensUsed = chunk.usageMetadata.totalTokenCount;
-        }
-      }
-      const trimmed = fullText.trim();
-      if (!trimmed) {
-        throw new Error("Gemini stream completed without output.");
-      }
-      return {
-        content: trimmed,
-        model,
-        citations: extractGeminiCitations(lastCandidate, trimmed, Boolean(opts.webSearch)),
-        tokensUsed
-      };
-    } catch (err) {
-      if (!emittedChunks && i + 1 < candidates.length && !opts.signal?.aborted && isGeminiModelNotFoundError(err)) {
-        console.warn(`[KAMPUS AI] Gemini stream model "${model}" returned 404 NOT_FOUND; retrying once with "${candidates[i + 1]}".`);
-        continue;
-      }
-      throw classifyProviderError("gemini", err, opts.signal);
-    }
-  }
-  throw classifyProviderError("gemini", new Error("No supported Gemini stream model succeeded."), opts.signal);
-}
-function buildOpenAiCompatibleMessages(messages, systemInstruction, attachments, jsonMode) {
-  const sys = jsonMode ? `${systemInstruction}
-
-IMPORTANT: Respond strictly with a valid JSON object matching the requested schema. Do not include markdown fences outside JSON.` : systemInstruction;
-  const formatted = [
-    { role: "system", content: sys }
-  ];
-  for (let i = 0; i < messages.length; i++) {
-    const msg = messages[i];
-    const isLastUser = i === messages.length - 1 && msg.role === "user";
-    let contentStr = msg.content;
-    if (isLastUser && attachments && attachments.length > 0) {
-      for (const att of attachments) {
-        if (att.extractedText) {
-          contentStr += `
-
-[Attached Document: ${att.fileName}]
-${att.extractedText.slice(0, 25e3)}`;
-        } else if (att.fileName) {
-          contentStr += `
-
-[Attached File: ${att.fileName} (${att.mimeType || "binary"})]`;
-        }
-      }
-    }
-    formatted.push({
-      role: msg.role === "assistant" ? "assistant" : "user",
-      content: contentStr
-    });
-  }
-  return formatted;
-}
-async function generateWithDeepSeek(opts) {
-  const apiKey = getDeepSeekApiKey();
-  if (!apiKey) {
-    throw new AiProviderError("DEEPSEEK_API_KEY is not configured.", {
-      code: "AI_NOT_CONFIGURED",
-      status: 503,
-      provider: "deepseek",
-      retryable: false
-    });
-  }
-  const baseUrl = (process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com").replace(/\/+$/, "");
-  const model = resolveDeepSeekModel(opts.deepseekModel);
-  const timeoutMs = opts.timeoutMs || Number(process.env.AI_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
-  const { signal, cleanup } = buildCombinedSignal(timeoutMs, opts.signal);
-  const payload = {
-    model,
-    messages: buildOpenAiCompatibleMessages(opts.messages, opts.systemInstruction, opts.attachments, opts.jsonMode),
-    temperature: opts.jsonMode ? 0.2 : 0.7,
-    max_tokens: 4e3,
-    stream: false
-  };
-  if (opts.jsonMode) {
-    payload.response_format = { type: "json_object" };
-  }
-  try {
-    const response = await fetch(`${baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`
-      },
-      body: JSON.stringify(payload),
-      signal
-    });
-    if (!response.ok) {
-      const errText = await response.text().catch(() => "");
-      let msg = errText;
-      try {
-        const parsed = JSON.parse(errText);
-        msg = parsed.error?.message || parsed.message || errText;
-      } catch {
-      }
-      const err = new Error(`DeepSeek API error (${response.status}): ${sanitizeAiErrorText(msg)}`);
-      err.status = response.status;
-      throw err;
-    }
-    const json = await response.json();
-    const content = String(json.choices?.[0]?.message?.content || "").trim();
-    if (!content) {
-      throw new Error("DeepSeek returned an empty completion.");
-    }
-    return {
-      content,
-      model: String(json.model || model),
-      citations: opts.webSearch ? extractTextCitations(content) : [],
-      tokensUsed: typeof json.usage?.total_tokens === "number" ? json.usage.total_tokens : void 0
-    };
-  } catch (err) {
-    throw classifyProviderError("deepseek", err, opts.signal);
-  } finally {
-    cleanup();
-  }
-}
-async function streamWithDeepSeek(opts, onChunk) {
-  const apiKey = getDeepSeekApiKey();
-  if (!apiKey) {
-    throw new AiProviderError("DEEPSEEK_API_KEY is not configured.", {
-      code: "AI_NOT_CONFIGURED",
-      status: 503,
-      provider: "deepseek",
-      retryable: false
-    });
-  }
-  const baseUrl = (process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com").replace(/\/+$/, "");
-  const model = resolveDeepSeekModel(opts.deepseekModel);
-  const timeoutMs = opts.timeoutMs || Number(process.env.AI_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
-  const { signal, cleanup } = buildCombinedSignal(timeoutMs, opts.signal);
-  const payload = {
-    model,
-    messages: buildOpenAiCompatibleMessages(opts.messages, opts.systemInstruction, opts.attachments),
-    temperature: 0.7,
-    max_tokens: 4e3,
-    stream: true
-  };
-  try {
-    const response = await fetch(`${baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`
-      },
-      body: JSON.stringify(payload),
-      signal
-    });
-    if (!response.ok || !response.body) {
-      const errText = await response.text().catch(() => "");
-      const err = new Error(`DeepSeek stream error (${response.status}): ${sanitizeAiErrorText(errText)}`);
-      err.status = response.status || 502;
-      throw err;
-    }
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder("utf-8");
-    let buffer = "";
-    let fullText = "";
-    let resolvedModel = model;
-    let tokensUsed;
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      if (opts.signal?.aborted) throw new Error("Request aborted");
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop() || "";
-      for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line || !line.startsWith("data:")) continue;
-        const dataStr = line.slice(5).trim();
-        if (dataStr === "[DONE]") continue;
-        try {
-          const parsed = JSON.parse(dataStr);
-          if (parsed.model) resolvedModel = String(parsed.model);
-          if (typeof parsed.usage?.total_tokens === "number") {
-            tokensUsed = parsed.usage.total_tokens;
-          }
-          const delta = parsed.choices?.[0]?.delta?.content;
-          if (typeof delta === "string" && delta.length > 0) {
-            fullText += delta;
-            onChunk(delta);
-          }
-        } catch {
-        }
-      }
-    }
-    const trimmed = fullText.trim();
-    if (!trimmed) {
-      throw new Error("DeepSeek stream ended without content.");
-    }
-    return {
-      content: trimmed,
-      model: resolvedModel,
-      citations: opts.webSearch ? extractTextCitations(trimmed) : [],
-      tokensUsed
-    };
-  } catch (err) {
-    throw classifyProviderError("deepseek", err, opts.signal);
-  } finally {
-    cleanup();
-  }
-}
-async function generateWithOpenAi(opts) {
-  const apiKey = getOpenAiApiKey();
-  if (!apiKey) {
-    throw new AiProviderError("OPENAI_API_KEY is not configured.", {
-      code: "AI_NOT_CONFIGURED",
-      status: 503,
-      provider: "openai",
-      retryable: false
-    });
-  }
-  const model = opts.openaiModel || process.env.OPENAI_MODEL || "gpt-4o-mini";
-  const timeoutMs = opts.timeoutMs || Number(process.env.AI_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
-  const { signal, cleanup } = buildCombinedSignal(timeoutMs, opts.signal);
-  try {
-    const response = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`
-      },
-      body: JSON.stringify({
-        model,
-        messages: buildOpenAiCompatibleMessages(opts.messages, opts.systemInstruction, opts.attachments, opts.jsonMode),
-        temperature: 0.7,
-        max_tokens: 4e3
-      }),
-      signal
-    });
-    if (!response.ok) {
-      const errText = await response.text().catch(() => "");
-      const err = new Error(`OpenAI API error (${response.status}): ${sanitizeAiErrorText(errText)}`);
-      err.status = response.status;
-      throw err;
-    }
-    const json = await response.json();
-    const content = String(json.choices?.[0]?.message?.content || "").trim();
-    if (!content) throw new Error("OpenAI returned empty completion.");
-    return {
-      content,
-      model,
-      citations: opts.webSearch ? extractTextCitations(content) : [],
-      tokensUsed: json.usage?.total_tokens
-    };
-  } catch (err) {
-    throw classifyProviderError("openai", err, opts.signal);
-  } finally {
-    cleanup();
-  }
-}
-function getProviderChain(primaryOverride, fallbackOverride) {
-  const primary = resolveConfiguredProvider(
-    process.env.AI_PRIMARY_PROVIDER || primaryOverride,
-    "gemini"
-  );
-  const fallback = resolveConfiguredProvider(
-    process.env.AI_FALLBACK_PROVIDER || fallbackOverride,
-    "deepseek"
-  );
-  const isConfigured = (p) => {
-    if (p === "gemini") return Boolean(getGeminiApiKey());
-    if (p === "deepseek") return Boolean(getDeepSeekApiKey());
-    if (p === "openai") return Boolean(getOpenAiApiKey());
-    return false;
-  };
-  const candidates = [primary];
-  if (fallback !== primary) candidates.push(fallback);
-  for (const extra of ["gemini", "deepseek", "openai"]) {
-    if (!candidates.includes(extra)) candidates.push(extra);
-  }
-  return candidates.filter(isConfigured);
-}
-async function routeAiGeneration(opts) {
-  const chain = getProviderChain(opts.primaryProvider, opts.fallbackProvider);
-  if (chain.length === 0) {
-    throw new AiProviderError(
-      "No AI provider API keys are configured. Configure GEMINI_API_KEY or DEEPSEEK_API_KEY on the server.",
-      {
-        code: "AI_NOT_CONFIGURED",
-        status: 503,
-        provider: "router",
-        retryable: false
-      }
-    );
-  }
-  const runOne = async (p) => {
-    if (p === "gemini") return generateWithGemini(opts);
-    if (p === "deepseek") return generateWithDeepSeek(opts);
-    return generateWithOpenAi(opts);
-  };
-  const start = Date.now();
-  const primary = chain[0];
-  try {
-    const res = await runOne(primary);
-    return {
-      content: res.content,
-      provider: primary,
-      model: res.model,
-      fallbackUsed: false,
-      citations: res.citations,
-      tokensUsed: res.tokensUsed,
-      latencyMs: Date.now() - start
-    };
-  } catch (err) {
-    const primaryErr = classifyProviderError(primary, err, opts.signal);
-    const fallback = chain[1];
-    if (primaryErr.code === "AI_ABORTED" || !primaryErr.retryable || !fallback) {
-      throw primaryErr;
-    }
-    console.warn(`[KAMPUS AI Router] Primary (${primary}) failed [${primaryErr.code}]; falling back once to ${fallback}.`);
-    try {
-      const fbRes = await runOne(fallback);
-      return {
-        content: fbRes.content,
-        provider: fallback,
-        model: fbRes.model,
-        fallbackUsed: true,
-        fallbackFrom: primary,
-        citations: fbRes.citations,
-        tokensUsed: fbRes.tokensUsed,
-        latencyMs: Date.now() - start
-      };
-    } catch (fbErr) {
-      const classifiedFb = classifyProviderError(fallback, fbErr, opts.signal);
-      throw new AiProviderError(
-        `AI service unavailable. Primary (${primary}): ${primaryErr.message} Fallback (${fallback}): ${classifiedFb.message}`,
-        {
-          code: classifiedFb.code,
-          status: classifiedFb.status,
-          provider: fallback,
-          retryable: false
-        }
-      );
-    }
-  }
-}
-async function routeAiStream(opts, onChunk) {
-  const chain = getProviderChain(opts.primaryProvider, opts.fallbackProvider);
-  if (chain.length === 0) {
-    throw new AiProviderError(
-      "No AI provider API keys are configured. Configure GEMINI_API_KEY or DEEPSEEK_API_KEY on the server.",
-      {
-        code: "AI_NOT_CONFIGURED",
-        status: 503,
-        provider: "router",
-        retryable: false
-      }
-    );
-  }
-  const runStreamOne = async (p, emit) => {
-    if (p === "gemini") return streamWithGemini(opts, emit);
-    if (p === "deepseek") return streamWithDeepSeek(opts, emit);
-    const nonStream = await generateWithOpenAi(opts);
-    emit(nonStream.content);
-    return nonStream;
-  };
-  const start = Date.now();
-  const primary = chain[0];
-  let emittedPrimaryChunks = false;
-  try {
-    const res = await runStreamOne(primary, (delta) => {
-      emittedPrimaryChunks = true;
-      onChunk(delta);
-    });
-    return {
-      content: res.content,
-      provider: primary,
-      model: res.model,
-      fallbackUsed: false,
-      citations: res.citations,
-      tokensUsed: res.tokensUsed,
-      latencyMs: Date.now() - start
-    };
-  } catch (err) {
-    const primaryErr = classifyProviderError(primary, err, opts.signal);
-    const fallback = chain[1];
-    if (emittedPrimaryChunks || primaryErr.code === "AI_ABORTED" || !primaryErr.retryable || !fallback) {
-      throw primaryErr;
-    }
-    console.warn(`[KAMPUS AI Stream Router] Primary (${primary}) failed before first chunk [${primaryErr.code}]; streaming with ${fallback}.`);
-    try {
-      const fbRes = await runStreamOne(fallback, onChunk);
-      return {
-        content: fbRes.content,
-        provider: fallback,
-        model: fbRes.model,
-        fallbackUsed: true,
-        fallbackFrom: primary,
-        citations: fbRes.citations,
-        tokensUsed: fbRes.tokensUsed,
-        latencyMs: Date.now() - start
-      };
-    } catch (fbErr) {
-      const classifiedFb = classifyProviderError(fallback, fbErr, opts.signal);
-      throw new AiProviderError(
-        `AI stream unavailable. Primary (${primary}): ${primaryErr.message} Fallback (${fallback}): ${classifiedFb.message}`,
-        {
-          code: classifiedFb.code,
-          status: classifiedFb.status,
-          provider: fallback,
-          retryable: false
-        }
-      );
-    }
-  }
-}
-function getAiRouterDiagnostics() {
-  const geminiConfigured = Boolean(getGeminiApiKey());
-  const deepseekConfigured = Boolean(getDeepSeekApiKey());
-  const openaiConfigured = Boolean(getOpenAiApiKey());
-  const primaryProvider = resolveConfiguredProvider(process.env.AI_PRIMARY_PROVIDER, "gemini");
-  const fallbackProvider = resolveConfiguredProvider(process.env.AI_FALLBACK_PROVIDER, "deepseek");
-  return {
-    primaryProvider,
-    fallbackProvider,
-    fallbackEnabled: primaryProvider === "gemini" && deepseekConfigured || primaryProvider === "deepseek" && geminiConfigured || geminiConfigured && deepseekConfigured,
-    providers: {
-      gemini: { configured: geminiConfigured, model: resolveGeminiModel() },
-      deepseek: { configured: deepseekConfigured, model: resolveDeepSeekModel() },
-      openai: { configured: openaiConfigured, model: process.env.OPENAI_MODEL || "gpt-4o-mini" }
-    }
-  };
-}
-
-// server/kampusAiBackend.ts
-var DB_PATH14 = path24.join(process.cwd(), ".kampus_ai_db.json");
-var MAX_UPLOAD_BYTES8 = 10 * 1024 * 1024;
-function defaultAiDatabase() {
-  const defaultProvider = resolveConfiguredProvider(process.env.AI_PRIMARY_PROVIDER, "gemini");
-  const fallbackProvider = resolveConfiguredProvider(process.env.AI_FALLBACK_PROVIDER, "deepseek");
-  return {
-    conversations: {},
-    messages: {},
-    usageByUser: {},
-    feedback: [],
-    settings: {
-      aiEnabled: true,
-      defaultProvider,
-      fallbackProvider,
-      openaiModel: process.env.OPENAI_MODEL || "gpt-4o-mini",
-      geminiModel: resolveGeminiModel(),
-      deepseekModel: resolveDeepSeekModel(),
-      webSearchEnabled: true,
-      studyModeEnabled: true,
-      dailyLimitPerUser: 100,
-      emergencyShutdown: false
-    }
-  };
-}
-function loadAiDatabase() {
-  const base = defaultAiDatabase();
-  try {
-    if (fs14.existsSync(DB_PATH14)) {
-      const raw = fs14.readFileSync(DB_PATH14, "utf8");
-      const parsed = JSON.parse(raw);
-      return {
-        conversations: parsed.conversations || {},
-        messages: parsed.messages || {},
-        usageByUser: parsed.usageByUser || {},
-        feedback: parsed.feedback || [],
-        settings: {
-          aiEnabled: parsed.settings?.aiEnabled ?? true,
-          defaultProvider: process.env.AI_PRIMARY_PROVIDER ? resolveConfiguredProvider(process.env.AI_PRIMARY_PROVIDER, "gemini") : resolveConfiguredProvider(parsed.settings?.defaultProvider, "gemini"),
-          fallbackProvider: process.env.AI_FALLBACK_PROVIDER ? resolveConfiguredProvider(process.env.AI_FALLBACK_PROVIDER, "deepseek") : resolveConfiguredProvider(parsed.settings?.fallbackProvider, "deepseek"),
-          openaiModel: parsed.settings?.openaiModel || base.settings.openaiModel,
-          geminiModel: process.env.GEMINI_MODEL ? resolveGeminiModel(process.env.GEMINI_MODEL) : resolveGeminiModel(parsed.settings?.geminiModel === "gemini-2.5-flash" ? void 0 : parsed.settings?.geminiModel),
-          deepseekModel: resolveDeepSeekModel(parsed.settings?.deepseekModel),
-          webSearchEnabled: parsed.settings?.webSearchEnabled ?? true,
-          studyModeEnabled: parsed.settings?.studyModeEnabled ?? true,
-          dailyLimitPerUser: parsed.settings?.dailyLimitPerUser || 100,
-          emergencyShutdown: parsed.settings?.emergencyShutdown ?? false
-        }
-      };
-    }
-  } catch (err) {
-    console.warn("[KAMPUS AI DB] Failed to parse database, initializing fresh store:", err);
-  }
-  saveAiDatabase(base);
-  return base;
-}
-function saveAiDatabase(db) {
-  try {
-    fs14.writeFileSync(DB_PATH14, JSON.stringify(db, null, 2), "utf8");
-    if (isDatabaseConnected()) {
-      const serialized = JSON.stringify(db);
-      const checksum = crypto16.createHash("sha256").update(serialized).digest("hex");
-      const count = Object.keys(db.conversations).length;
-      void query(
-        `INSERT INTO module_state (module_key, state, version, checksum, record_count, updated_at)
-         VALUES ('kampus_ai', $1::jsonb, 1, $2, $3, NOW())
-         ON CONFLICT (module_key) DO UPDATE SET
-           state = EXCLUDED.state,
-           version = module_state.version + 1,
-           checksum = EXCLUDED.checksum,
-           record_count = EXCLUDED.record_count,
-           updated_at = NOW()`,
-        [serialized, checksum, count]
-      ).catch(() => {
-      });
-    }
-  } catch (err) {
-    console.error("[KAMPUS AI DB] Error saving database:", err);
-  }
-}
-function getAuthenticatedUserId4(req) {
-  return extractAuthenticatedUserId(req, "");
-}
-function requireAiUserId(req, res) {
-  const userId = getAuthenticatedUserId4(req);
-  if (!userId) {
-    res.status(401).json({
-      success: false,
-      code: "AUTH_REQUIRED",
-      message: "Authentication required. Please sign in to use KAMPUS AI."
-    });
-    return null;
-  }
-  return userId;
-}
-function checkAndIncrementUsage(db, userId, limit) {
-  const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
-  if (!db.usageByUser[userId] || db.usageByUser[userId].lastDate !== today) {
-    db.usageByUser[userId] = {
-      requestsToday: 0,
-      tokensToday: 0,
-      lastDate: today
-    };
-  }
-  const usage = db.usageByUser[userId];
-  if (usage.requestsToday >= limit) {
-    return { allowed: false, remaining: 0 };
-  }
-  usage.requestsToday += 1;
-  return { allowed: true, remaining: limit - usage.requestsToday };
-}
-function getOpenAiKey() {
-  return getOpenAiApiKey();
-}
-function stripXmlTags(xml) {
-  return xml.replace(/<w:p[^>]*>/g, "\n").replace(/<a:p[^>]*>/g, "\n").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
-}
-function validateFileHeader(buffer, ext) {
-  if (buffer.length === 0) return false;
-  if (ext === ".pdf") {
-    return buffer.subarray(0, 5).toString("ascii") === "%PDF-";
-  }
-  if (ext === ".docx" || ext === ".pptx") {
-    return buffer[0] === 80 && buffer[1] === 75;
-  }
-  if (ext === ".png") {
-    return buffer[0] === 137 && buffer[1] === 80 && buffer[2] === 78 && buffer[3] === 71;
-  }
-  if (ext === ".jpg" || ext === ".jpeg") {
-    return buffer[0] === 255 && buffer[1] === 216;
-  }
-  if (ext === ".webp") {
-    return buffer.subarray(0, 4).toString("ascii") === "RIFF";
-  }
-  return true;
-}
-function buildSystemInstruction(mode, webSearch, studentContext) {
-  const base = [
-    "You are KAMPUS AI, a world-class academic intelligence workspace for Indian college, university, and competitive exam students.",
-    `Student Context: ${studentContext || "Dedicated university scholar"}.`,
-    "Always format answers beautifully with Markdown: clear headings (##, ###), bullet lists, bold highlights, LaTeX formulas where appropriate ($formula$), and code blocks with syntax highlighting."
-  ];
-  if (webSearch) {
-    base.push(
-      "Live Web Search is active for this inquiry. Verify current data, statistics, syllabus revisions, or recent developments.",
-      "Explicitly cite your sources with domain names or titles so the student can verify findings."
-    );
-  }
-  if (mode === "study") {
-    base.push(
-      "=== STUDY MODE ACTIVE ===",
-      "Adopt the role of an elite academic mentor and university professor:",
-      "1. Step-by-Step Clarity: Break down complex topics into intuitive, bite-sized stages.",
-      "2. Real-World Student Analogy: Provide a relatable physical or engineering intuition before diving into technical details.",
-      '3. Core Formulations & Derivations: Explain the "why" and "how", not just final results.',
-      "4. Common Exam Traps: Point out common misconceptions, edge-cases, or calculation pitfalls students frequently lose marks on.",
-      "5. Active Recall Check: Conclude with 2 brief self-assessment questions or MCQs to test comprehension."
-    );
-  } else {
-    base.push(
-      "Provide concise, accurate, and direct responses. Emphasize clarity and academic rigor without unnecessary verbosity."
-    );
-  }
-  return base.join("\n\n");
-}
-function registerKampusAiBackend(app) {
-  if (isDatabaseConnected() && !fs14.existsSync(DB_PATH14)) {
-    void query(`SELECT state FROM module_state WHERE module_key = 'kampus_ai'`).then((res) => {
-      if (res.rows[0]?.state) {
-        fs14.writeFileSync(DB_PATH14, JSON.stringify(res.rows[0].state, null, 2), "utf8");
-      }
-    }).catch(() => {
-    });
-  }
-  app.get("/api/ai/status", (req, res) => {
-    const db = loadAiDatabase();
-    const userId = getAuthenticatedUserId4(req);
-    const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
-    const userUsage = userId && db.usageByUser[userId]?.lastDate === today ? db.usageByUser[userId].requestsToday : 0;
-    const limit = db.settings.dailyLimitPerUser || 100;
-    const diag = getAiRouterDiagnostics();
-    const geminiConfigured = Boolean(getGeminiApiKey());
-    const deepseekConfigured = Boolean(getDeepSeekApiKey());
-    const openAiConfigured = Boolean(getOpenAiKey());
-    const isAvailable = (geminiConfigured || deepseekConfigured || openAiConfigured) && db.settings.aiEnabled && !db.settings.emergencyShutdown;
-    const activeProvider = diag.primaryProvider === "gemini" && geminiConfigured ? "gemini" : diag.primaryProvider === "deepseek" && deepseekConfigured ? "deepseek" : geminiConfigured ? "gemini" : deepseekConfigured ? "deepseek" : "openai";
-    const activeModel = activeProvider === "gemini" ? resolveGeminiModel(db.settings.geminiModel) : activeProvider === "deepseek" ? resolveDeepSeekModel(db.settings.deepseekModel) : db.settings.openaiModel;
-    return res.json({
-      success: true,
-      available: isAvailable,
-      provider: activeProvider,
-      model: activeModel,
-      primaryProvider: diag.primaryProvider,
-      fallbackProvider: diag.fallbackProvider,
-      fallbackEnabled: diag.fallbackEnabled,
-      providers: diag.providers,
-      webSearchEnabled: db.settings.webSearchEnabled,
-      studyModeEnabled: db.settings.studyModeEnabled,
-      maxUploadBytes: MAX_UPLOAD_BYTES8,
-      supportedFormats: [".pdf", ".docx", ".pptx", ".txt", ".png", ".jpg", ".jpeg", ".webp"],
-      userQuota: {
-        requestsToday: userUsage,
-        dailyLimit: limit,
-        remaining: Math.max(0, limit - userUsage)
-      },
-      message: isAvailable ? `KAMPUS AI online (${activeProvider} primary${diag.fallbackEnabled ? `, ${diag.fallbackProvider} fallback` : ""}).` : "AI service credentials pending configuration."
-    });
-  });
-  app.get("/api/ai/history", (req, res) => {
-    const userId = requireAiUserId(req, res);
-    if (!userId) return;
-    const db = loadAiDatabase();
-    const convId = String(req.query.conversationId || "").trim();
-    if (convId) {
-      const conv = db.conversations[convId];
-      if (!conv) {
-        return res.status(404).json({ success: false, code: "CONVERSATION_NOT_FOUND", message: "Conversation not found." });
-      }
-      if (conv.userId !== userId) {
-        return res.status(403).json({ success: false, code: "FORBIDDEN", message: "Unauthorized conversation access." });
-      }
-      return res.json({
-        success: true,
-        conversation: conv,
-        messages: db.messages[convId] || []
-      });
-    }
-    const conversations = Object.values(db.conversations).filter((c) => c.userId === userId).sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-    const history = conversations.map((c) => ({
-      id: c.id,
-      conversationId: c.id,
-      title: c.title,
-      mode: c.mode,
-      messageCount: c.messageCount,
-      lastMessageSnippet: c.lastMessageSnippet || "",
-      updatedAt: c.updatedAt,
-      createdAt: c.createdAt
-    }));
-    return res.json({
-      success: true,
-      conversations,
-      history
-    });
-  });
-  app.get("/api/ai/conversations", (req, res) => {
-    const userId = requireAiUserId(req, res);
-    if (!userId) return;
-    const db = loadAiDatabase();
-    const userConvs = Object.values(db.conversations).filter((c) => c.userId === userId).sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-    return res.json({
-      success: true,
-      conversations: userConvs
-    });
-  });
-  app.post("/api/ai/conversations", (req, res) => {
-    const userId = requireAiUserId(req, res);
-    if (!userId) return;
-    const db = loadAiDatabase();
-    const { title, mode = "normal", webSearchEnabled = false } = req.body || {};
-    const id = "conv_" + Date.now() + "_" + crypto16.randomUUID().slice(0, 6);
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    const newConv = {
-      id,
-      userId,
-      title: (title || "New Workspace Chat").trim(),
-      mode: mode === "study" ? "study" : "normal",
-      webSearchEnabled: Boolean(webSearchEnabled),
-      createdAt: now,
-      updatedAt: now,
-      messageCount: 0,
-      lastMessageSnippet: ""
-    };
-    db.conversations[id] = newConv;
-    db.messages[id] = [];
-    saveAiDatabase(db);
-    return res.json({
-      success: true,
-      conversation: newConv
-    });
-  });
-  app.get("/api/ai/conversations/:id", (req, res) => {
-    const userId = requireAiUserId(req, res);
-    if (!userId) return;
-    const db = loadAiDatabase();
-    const convId = req.params.id;
-    const conv = db.conversations[convId];
-    if (!conv) {
-      return res.status(404).json({ success: false, message: "Conversation not found." });
-    }
-    if (conv.userId !== userId) {
-      return res.status(403).json({ success: false, message: "Unauthorized conversation access." });
-    }
-    const messages = db.messages[convId] || [];
-    return res.json({
-      success: true,
-      conversation: conv,
-      messages
-    });
-  });
-  app.patch("/api/ai/conversations/:id", (req, res) => {
-    const userId = requireAiUserId(req, res);
-    if (!userId) return;
-    const db = loadAiDatabase();
-    const convId = req.params.id;
-    const conv = db.conversations[convId];
-    if (!conv) {
-      return res.status(404).json({ success: false, message: "Conversation not found." });
-    }
-    if (conv.userId !== userId) {
-      return res.status(403).json({ success: false, message: "Unauthorized conversation access." });
-    }
-    const { title, mode, webSearchEnabled } = req.body || {};
-    if (title !== void 0) conv.title = String(title).trim();
-    if (mode === "normal" || mode === "study") conv.mode = mode;
-    if (webSearchEnabled !== void 0) conv.webSearchEnabled = Boolean(webSearchEnabled);
-    conv.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-    saveAiDatabase(db);
-    return res.json({ success: true, conversation: conv });
-  });
-  app.delete("/api/ai/conversations/:id", (req, res) => {
-    const userId = requireAiUserId(req, res);
-    if (!userId) return;
-    const db = loadAiDatabase();
-    const convId = req.params.id;
-    const conv = db.conversations[convId];
-    if (!conv) {
-      return res.status(404).json({ success: false, message: "Conversation not found." });
-    }
-    if (conv.userId !== userId) {
-      return res.status(403).json({ success: false, message: "Unauthorized conversation access." });
-    }
-    delete db.conversations[convId];
-    delete db.messages[convId];
-    saveAiDatabase(db);
-    return res.json({ success: true, message: "Conversation deleted successfully." });
-  });
-  app.post("/api/ai/chat", async (req, res) => {
-    const userId = requireAiUserId(req, res);
-    if (!userId) return;
-    const db = loadAiDatabase();
-    const {
-      conversationId,
-      message,
-      messages: clientMessages,
-      mode = "normal",
-      webSearch = false,
-      attachments = [],
-      studentContext = ""
-    } = req.body || {};
-    if (!db.settings.aiEnabled || db.settings.emergencyShutdown) {
-      return res.status(503).json({
-        success: false,
-        code: "AI_DISABLED",
-        message: "KAMPUS AI is temporarily disabled for maintenance by administrators."
-      });
-    }
-    const limit = db.settings.dailyLimitPerUser || 100;
-    const usageCheck = checkAndIncrementUsage(db, userId, limit);
-    if (!usageCheck.allowed) {
-      return res.status(429).json({
-        success: false,
-        code: "DAILY_QUOTA_REACHED",
-        message: `You have reached your daily quota of ${limit} AI queries. Quota resets at midnight.`
-      });
-    }
-    let convId = conversationId;
-    let conv = convId ? db.conversations[convId] : null;
-    if (conv && conv.userId !== userId) {
-      return res.status(403).json({ success: false, code: "FORBIDDEN", message: "Unauthorized conversation access." });
-    }
-    if (!conv) {
-      convId = "conv_" + Date.now() + "_" + crypto16.randomUUID().slice(0, 6);
-      const now2 = (/* @__PURE__ */ new Date()).toISOString();
-      const seedText = message || (Array.isArray(clientMessages) && clientMessages.length > 0 ? String(clientMessages[clientMessages.length - 1]?.content || "") : "");
-      const initialTitle = seedText ? seedText.length > 36 ? seedText.slice(0, 36) + "..." : seedText : "Workspace Session";
-      conv = {
-        id: convId,
-        userId,
-        title: initialTitle,
-        mode: mode === "study" ? "study" : "normal",
-        webSearchEnabled: Boolean(webSearch),
-        createdAt: now2,
-        updatedAt: now2,
-        messageCount: 0,
-        lastMessageSnippet: ""
-      };
-      db.conversations[convId] = conv;
-      db.messages[convId] = [];
-    }
-    const existingMessages = db.messages[convId] || [];
-    let chatHistory = [];
-    if (Array.isArray(clientMessages) && clientMessages.length > 0) {
-      chatHistory = clientMessages.map((m) => ({
-        role: m.role === "assistant" ? "assistant" : "user",
-        content: String(m.content || m.text || "")
-      }));
-    } else {
-      chatHistory = existingMessages.map((m) => ({
-        role: m.role === "assistant" ? "assistant" : "user",
-        content: m.content
-      }));
-      if (message) {
-        chatHistory.push({ role: "user", content: String(message) });
-      }
-    }
-    if (chatHistory.length === 0 || !chatHistory[chatHistory.length - 1].content.trim()) {
-      return res.status(400).json({ success: false, code: "EMPTY_PROMPT", message: "No message prompt provided." });
-    }
-    const lastUserPrompt = chatHistory[chatHistory.length - 1].content;
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    const userMsgRecord = {
-      id: "msg_" + Date.now() + "_u",
-      conversationId: convId,
-      role: "user",
-      content: lastUserPrompt,
-      mode: conv.mode,
-      webSearch: Boolean(webSearch),
-      attachments,
-      createdAt: now
-    };
-    db.messages[convId].push(userMsgRecord);
-    const systemInstruction = buildSystemInstruction(conv.mode, Boolean(webSearch), studentContext);
-    const abortCtrl = new AbortController();
-    res.on("close", () => {
-      if (!res.writableFinished) abortCtrl.abort();
-    });
-    try {
-      const result = await routeAiGeneration({
-        messages: chatHistory,
-        systemInstruction,
-        webSearch: Boolean(webSearch),
-        attachments,
-        primaryProvider: db.settings.defaultProvider,
-        fallbackProvider: db.settings.fallbackProvider,
-        geminiModel: db.settings.geminiModel,
-        deepseekModel: db.settings.deepseekModel,
-        openaiModel: db.settings.openaiModel,
-        signal: abortCtrl.signal
-      });
-      const aiMsgRecord = {
-        id: "msg_" + Date.now() + "_a",
-        conversationId: convId,
-        role: "assistant",
-        content: result.content,
-        provider: result.provider,
-        model: result.model,
-        fallbackUsed: result.fallbackUsed,
-        fallbackFrom: result.fallbackFrom,
-        mode: conv.mode,
-        webSearch: Boolean(webSearch),
-        citations: result.citations,
-        tokensUsed: result.tokensUsed,
-        createdAt: (/* @__PURE__ */ new Date()).toISOString()
-      };
-      db.messages[convId].push(aiMsgRecord);
-      if (typeof result.tokensUsed === "number" && db.usageByUser[userId]) {
-        db.usageByUser[userId].tokensToday += result.tokensUsed;
-      }
-      conv.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-      conv.messageCount = db.messages[convId].length;
-      conv.lastMessageSnippet = result.content.slice(0, 80);
-      saveAiDatabase(db);
-      return res.json({
-        success: true,
-        conversationId: convId,
-        reply: result.content,
-        content: result.content,
-        provider: result.provider,
-        model: result.model,
-        fallbackUsed: result.fallbackUsed,
-        fallbackFrom: result.fallbackFrom,
-        citations: result.citations,
-        tokensUsed: result.tokensUsed,
-        latencyMs: result.latencyMs,
-        remainingDailyQuota: usageCheck.remaining,
-        message: aiMsgRecord
-      });
-    } catch (err) {
-      const status = err instanceof AiProviderError ? err.status : 500;
-      const code = err instanceof AiProviderError ? err.code : "GENERATION_FAILED";
-      const safeMsg = sanitizeAiErrorText(err?.message || "Failed to generate AI response. Please retry in a moment.");
-      console.error(`[KAMPUS AI CHAT ERROR] (${code}):`, safeMsg);
-      return res.status(status >= 400 && status < 600 ? status : 500).json({
-        success: false,
-        code,
-        message: safeMsg
-      });
-    }
-  });
-  app.post("/api/ai/chat/stream", async (req, res) => {
-    const userId = requireAiUserId(req, res);
-    if (!userId) return;
-    const db = loadAiDatabase();
-    const {
-      conversationId,
-      message,
-      messages: clientMessages,
-      mode = "normal",
-      webSearch = false,
-      attachments = [],
-      studentContext = ""
-    } = req.body || {};
-    if (!db.settings.aiEnabled || db.settings.emergencyShutdown) {
-      return res.status(503).json({
-        success: false,
-        code: "AI_DISABLED",
-        message: "KAMPUS AI is temporarily disabled for maintenance."
-      });
-    }
-    const limit = db.settings.dailyLimitPerUser || 100;
-    const usageCheck = checkAndIncrementUsage(db, userId, limit);
-    if (!usageCheck.allowed) {
-      return res.status(429).json({
-        success: false,
-        code: "DAILY_QUOTA_REACHED",
-        message: `You have reached your daily quota of ${limit} AI queries. Quota resets at midnight.`
-      });
-    }
-    let convId = conversationId;
-    let conv = convId ? db.conversations[convId] : null;
-    if (conv && conv.userId !== userId) {
-      return res.status(403).json({ success: false, code: "FORBIDDEN", message: "Unauthorized conversation access." });
-    }
-    if (!conv) {
-      convId = "conv_" + Date.now() + "_" + crypto16.randomUUID().slice(0, 6);
-      const now = (/* @__PURE__ */ new Date()).toISOString();
-      const seedText = message || (Array.isArray(clientMessages) && clientMessages.length > 0 ? String(clientMessages[clientMessages.length - 1]?.content || "") : "");
-      conv = {
-        id: convId,
-        userId,
-        title: seedText ? seedText.length > 36 ? seedText.slice(0, 36) + "..." : seedText : "Workspace Session",
-        mode: mode === "study" ? "study" : "normal",
-        webSearchEnabled: Boolean(webSearch),
-        createdAt: now,
-        updatedAt: now,
-        messageCount: 0,
-        lastMessageSnippet: ""
-      };
-      db.conversations[convId] = conv;
-      db.messages[convId] = [];
-    }
-    let chatHistory = [];
-    if (Array.isArray(clientMessages) && clientMessages.length > 0) {
-      chatHistory = clientMessages.map((m) => ({
-        role: m.role === "assistant" ? "assistant" : "user",
-        content: String(m.content || m.text || "")
-      }));
-    } else {
-      chatHistory = (db.messages[convId] || []).map((m) => ({
-        role: m.role === "assistant" ? "assistant" : "user",
-        content: m.content
-      }));
-      if (message) {
-        chatHistory.push({ role: "user", content: String(message) });
-      }
-    }
-    if (chatHistory.length === 0 || !chatHistory[chatHistory.length - 1].content.trim()) {
-      return res.status(400).json({ success: false, code: "EMPTY_PROMPT", message: "No message prompt provided." });
-    }
-    const lastPrompt = chatHistory[chatHistory.length - 1].content;
-    db.messages[convId].push({
-      id: "msg_" + Date.now() + "_u",
-      conversationId: convId,
-      role: "user",
-      content: lastPrompt,
-      mode: conv.mode,
-      webSearch: Boolean(webSearch),
-      attachments,
-      createdAt: (/* @__PURE__ */ new Date()).toISOString()
-    });
-    res.writeHead(200, {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache, no-transform",
-      Connection: "keep-alive",
-      "X-Accel-Buffering": "no"
-    });
-    res.flushHeaders?.();
-    const systemInstruction = buildSystemInstruction(conv.mode, Boolean(webSearch), studentContext);
-    const abortCtrl = new AbortController();
-    res.on("close", () => {
-      if (!res.writableFinished) abortCtrl.abort();
-    });
-    res.write(
-      `data: ${JSON.stringify({
-        type: "start",
-        conversationId: convId,
-        mode: conv.mode,
-        webSearch: Boolean(webSearch)
-      })}
-
-`
-    );
-    try {
-      const result = await routeAiStream(
-        {
-          messages: chatHistory,
-          systemInstruction,
-          webSearch: Boolean(webSearch),
-          attachments,
-          primaryProvider: db.settings.defaultProvider,
-          fallbackProvider: db.settings.fallbackProvider,
-          geminiModel: db.settings.geminiModel,
-          deepseekModel: db.settings.deepseekModel,
-          openaiModel: db.settings.openaiModel,
-          signal: abortCtrl.signal
-        },
-        (chunk) => {
-          if (!res.writableEnded) {
-            res.write(`data: ${JSON.stringify({ type: "delta", delta: chunk })}
-
-`);
-          }
-        }
-      );
-      if (result.citations && result.citations.length > 0 && !res.writableEnded) {
-        res.write(`data: ${JSON.stringify({ type: "citations", citations: result.citations })}
-
-`);
-      }
-      const aiMsgRecord = {
-        id: "msg_" + Date.now() + "_a",
-        conversationId: convId,
-        role: "assistant",
-        content: result.content,
-        provider: result.provider,
-        model: result.model,
-        fallbackUsed: result.fallbackUsed,
-        fallbackFrom: result.fallbackFrom,
-        mode: conv.mode,
-        webSearch: Boolean(webSearch),
-        citations: result.citations,
-        tokensUsed: result.tokensUsed,
-        createdAt: (/* @__PURE__ */ new Date()).toISOString()
-      };
-      db.messages[convId].push(aiMsgRecord);
-      if (typeof result.tokensUsed === "number" && db.usageByUser[userId]) {
-        db.usageByUser[userId].tokensToday += result.tokensUsed;
-      }
-      conv.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-      conv.messageCount = db.messages[convId].length;
-      conv.lastMessageSnippet = result.content.slice(0, 80);
-      saveAiDatabase(db);
-      if (!res.writableEnded) {
-        res.write(
-          `data: ${JSON.stringify({
-            type: "done",
-            conversationId: convId,
-            content: result.content,
-            provider: result.provider,
-            model: result.model,
-            fallbackUsed: result.fallbackUsed,
-            fallbackFrom: result.fallbackFrom,
-            citations: result.citations,
-            tokensUsed: result.tokensUsed,
-            remainingDailyQuota: usageCheck.remaining,
-            message: aiMsgRecord
-          })}
-
-`
-        );
-        res.end();
-      }
-    } catch (streamErr) {
-      const code = streamErr instanceof AiProviderError ? streamErr.code : "STREAM_FAILED";
-      const safeMsg = sanitizeAiErrorText(streamErr?.message || "Stream generation failed.");
-      console.error(`[KAMPUS AI STREAM ERROR] (${code}):`, safeMsg);
-      if (!res.writableEnded) {
-        res.write(
-          `data: ${JSON.stringify({
-            type: "error",
-            code,
-            message: safeMsg
-          })}
-
-`
-        );
-        res.end();
-      }
-    }
-  });
-  app.post("/api/ai/extract-document", async (req, res) => {
-    try {
-      const { fileName, mimeType, base64Data } = req.body;
-      if (!fileName || !base64Data) {
-        return res.status(400).json({ error: "INVALID_FILE", message: "File name and data are required." });
-      }
-      const ext = path24.extname(fileName).toLowerCase();
-      const allowedExts = [".pdf", ".docx", ".pptx", ".txt", ".md", ".png", ".jpg", ".jpeg", ".webp"];
-      if (!allowedExts.includes(ext)) {
-        return res.status(400).json({
-          error: "UNSUPPORTED_FORMAT",
-          message: `Unsupported file type "${ext}". Supported: PDF, DOCX, PPTX, TXT, PNG, JPG, WEBP.`
-        });
-      }
-      const cleanBase64 = base64Data.includes(",") ? base64Data.split(",")[1] : base64Data;
-      const buffer = Buffer.from(cleanBase64, "base64");
-      if (buffer.length === 0) {
-        return res.status(400).json({ error: "EMPTY_FILE", message: "The uploaded file is empty." });
-      }
-      if (buffer.length > MAX_UPLOAD_BYTES8) {
-        return res.status(400).json({
-          error: "FILE_TOO_LARGE",
-          message: "File exceeds the 10 MB upload limit."
-        });
-      }
-      if (!validateFileHeader(buffer, ext)) {
-        return res.status(400).json({
-          error: "CORRUPTED_FILE",
-          message: `The uploaded ${ext.toUpperCase()} file appears corrupted or invalid.`
-        });
-      }
-      if (ext === ".txt" || ext === ".md") {
-        const text = buffer.toString("utf8").trim();
-        return res.json({
-          ok: true,
-          fileName,
-          kind: "text",
-          mimeType: mimeType || "text/plain",
-          extractedText: text.slice(0, 6e4),
-          pageOrSlideCount: Math.max(1, Math.ceil(text.length / 2200))
-        });
-      }
-      if (ext === ".docx") {
-        const zip = await JSZip2.loadAsync(buffer);
-        const docXml = await zip.file("word/document.xml")?.async("string");
-        const extracted = docXml ? stripXmlTags(docXml) : "";
-        return res.json({
-          ok: true,
-          fileName,
-          kind: "docx",
-          mimeType: "text/plain",
-          extractedText: extracted.slice(0, 6e4),
-          pageOrSlideCount: Math.max(1, Math.ceil(extracted.length / 2200))
-        });
-      }
-      if (ext === ".pptx") {
-        const zip = await JSZip2.loadAsync(buffer);
-        const slideFiles = Object.keys(zip.files).filter((name) => /^ppt\/slides\/slide\d+\.xml$/i.test(name)).sort((a, b) => {
-          const na = parseInt(a.match(/\d+/)?.[0] || "0", 10);
-          const nb = parseInt(b.match(/\d+/)?.[0] || "0", 10);
-          return na - nb;
-        });
-        const slidesText = [];
-        for (let i = 0; i < slideFiles.length; i++) {
-          const xml = await zip.file(slideFiles[i])?.async("string");
-          const txt = xml ? stripXmlTags(xml) : "";
-          if (txt) slidesText.push(`[Slide ${i + 1}]
-${txt}`);
-        }
-        return res.json({
-          ok: true,
-          fileName,
-          kind: "pptx",
-          mimeType: "text/plain",
-          extractedText: slidesText.join("\n\n").slice(0, 6e4),
-          pageOrSlideCount: slideFiles.length
-        });
-      }
-      const resolvedMime = ext === ".pdf" ? "application/pdf" : ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
-      return res.json({
-        ok: true,
-        fileName,
-        kind: ext === ".pdf" ? "pdf" : "image",
-        mimeType: resolvedMime,
-        base64Data: cleanBase64,
-        pageOrSlideCount: ext === ".pdf" ? void 0 : 1
-      });
-    } catch (err) {
-      return res.status(400).json({
-        error: "DOCUMENT_PARSE_FAILED",
-        message: err.message || "Unable to process uploaded file."
-      });
-    }
-  });
-  app.post("/api/ai/feedback", (req, res) => {
-    const userId = requireAiUserId(req, res);
-    if (!userId) return;
-    const db = loadAiDatabase();
-    const { messageId, rating, comment } = req.body || {};
-    if (!messageId || rating !== "up" && rating !== "down") {
-      return res.status(400).json({ success: false, message: "Invalid feedback data." });
-    }
-    db.feedback.push({
-      id: "fb_" + Date.now(),
-      messageId,
-      userId,
-      rating,
-      comment: comment ? String(comment).slice(0, 500) : void 0,
-      createdAt: (/* @__PURE__ */ new Date()).toISOString()
-    });
-    saveAiDatabase(db);
-    return res.json({ success: true, message: "Feedback recorded. Thank you!" });
-  });
-  app.get("/api/ai/admin/config", requireVerifiedAdmin, (req, res) => {
-    const db = loadAiDatabase();
-    return res.json({
-      success: true,
-      settings: db.settings,
-      stats: {
-        totalConversations: Object.keys(db.conversations).length,
-        totalMessages: Object.values(db.messages).reduce((acc, curr) => acc + curr.length, 0),
-        feedbackCount: db.feedback.length
-      }
-    });
-  });
-  app.patch("/api/ai/admin/config", requireVerifiedAdmin, (req, res) => {
-    const db = loadAiDatabase();
-    const patch = req.body || {};
-    if (patch.aiEnabled !== void 0) db.settings.aiEnabled = Boolean(patch.aiEnabled);
-    if (patch.defaultProvider === "openai" || patch.defaultProvider === "gemini" || patch.defaultProvider === "deepseek") {
-      db.settings.defaultProvider = patch.defaultProvider;
-    }
-    if (patch.fallbackProvider === "openai" || patch.fallbackProvider === "gemini" || patch.fallbackProvider === "deepseek") {
-      db.settings.fallbackProvider = patch.fallbackProvider;
-    }
-    if (patch.openaiModel) db.settings.openaiModel = String(patch.openaiModel).trim();
-    if (patch.geminiModel) db.settings.geminiModel = String(patch.geminiModel).trim();
-    if (patch.deepseekModel) db.settings.deepseekModel = String(patch.deepseekModel).trim();
-    if (patch.webSearchEnabled !== void 0) db.settings.webSearchEnabled = Boolean(patch.webSearchEnabled);
-    if (patch.studyModeEnabled !== void 0) db.settings.studyModeEnabled = Boolean(patch.studyModeEnabled);
-    if (patch.dailyLimitPerUser !== void 0) db.settings.dailyLimitPerUser = Number(patch.dailyLimitPerUser);
-    if (patch.emergencyShutdown !== void 0) db.settings.emergencyShutdown = Boolean(patch.emergencyShutdown);
-    saveAiDatabase(db);
-    return res.json({ success: true, settings: db.settings });
   });
 }
 
@@ -33805,15 +34284,22 @@ async function startServer() {
         message: "Authentication required. Please sign in to use KAMPUS AI tools."
       });
     }
-    if (!getGeminiApiKey() && !getDeepSeekApiKey()) {
+    if (!getGeminiApiKey() && !getDeepSeekApiKey() && !getGroqApiKey() && !getOpenAiApiKey()) {
       return res.status(503).json({
         code: "AI_NOT_CONFIGURED",
-        message: "KAMPUS AI is unavailable because neither Gemini nor DeepSeek API credentials are configured on the server."
+        message: "KAMPUS AI is temporarily unavailable. Please try again shortly."
       });
     }
     const { tool, payload } = req.body;
     if (!tool || !payload) {
       return res.status(400).json({ code: "INVALID_INPUT", message: "Missing tool or payload." });
+    }
+    const { settings } = getKampusAiAdminSnapshot();
+    if (!settings.aiEnabled || settings.emergencyShutdown) {
+      return res.status(503).json({
+        code: "AI_DISABLED",
+        message: "KAMPUS AI is temporarily disabled for maintenance."
+      });
     }
     const executeStructuredTool = async (opts) => {
       const result = await routeAiGeneration({
@@ -33823,7 +34309,15 @@ Return ONLY valid JSON matching the expected structure.`,
         attachments: opts.attachments,
         jsonMode: true,
         responseSchema: opts.responseSchema,
-        geminiModel: DEFAULT_MODEL
+        primaryProvider: settings.defaultProvider,
+        fallbackProvider: settings.fallbackProvider,
+        providerPriority: settings.providerPriority,
+        enabledProviders: settings.enabledProviders,
+        geminiModel: settings.geminiModel || DEFAULT_MODEL,
+        deepseekModel: settings.deepseekModel,
+        groqModel: settings.groqModel,
+        openaiModel: settings.openaiModel,
+        timeoutMs: settings.timeoutMs
       });
       return {
         data: JSON.parse(stripJsonFences(result.content || "{}")),
@@ -34250,9 +34744,10 @@ Use valid YYYY-MM-DD dates anchored to Today's Date (${payload.todayISO}), HH:MM
       return res.status(400).json({ code: "UNKNOWN_TOOL", message: `Unknown AI tool: ${tool}` });
     } catch (err) {
       if (err instanceof AiProviderError) {
+        console.error(`[KAMPUS AI TOOL ERROR] (${err.code}):`, sanitizeAiErrorText(err.message));
         return res.status(err.status).json({
           code: err.code,
-          message: sanitizeAiErrorText(err.message)
+          message: err.studentMessage
         });
       }
       if (err instanceof SyntaxError) {
@@ -34261,8 +34756,11 @@ Use valid YYYY-MM-DD dates anchored to Today's Date (${payload.todayISO}), HH:MM
           message: "AI returned an unreadable structured response. Please retry."
         });
       }
-      const message = sanitizeAiErrorText(err instanceof Error ? err.message : String(err));
-      return res.status(500).json({ code: "AI_REQUEST_FAILED", message });
+      console.error("[KAMPUS AI TOOL ERROR]:", sanitizeAiErrorText(err instanceof Error ? err.message : String(err)));
+      return res.status(500).json({
+        code: "AI_REQUEST_FAILED",
+        message: "KAMPUS AI is temporarily unavailable. Please try again shortly."
+      });
     }
   });
   app.get("/api/health", async (_req, res) => {
@@ -34283,6 +34781,8 @@ Use valid YYYY-MM-DD dates anchored to Today's Date (${payload.todayISO}), HH:MM
     const clerkConfigured = Boolean(process.env.CLERK_SECRET_KEY);
     const geminiConfigured = Boolean(getGeminiApiKey());
     const deepseekConfigured = Boolean(getDeepSeekApiKey());
+    const groqConfigured = Boolean(getGroqApiKey());
+    const openaiConfigured = Boolean(getOpenAiApiKey());
     const smtpConfigured = Boolean(
       process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS
     );
@@ -34305,6 +34805,8 @@ Use valid YYYY-MM-DD dates anchored to Today's Date (${payload.todayISO}), HH:MM
         clerk: clerkConfigured ? "configured" : "unconfigured",
         gemini: geminiConfigured ? "configured" : "unconfigured",
         deepseek: deepseekConfigured ? "configured" : "unconfigured",
+        groq: groqConfigured ? "configured" : "unconfigured",
+        openai: openaiConfigured ? "configured" : "unconfigured",
         aiPrimary: process.env.AI_PRIMARY_PROVIDER || "gemini",
         aiFallback: process.env.AI_FALLBACK_PROVIDER || "deepseek",
         smtp: smtpConfigured ? "configured" : "console_fallback",

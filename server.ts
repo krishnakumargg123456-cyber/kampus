@@ -34,11 +34,13 @@ import { registerHomeBackend } from './server/homeBackend.ts';
 import { attachAuthContext, extractAuthenticatedUserId } from './server/middleware/auth.ts';
 import { isCorsOriginAllowed } from './server/middleware/corsPolicy.ts';
 import { apiRequestLogger, apiErrorHandler, createRateLimiter } from './server/middleware/errorHandler.ts';
-import { registerKampusAiBackend } from './server/kampusAiBackend.ts';
+import { getKampusAiAdminSnapshot, registerKampusAiBackend } from './server/kampusAiBackend.ts';
 import {
   AiProviderError,
   getDeepSeekApiKey,
   getGeminiApiKey,
+  getGroqApiKey,
+  getOpenAiApiKey,
   routeAiGeneration,
   sanitizeAiErrorText,
   type AiAttachmentInput,
@@ -191,17 +193,24 @@ async function startServer() {
       });
     }
 
-    if (!getGeminiApiKey() && !getDeepSeekApiKey()) {
+    if (!getGeminiApiKey() && !getDeepSeekApiKey() && !getGroqApiKey() && !getOpenAiApiKey()) {
       return res.status(503).json({
         code: 'AI_NOT_CONFIGURED',
-        message:
-          'KAMPUS AI is unavailable because neither Gemini nor DeepSeek API credentials are configured on the server.',
+        message: 'KAMPUS AI is temporarily unavailable. Please try again shortly.',
       });
     }
 
     const { tool, payload } = req.body as { tool: string; payload: Record<string, any> };
     if (!tool || !payload) {
       return res.status(400).json({ code: 'INVALID_INPUT', message: 'Missing tool or payload.' });
+    }
+
+    const { settings } = getKampusAiAdminSnapshot();
+    if (!settings.aiEnabled || settings.emergencyShutdown) {
+      return res.status(503).json({
+        code: 'AI_DISABLED',
+        message: 'KAMPUS AI is temporarily disabled for maintenance.',
+      });
     }
 
     const executeStructuredTool = async (opts: {
@@ -216,7 +225,15 @@ async function startServer() {
         attachments: opts.attachments,
         jsonMode: true,
         responseSchema: opts.responseSchema,
-        geminiModel: DEFAULT_MODEL,
+        primaryProvider: settings.defaultProvider,
+        fallbackProvider: settings.fallbackProvider,
+        providerPriority: settings.providerPriority,
+        enabledProviders: settings.enabledProviders,
+        geminiModel: settings.geminiModel || DEFAULT_MODEL,
+        deepseekModel: settings.deepseekModel,
+        groqModel: settings.groqModel,
+        openaiModel: settings.openaiModel,
+        timeoutMs: settings.timeoutMs,
       });
       return {
         data: JSON.parse(stripJsonFences(result.content || '{}')),
@@ -647,9 +664,10 @@ Use valid YYYY-MM-DD dates anchored to Today's Date (${payload.todayISO}), HH:MM
       return res.status(400).json({ code: 'UNKNOWN_TOOL', message: `Unknown AI tool: ${tool}` });
     } catch (err) {
       if (err instanceof AiProviderError) {
+        console.error(`[KAMPUS AI TOOL ERROR] (${err.code}):`, sanitizeAiErrorText(err.message));
         return res.status(err.status).json({
           code: err.code,
-          message: sanitizeAiErrorText(err.message),
+          message: err.studentMessage,
         });
       }
       if (err instanceof SyntaxError) {
@@ -658,8 +676,11 @@ Use valid YYYY-MM-DD dates anchored to Today's Date (${payload.todayISO}), HH:MM
           message: 'AI returned an unreadable structured response. Please retry.',
         });
       }
-      const message = sanitizeAiErrorText(err instanceof Error ? err.message : String(err));
-      return res.status(500).json({ code: 'AI_REQUEST_FAILED', message });
+      console.error('[KAMPUS AI TOOL ERROR]:', sanitizeAiErrorText(err instanceof Error ? err.message : String(err)));
+      return res.status(500).json({
+        code: 'AI_REQUEST_FAILED',
+        message: 'KAMPUS AI is temporarily unavailable. Please try again shortly.',
+      });
     }
   });
 
@@ -684,6 +705,8 @@ Use valid YYYY-MM-DD dates anchored to Today's Date (${payload.todayISO}), HH:MM
     const clerkConfigured = Boolean(process.env.CLERK_SECRET_KEY);
     const geminiConfigured = Boolean(getGeminiApiKey());
     const deepseekConfigured = Boolean(getDeepSeekApiKey());
+    const groqConfigured = Boolean(getGroqApiKey());
+    const openaiConfigured = Boolean(getOpenAiApiKey());
     const smtpConfigured = Boolean(
       process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS
     );
@@ -707,6 +730,8 @@ Use valid YYYY-MM-DD dates anchored to Today's Date (${payload.todayISO}), HH:MM
         clerk: clerkConfigured ? 'configured' : 'unconfigured',
         gemini: geminiConfigured ? 'configured' : 'unconfigured',
         deepseek: deepseekConfigured ? 'configured' : 'unconfigured',
+        groq: groqConfigured ? 'configured' : 'unconfigured',
+        openai: openaiConfigured ? 'configured' : 'unconfigured',
         aiPrimary: process.env.AI_PRIMARY_PROVIDER || 'gemini',
         aiFallback: process.env.AI_FALLBACK_PROVIDER || 'deepseek',
         smtp: smtpConfigured ? 'configured' : 'console_fallback',

@@ -185,6 +185,7 @@ export async function streamAiChatMessage(params: {
   mode?: 'normal' | 'study';
   webSearch?: boolean;
   signal?: AbortSignal;
+  onStatus?: (status: { stage: string; provider?: string; message: string }) => void;
   onDelta?: (delta: string, accumulated: string) => void;
   onCitations?: (citations: AiCitation[]) => void;
 }): Promise<{
@@ -262,7 +263,13 @@ export async function streamAiChatMessage(params: {
           continue;
         }
 
-        if (evt.type === 'delta' && typeof evt.delta === 'string') {
+        if (evt.type === 'status' && typeof evt.message === 'string') {
+          params.onStatus?.({
+            stage: String(evt.stage || 'connecting'),
+            provider: evt.provider ? String(evt.provider) : undefined,
+            message: evt.message,
+          });
+        } else if (evt.type === 'delta' && typeof evt.delta === 'string') {
           accumulated += evt.delta;
           params.onDelta?.(evt.delta, accumulated);
         } else if (evt.type === 'citations' && Array.isArray(evt.citations)) {

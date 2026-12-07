@@ -83,6 +83,7 @@ type WorkspaceModalKind =
   | 'security'
   | 'releases'
   | 'content'
+  | 'ai'
   | 'password';
 
 const PALETTE = {
@@ -254,6 +255,8 @@ export const AdminDashboardScreen: React.FC = () => {
 
   const [curPwd, setCurPwd] = useState('');
   const [nextPwd, setNextPwd] = useState('');
+  const [aiProvidersData, setAiProvidersData] = useState<any>(null);
+  const [aiTestingId, setAiTestingId] = useState<string | null>(null);
 
   const topPad = Math.max(insets.top, 14);
   const botPad = Math.max(insets.bottom, 12);
@@ -332,6 +335,9 @@ export const AdminDashboardScreen: React.FC = () => {
       } else if (kind === 'releases') {
         const d = await adminApiFetch<any>('/api/admin/app-releases', adminToken);
         setAppReleases(d.releases || []);
+      } else if (kind === 'ai') {
+        const d = await adminApiFetch<any>('/api/admin/ai/providers', adminToken);
+        setAiProvidersData(d);
       }
     } catch (e: any) {
       Alert.alert('Load Error', e?.message || 'Unable to load section records.');
@@ -1137,6 +1143,11 @@ export const AdminDashboardScreen: React.FC = () => {
       </View>
 
       <View style={[styles.panelCard, { marginTop: 12, gap: 10 }]}>
+        <TouchableOpacity style={styles.actionRowBtn} onPress={() => void openWorkspace('ai')}>
+          <Sparkles size={18} color={PALETTE.goldDark} />
+          <Text style={styles.actionRowTxt}>KAMPUS AI Providers & Fallback Control</Text>
+          <ArrowRight size={16} color={PALETTE.textMuted} />
+        </TouchableOpacity>
         <TouchableOpacity style={styles.actionRowBtn} onPress={() => void openWorkspace('releases')}>
           <PackageCheck size={18} color={PALETTE.goldDark} />
           <Text style={styles.actionRowTxt}>Android APK Releases Center</Text>
@@ -1178,6 +1189,7 @@ export const AdminDashboardScreen: React.FC = () => {
              workspaceModal === 'marketplace' ? 'Marketplace Moderation' :
              workspaceModal === 'security' ? 'Security & Audit Logs' :
              workspaceModal === 'releases' ? 'Android APK Releases' :
+             workspaceModal === 'ai' ? 'KAMPUS AI Providers & Health' :
              workspaceModal === 'password' ? 'Change Super Admin Password' : 'Control Center'}
           </Text>
           <TouchableOpacity onPress={() => setWorkspaceModal(null)} style={styles.modalCloseBtn}>
@@ -1197,6 +1209,7 @@ export const AdminDashboardScreen: React.FC = () => {
                 { label: 'Marketplace Moderation', icon: Store, act: () => void openWorkspace('marketplace') },
                 { label: 'Notifications Broadcast Center', icon: Bell, act: () => void openWorkspace('notifications') },
                 { label: 'Android APK Releases Center', icon: PackageCheck, act: () => void openWorkspace('releases') },
+                { label: 'KAMPUS AI Providers & Health', icon: Sparkles, act: () => void openWorkspace('ai') },
                 { label: 'Security Center & Audit Logs', icon: ShieldCheck, act: () => void openWorkspace('security') },
                 { label: 'User & Role Management', icon: Users, act: () => { setWorkspaceModal(null); setActiveTab('Users'); if (adminToken) void loadTabData('Users', adminToken); } },
                 { label: 'Modules Registry', icon: Boxes, act: () => { setWorkspaceModal(null); setActiveTab('Modules'); } },
@@ -1605,6 +1618,114 @@ export const AdminDashboardScreen: React.FC = () => {
                   </View>
                 ))}
               </View>
+            </View>
+          )}
+
+          {workspaceModal === 'ai' && adminToken && aiProvidersData?.diagnostics && (
+            <View style={{ gap: 12 }}>
+              <View style={[styles.panelCard, { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.panelTitle}>KAMPUS AI Router</Text>
+                  <Text style={styles.listCardSub}>
+                    Operational: {aiProvidersData.diagnostics.operationalCount}/{aiProvidersData.diagnostics.configuredCount} configured
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.chipBtn}
+                  onPress={async () => {
+                    try {
+                      const d = await adminApiFetch<any>('/api/admin/ai/providers/reset-circuit', adminToken, {
+                        method: 'POST',
+                        body: JSON.stringify({}),
+                      });
+                      setAiProvidersData(d);
+                      Alert.alert('Circuits Reset', 'Provider circuit breakers cleared.');
+                    } catch (e: any) {
+                      Alert.alert('Error', e?.message);
+                    }
+                  }}
+                >
+                  <Text style={styles.chipBtnTxt}>Reset Circuits</Text>
+                </TouchableOpacity>
+              </View>
+
+              {(aiProvidersData.settings?.providerPriority || ['gemini', 'deepseek', 'groq', 'openai']).map((pid: string, idx: number, arr: string[]) => {
+                const p = aiProvidersData.diagnostics.providers?.[pid];
+                if (!p) return null;
+                return (
+                  <View key={pid} style={styles.panelCard}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Text style={styles.panelTitle}>#{idx + 1} {p.name} ({p.model})</Text>
+                      <Text style={{
+                        fontSize: 12,
+                        fontWeight: '700',
+                        color: p.status === 'healthy' ? PALETTE.green : p.status === 'unconfigured' ? PALETTE.textMuted : PALETTE.danger,
+                      }}>
+                        {String(p.status).toUpperCase()}
+                      </Text>
+                    </View>
+                    <Text style={[styles.listCardSub, { marginTop: 4 }]}>
+                      Requests: {p.stats?.requests ?? 0} · OK: {p.stats?.successes ?? 0} · Err: {p.stats?.failures ?? 0}
+                    </Text>
+                    {p.lastSafeError && (
+                      <Text style={{ marginTop: 4, fontSize: 11, color: PALETTE.danger }}>{p.lastSafeError}</Text>
+                    )}
+                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+                      <TouchableOpacity
+                        style={styles.chipBtn}
+                        onPress={async () => {
+                          const d = await adminApiFetch<any>('/api/admin/ai/providers', adminToken, {
+                            method: 'PATCH',
+                            body: JSON.stringify({ enabledProviders: { [pid]: !p.enabled } }),
+                          });
+                          setAiProvidersData(d);
+                        }}
+                      >
+                        <Text style={styles.chipBtnTxt}>{p.enabled ? 'Disable' : 'Enable'}</Text>
+                      </TouchableOpacity>
+                      {idx > 0 && (
+                        <TouchableOpacity
+                          style={styles.chipBtn}
+                          onPress={async () => {
+                            const order = [...arr];
+                            [order[idx - 1], order[idx]] = [order[idx], order[idx - 1]];
+                            const d = await adminApiFetch<any>('/api/admin/ai/providers', adminToken, {
+                              method: 'PATCH',
+                              body: JSON.stringify({ providerPriority: order }),
+                            });
+                            setAiProvidersData(d);
+                          }}
+                        >
+                          <Text style={styles.chipBtnTxt}>Promote Priority ↑</Text>
+                        </TouchableOpacity>
+                      )}
+                      <TouchableOpacity
+                        style={[styles.chipBtn, { backgroundColor: PALETTE.goldTint }]}
+                        disabled={aiTestingId === pid}
+                        onPress={async () => {
+                          setAiTestingId(pid);
+                          try {
+                            const res = await adminApiFetch<any>(`/api/admin/ai/providers/${pid}/test`, adminToken, {
+                              method: 'POST',
+                              body: JSON.stringify({}),
+                            });
+                            if (res.snapshot) setAiProvidersData(res.snapshot);
+                            Alert.alert(p.name, res.check?.safeMessage || 'Test complete');
+                          } catch (e: any) {
+                            Alert.alert('Test Error', e?.message);
+                          } finally {
+                            setAiTestingId(null);
+                          }
+                        }}
+                      >
+                        <Text style={[styles.chipBtnTxt, { color: PALETTE.goldText }]}>
+                          {aiTestingId === pid ? 'Testing...' : 'Test Connection'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                );
+              })}
             </View>
           )}
 

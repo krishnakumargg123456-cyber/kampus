@@ -52,7 +52,7 @@ export const AiStatusBanner: React.FC<AiStatusBannerProps> = ({
         <div className="flex items-start gap-2">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-orange-600 dark:text-orange-400" />
           <div>
-            <span className="font-bold">AI Service Configuration Required: </span>
+            <span className="font-bold">AI Service Status: </span>
             <span>{serviceStatus.message}</span>
           </div>
         </div>

@@ -6,17 +6,24 @@ import JSZip from 'jszip';
 import { extractAuthenticatedUserId, requireVerifiedAdmin } from './middleware/auth.ts';
 import { isDatabaseConnected, query } from '../database/db.ts';
 import {
+  ALL_AI_PROVIDERS,
   AiProviderError,
   getAiRouterDiagnostics,
   getDeepSeekApiKey,
   getGeminiApiKey,
+  getGroqApiKey,
   getOpenAiApiKey,
+  resetAllProviderCircuits,
+  resetProviderCircuit,
   resolveConfiguredProvider,
   resolveDeepSeekModel,
   resolveGeminiModel,
+  resolveGroqModel,
+  resolveOpenAiModel,
   routeAiGeneration,
   routeAiStream,
   sanitizeAiErrorText,
+  testProviderConnection,
   type AiCitation,
   type AiProviderId,
 } from './aiProviderRouter.ts';
@@ -79,9 +86,13 @@ export interface AiDatabase {
     aiEnabled: boolean;
     defaultProvider: AiProviderId;
     fallbackProvider: AiProviderId;
+    providerPriority: AiProviderId[];
+    enabledProviders: Record<AiProviderId, boolean>;
     openaiModel: string;
     geminiModel: string;
     deepseekModel: string;
+    groqModel: string;
+    timeoutMs: number;
     webSearchEnabled: boolean;
     studyModeEnabled: boolean;
     dailyLimitPerUser: number;
@@ -91,6 +102,24 @@ export interface AiDatabase {
 
 const DB_PATH = path.join(process.cwd(), '.kampus_ai_db.json');
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_CONTEXT_MESSAGES = 24;
+const MAX_PROMPT_CHARS = 32000;
+
+function normalizePriorityOrder(raw?: unknown, fallbackPrimary: AiProviderId = 'gemini', fallbackSecondary: AiProviderId = 'deepseek'): AiProviderId[] {
+  const ordered: AiProviderId[] = [];
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      const p = String(item || '').trim().toLowerCase() as AiProviderId;
+      if (ALL_AI_PROVIDERS.includes(p) && !ordered.includes(p)) ordered.push(p);
+    }
+  }
+  if (!ordered.includes(fallbackPrimary)) ordered.unshift(fallbackPrimary);
+  if (fallbackSecondary !== fallbackPrimary && !ordered.includes(fallbackSecondary)) ordered.push(fallbackSecondary);
+  for (const p of ALL_AI_PROVIDERS) {
+    if (!ordered.includes(p)) ordered.push(p);
+  }
+  return ordered;
+}
 
 // ----------------------------------------------------------------------
 // DATABASE PERSISTENCE HELPERS
@@ -108,9 +137,18 @@ function defaultAiDatabase(): AiDatabase {
       aiEnabled: true,
       defaultProvider,
       fallbackProvider,
-      openaiModel: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+      providerPriority: normalizePriorityOrder(undefined, defaultProvider, fallbackProvider),
+      enabledProviders: {
+        gemini: true,
+        deepseek: true,
+        groq: true,
+        openai: true,
+      },
+      openaiModel: resolveOpenAiModel(),
       geminiModel: resolveGeminiModel(),
       deepseekModel: resolveDeepSeekModel(),
+      groqModel: resolveGroqModel(),
+      timeoutMs: Number(process.env.AI_TIMEOUT_MS) || 22000,
       webSearchEnabled: true,
       studyModeEnabled: true,
       dailyLimitPerUser: 100,
@@ -125,6 +163,12 @@ function loadAiDatabase(): AiDatabase {
     if (fs.existsSync(DB_PATH)) {
       const raw = fs.readFileSync(DB_PATH, 'utf8');
       const parsed = JSON.parse(raw);
+      const defaultProvider = process.env.AI_PRIMARY_PROVIDER
+        ? resolveConfiguredProvider(process.env.AI_PRIMARY_PROVIDER, 'gemini')
+        : resolveConfiguredProvider(parsed.settings?.defaultProvider, 'gemini');
+      const fallbackProvider = process.env.AI_FALLBACK_PROVIDER
+        ? resolveConfiguredProvider(process.env.AI_FALLBACK_PROVIDER, 'deepseek')
+        : resolveConfiguredProvider(parsed.settings?.fallbackProvider, 'deepseek');
       return {
         conversations: parsed.conversations || {},
         messages: parsed.messages || {},
@@ -132,17 +176,22 @@ function loadAiDatabase(): AiDatabase {
         feedback: parsed.feedback || [],
         settings: {
           aiEnabled: parsed.settings?.aiEnabled ?? true,
-          defaultProvider: process.env.AI_PRIMARY_PROVIDER
-            ? resolveConfiguredProvider(process.env.AI_PRIMARY_PROVIDER, 'gemini')
-            : resolveConfiguredProvider(parsed.settings?.defaultProvider, 'gemini'),
-          fallbackProvider: process.env.AI_FALLBACK_PROVIDER
-            ? resolveConfiguredProvider(process.env.AI_FALLBACK_PROVIDER, 'deepseek')
-            : resolveConfiguredProvider(parsed.settings?.fallbackProvider, 'deepseek'),
-          openaiModel: parsed.settings?.openaiModel || base.settings.openaiModel,
+          defaultProvider,
+          fallbackProvider,
+          providerPriority: normalizePriorityOrder(parsed.settings?.providerPriority, defaultProvider, fallbackProvider),
+          enabledProviders: {
+            gemini: parsed.settings?.enabledProviders?.gemini ?? true,
+            deepseek: parsed.settings?.enabledProviders?.deepseek ?? true,
+            groq: parsed.settings?.enabledProviders?.groq ?? true,
+            openai: parsed.settings?.enabledProviders?.openai ?? true,
+          },
+          openaiModel: resolveOpenAiModel(parsed.settings?.openaiModel),
           geminiModel: process.env.GEMINI_MODEL
             ? resolveGeminiModel(process.env.GEMINI_MODEL)
             : resolveGeminiModel(parsed.settings?.geminiModel === 'gemini-2.5-flash' ? undefined : parsed.settings?.geminiModel),
           deepseekModel: resolveDeepSeekModel(parsed.settings?.deepseekModel),
+          groqModel: resolveGroqModel(parsed.settings?.groqModel),
+          timeoutMs: Math.min(60000, Math.max(5000, Number(parsed.settings?.timeoutMs || base.settings.timeoutMs))),
           webSearchEnabled: parsed.settings?.webSearchEnabled ?? true,
           studyModeEnabled: parsed.settings?.studyModeEnabled ?? true,
           dailyLimitPerUser: parsed.settings?.dailyLimitPerUser || 100,
@@ -225,6 +274,106 @@ function checkAndIncrementUsage(db: AiDatabase, userId: string, limit: number): 
 // ----------------------------------------------------------------------
 // PROMPT & ADAPTER HELPERS
 // ----------------------------------------------------------------------
+
+function buildAdminDiagnosticsPayload(db: AiDatabase) {
+  return getAiRouterDiagnostics({
+    enabledProviders: db.settings.enabledProviders,
+    providerPriority: db.settings.providerPriority,
+    models: {
+      gemini: db.settings.geminiModel,
+      deepseek: db.settings.deepseekModel,
+      groq: db.settings.groqModel,
+      openai: db.settings.openaiModel,
+    },
+  });
+}
+
+export function getKampusAiAdminSnapshot() {
+  const db = loadAiDatabase();
+  const diagnostics = buildAdminDiagnosticsPayload(db);
+  return {
+    settings: db.settings,
+    diagnostics,
+    stats: {
+      totalConversations: Object.keys(db.conversations).length,
+      totalMessages: Object.values(db.messages).reduce((acc, curr) => acc + curr.length, 0),
+      feedbackCount: db.feedback.length,
+    },
+  };
+}
+
+export function updateKampusAiAdminSettings(patch: Record<string, any>) {
+  const db = loadAiDatabase();
+  if (patch.aiEnabled !== undefined) db.settings.aiEnabled = Boolean(patch.aiEnabled);
+  if (patch.defaultProvider && ALL_AI_PROVIDERS.includes(patch.defaultProvider)) {
+    db.settings.defaultProvider = patch.defaultProvider;
+  }
+  if (patch.fallbackProvider && ALL_AI_PROVIDERS.includes(patch.fallbackProvider)) {
+    db.settings.fallbackProvider = patch.fallbackProvider;
+  }
+  if (Array.isArray(patch.providerPriority)) {
+    db.settings.providerPriority = normalizePriorityOrder(
+      patch.providerPriority,
+      db.settings.defaultProvider,
+      db.settings.fallbackProvider
+    );
+    db.settings.defaultProvider = db.settings.providerPriority[0] || db.settings.defaultProvider;
+    db.settings.fallbackProvider = db.settings.providerPriority[1] || db.settings.fallbackProvider;
+  }
+  if (patch.enabledProviders && typeof patch.enabledProviders === 'object') {
+    for (const p of ALL_AI_PROVIDERS) {
+      if (patch.enabledProviders[p] !== undefined) {
+        const nextEnabled = Boolean(patch.enabledProviders[p]);
+        db.settings.enabledProviders[p] = nextEnabled;
+        if (nextEnabled) resetProviderCircuit(p);
+      }
+    }
+  }
+  if (patch.openaiModel) db.settings.openaiModel = String(patch.openaiModel).trim();
+  if (patch.geminiModel) db.settings.geminiModel = String(patch.geminiModel).trim();
+  if (patch.deepseekModel) db.settings.deepseekModel = String(patch.deepseekModel).trim();
+  if (patch.groqModel) db.settings.groqModel = String(patch.groqModel).trim();
+  if (patch.timeoutMs !== undefined) {
+    db.settings.timeoutMs = Math.min(60000, Math.max(5000, Number(patch.timeoutMs)));
+  }
+  if (patch.webSearchEnabled !== undefined) db.settings.webSearchEnabled = Boolean(patch.webSearchEnabled);
+  if (patch.studyModeEnabled !== undefined) db.settings.studyModeEnabled = Boolean(patch.studyModeEnabled);
+  if (patch.dailyLimitPerUser !== undefined) {
+    db.settings.dailyLimitPerUser = Math.min(1000, Math.max(1, Number(patch.dailyLimitPerUser)));
+  }
+  if (patch.emergencyShutdown !== undefined) db.settings.emergencyShutdown = Boolean(patch.emergencyShutdown);
+
+  saveAiDatabase(db);
+  return getKampusAiAdminSnapshot();
+}
+
+export async function testKampusAiAdminProvider(providerId: AiProviderId, modelOverride?: string) {
+  const db = loadAiDatabase();
+  const configuredModel =
+    modelOverride ||
+    (providerId === 'gemini'
+      ? db.settings.geminiModel
+      : providerId === 'deepseek'
+        ? db.settings.deepseekModel
+        : providerId === 'groq'
+          ? db.settings.groqModel
+          : db.settings.openaiModel);
+
+  const check = await testProviderConnection(providerId, configuredModel);
+  return {
+    check,
+    snapshot: getKampusAiAdminSnapshot(),
+  };
+}
+
+export function resetKampusAiCircuits(providerId?: AiProviderId) {
+  if (providerId && ALL_AI_PROVIDERS.includes(providerId)) {
+    resetProviderCircuit(providerId);
+  } else {
+    resetAllProviderCircuits();
+  }
+  return getKampusAiAdminSnapshot();
+}
 
 function getOpenAiKey(): string | null {
   return getOpenAiApiKey();
@@ -330,29 +479,19 @@ export function registerKampusAiBackend(app: Express): void {
     const userUsage = userId && db.usageByUser[userId]?.lastDate === today ? db.usageByUser[userId].requestsToday : 0;
     const limit = db.settings.dailyLimitPerUser || 100;
 
-    const diag = getAiRouterDiagnostics();
-    const geminiConfigured = Boolean(getGeminiApiKey());
-    const deepseekConfigured = Boolean(getDeepSeekApiKey());
-    const openAiConfigured = Boolean(getOpenAiKey());
-    const isAvailable = (geminiConfigured || deepseekConfigured || openAiConfigured) && db.settings.aiEnabled && !db.settings.emergencyShutdown;
-
-    const activeProvider =
-      diag.primaryProvider === 'gemini' && geminiConfigured
-        ? 'gemini'
-        : diag.primaryProvider === 'deepseek' && deepseekConfigured
-          ? 'deepseek'
-          : geminiConfigured
-            ? 'gemini'
-            : deepseekConfigured
-              ? 'deepseek'
-              : 'openai';
+    const diag = buildAdminDiagnosticsPayload(db);
+    const activeProvider = diag.primaryProvider;
+    const isAvailable =
+      diag.operationalCount > 0 && db.settings.aiEnabled && !db.settings.emergencyShutdown;
 
     const activeModel =
       activeProvider === 'gemini'
         ? resolveGeminiModel(db.settings.geminiModel)
         : activeProvider === 'deepseek'
           ? resolveDeepSeekModel(db.settings.deepseekModel)
-          : db.settings.openaiModel;
+          : activeProvider === 'groq'
+            ? resolveGroqModel(db.settings.groqModel)
+            : resolveOpenAiModel(db.settings.openaiModel);
 
     return res.json({
       success: true,
@@ -362,6 +501,9 @@ export function registerKampusAiBackend(app: Express): void {
       primaryProvider: diag.primaryProvider,
       fallbackProvider: diag.fallbackProvider,
       fallbackEnabled: diag.fallbackEnabled,
+      priorityOrder: diag.priorityOrder,
+      operationalCount: diag.operationalCount,
+      configuredCount: diag.configuredCount,
       providers: diag.providers,
       webSearchEnabled: db.settings.webSearchEnabled,
       studyModeEnabled: db.settings.studyModeEnabled,
@@ -373,8 +515,10 @@ export function registerKampusAiBackend(app: Express): void {
         remaining: Math.max(0, limit - userUsage),
       },
       message: isAvailable
-        ? `KAMPUS AI online (${activeProvider} primary${diag.fallbackEnabled ? `, ${diag.fallbackProvider} fallback` : ''}).`
-        : 'AI service credentials pending configuration.',
+        ? `KAMPUS AI online (${activeProvider} active${diag.fallbackEnabled ? `, ${diag.fallbackProvider} fallback` : ''}).`
+        : diag.configuredCount === 0
+          ? 'AI service credentials pending configuration.'
+          : 'KAMPUS AI is temporarily unavailable. Please try again shortly.',
     });
   });
 
@@ -651,16 +795,24 @@ export function registerKampusAiBackend(app: Express): void {
     });
 
     try {
+      const boundedHistory = chatHistory.slice(-MAX_CONTEXT_MESSAGES).map((m) => ({
+        role: m.role,
+        content: m.content.slice(0, MAX_PROMPT_CHARS),
+      }));
       const result = await routeAiGeneration({
-        messages: chatHistory,
+        messages: boundedHistory,
         systemInstruction,
         webSearch: Boolean(webSearch),
         attachments,
         primaryProvider: db.settings.defaultProvider,
         fallbackProvider: db.settings.fallbackProvider,
+        providerPriority: db.settings.providerPriority,
+        enabledProviders: db.settings.enabledProviders,
         geminiModel: db.settings.geminiModel,
         deepseekModel: db.settings.deepseekModel,
+        groqModel: db.settings.groqModel,
         openaiModel: db.settings.openaiModel,
+        timeoutMs: db.settings.timeoutMs,
         signal: abortCtrl.signal,
       });
 
@@ -707,12 +859,16 @@ export function registerKampusAiBackend(app: Express): void {
     } catch (err: any) {
       const status = err instanceof AiProviderError ? err.status : 500;
       const code = err instanceof AiProviderError ? err.code : 'GENERATION_FAILED';
-      const safeMsg = sanitizeAiErrorText(err?.message || 'Failed to generate AI response. Please retry in a moment.');
-      console.error(`[KAMPUS AI CHAT ERROR] (${code}):`, safeMsg);
+      const internalSafeLog = sanitizeAiErrorText(err?.message || 'Failed to generate AI response.');
+      const studentSafeMsg =
+        err instanceof AiProviderError
+          ? err.studentMessage
+          : 'KAMPUS AI is temporarily unavailable. Please try again shortly.';
+      console.error(`[KAMPUS AI CHAT ERROR] (${code}):`, internalSafeLog);
       return res.status(status >= 400 && status < 600 ? status : 500).json({
         success: false,
         code,
-        message: safeMsg,
+        message: studentSafeMsg,
       });
     }
   });
@@ -836,22 +992,35 @@ export function registerKampusAiBackend(app: Express): void {
     );
 
     try {
+      const boundedHistory = chatHistory.slice(-MAX_CONTEXT_MESSAGES).map((m) => ({
+        role: m.role,
+        content: m.content.slice(0, MAX_PROMPT_CHARS),
+      }));
       const result = await routeAiStream(
         {
-          messages: chatHistory,
+          messages: boundedHistory,
           systemInstruction,
           webSearch: Boolean(webSearch),
           attachments,
           primaryProvider: db.settings.defaultProvider,
           fallbackProvider: db.settings.fallbackProvider,
+          providerPriority: db.settings.providerPriority,
+          enabledProviders: db.settings.enabledProviders,
           geminiModel: db.settings.geminiModel,
           deepseekModel: db.settings.deepseekModel,
+          groqModel: db.settings.groqModel,
           openaiModel: db.settings.openaiModel,
+          timeoutMs: db.settings.timeoutMs,
           signal: abortCtrl.signal,
         },
         (chunk) => {
           if (!res.writableEnded) {
             res.write(`data: ${JSON.stringify({ type: 'delta', delta: chunk })}\n\n`);
+          }
+        },
+        (statusEvt) => {
+          if (!res.writableEnded) {
+            res.write(`data: ${JSON.stringify({ type: 'status', ...statusEvt })}\n\n`);
           }
         }
       );
@@ -904,14 +1073,20 @@ export function registerKampusAiBackend(app: Express): void {
       }
     } catch (streamErr: any) {
       const code = streamErr instanceof AiProviderError ? streamErr.code : 'STREAM_FAILED';
-      const safeMsg = sanitizeAiErrorText(streamErr?.message || 'Stream generation failed.');
-      console.error(`[KAMPUS AI STREAM ERROR] (${code}):`, safeMsg);
+      const status = streamErr instanceof AiProviderError ? streamErr.status : 502;
+      const internalSafeLog = sanitizeAiErrorText(streamErr?.message || 'Stream generation failed.');
+      const studentSafeMsg =
+        streamErr instanceof AiProviderError
+          ? streamErr.studentMessage
+          : 'KAMPUS AI is temporarily unavailable. Please try again shortly.';
+      console.error(`[KAMPUS AI STREAM ERROR] (${code}):`, internalSafeLog);
       if (!res.writableEnded) {
         res.write(
           `data: ${JSON.stringify({
             type: 'error',
             code,
-            message: safeMsg,
+            status,
+            message: studentSafeMsg,
           })}\n\n`
         );
         res.end();
@@ -1064,38 +1239,30 @@ export function registerKampusAiBackend(app: Express): void {
   });
 
   // 11. ADMIN CONFIGURATION (GET & PATCH — Protected by verified Admin auth)
-  app.get('/api/ai/admin/config', requireVerifiedAdmin, (req: Request, res: Response) => {
-    const db = loadAiDatabase();
+  app.get('/api/ai/admin/config', requireVerifiedAdmin, (_req: Request, res: Response) => {
     return res.json({
       success: true,
-      settings: db.settings,
-      stats: {
-        totalConversations: Object.keys(db.conversations).length,
-        totalMessages: Object.values(db.messages).reduce((acc, curr) => acc + curr.length, 0),
-        feedbackCount: db.feedback.length,
-      },
+      ...getKampusAiAdminSnapshot(),
     });
   });
 
   app.patch('/api/ai/admin/config', requireVerifiedAdmin, (req: Request, res: Response) => {
-    const db = loadAiDatabase();
-    const patch = req.body || {};
-    if (patch.aiEnabled !== undefined) db.settings.aiEnabled = Boolean(patch.aiEnabled);
-    if (patch.defaultProvider === 'openai' || patch.defaultProvider === 'gemini' || patch.defaultProvider === 'deepseek') {
-      db.settings.defaultProvider = patch.defaultProvider;
-    }
-    if (patch.fallbackProvider === 'openai' || patch.fallbackProvider === 'gemini' || patch.fallbackProvider === 'deepseek') {
-      db.settings.fallbackProvider = patch.fallbackProvider;
-    }
-    if (patch.openaiModel) db.settings.openaiModel = String(patch.openaiModel).trim();
-    if (patch.geminiModel) db.settings.geminiModel = String(patch.geminiModel).trim();
-    if (patch.deepseekModel) db.settings.deepseekModel = String(patch.deepseekModel).trim();
-    if (patch.webSearchEnabled !== undefined) db.settings.webSearchEnabled = Boolean(patch.webSearchEnabled);
-    if (patch.studyModeEnabled !== undefined) db.settings.studyModeEnabled = Boolean(patch.studyModeEnabled);
-    if (patch.dailyLimitPerUser !== undefined) db.settings.dailyLimitPerUser = Number(patch.dailyLimitPerUser);
-    if (patch.emergencyShutdown !== undefined) db.settings.emergencyShutdown = Boolean(patch.emergencyShutdown);
+    const updated = updateKampusAiAdminSettings(req.body || {});
+    return res.json({ success: true, ...updated });
+  });
 
-    saveAiDatabase(db);
-    return res.json({ success: true, settings: db.settings });
+  app.post('/api/ai/admin/test-provider', requireVerifiedAdmin, async (req: Request, res: Response) => {
+    const provider = String(req.body?.provider || '').trim().toLowerCase() as AiProviderId;
+    if (!ALL_AI_PROVIDERS.includes(provider)) {
+      return res.status(400).json({ success: false, message: 'Unsupported AI provider id.' });
+    }
+    const result = await testKampusAiAdminProvider(provider, req.body?.model ? String(req.body.model) : undefined);
+    return res.json({ success: true, ...result });
+  });
+
+  app.post('/api/ai/admin/reset-circuit', requireVerifiedAdmin, (req: Request, res: Response) => {
+    const provider = req.body?.provider ? (String(req.body.provider).trim().toLowerCase() as AiProviderId) : undefined;
+    const snapshot = resetKampusAiCircuits(provider);
+    return res.json({ success: true, ...snapshot });
   });
 }

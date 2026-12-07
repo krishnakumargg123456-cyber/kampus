@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { GoogleGenAI, type Part } from '@google/genai';
 
-export type AiProviderId = 'gemini' | 'deepseek' | 'openai';
+export type AiProviderId = 'gemini' | 'deepseek' | 'groq' | 'openai';
 
 export interface AiCitation {
   id: string;
@@ -25,6 +25,13 @@ export interface AiMessageInput {
   content: string;
 }
 
+export interface AiStreamStatusEvent {
+  stage: 'connecting' | 'switching' | 'streaming';
+  provider: AiProviderId;
+  fromProvider?: AiProviderId;
+  message: string;
+}
+
 export interface AiRouterRequest {
   messages: AiMessageInput[];
   systemInstruction: string;
@@ -32,13 +39,18 @@ export interface AiRouterRequest {
   attachments?: AiAttachmentInput[];
   primaryProvider?: AiProviderId;
   fallbackProvider?: AiProviderId;
+  providerPriority?: AiProviderId[];
+  enabledProviders?: Partial<Record<AiProviderId, boolean>>;
   geminiModel?: string;
   deepseekModel?: string;
+  groqModel?: string;
   openaiModel?: string;
   timeoutMs?: number;
+  maxTokens?: number;
   signal?: AbortSignal;
   jsonMode?: boolean;
   responseSchema?: any;
+  bypassCircuitBreaker?: boolean;
 }
 
 export interface AiRouterResult {
@@ -52,25 +64,32 @@ export interface AiRouterResult {
   latencyMs: number;
 }
 
+export type AiErrorCode =
+  | 'AI_UNSUPPORTED_REGION'
+  | 'AI_INSUFFICIENT_BALANCE'
+  | 'AI_AUTH_ERROR'
+  | 'AI_RATE_LIMIT'
+  | 'AI_TIMEOUT'
+  | 'AI_UPSTREAM_ERROR'
+  | 'AI_NOT_CONFIGURED'
+  | 'AI_ALL_PROVIDERS_UNAVAILABLE'
+  | 'AI_ABORTED';
+
 export class AiProviderError extends Error {
-  public readonly code:
-    | 'AI_AUTH_ERROR'
-    | 'AI_RATE_LIMIT'
-    | 'AI_TIMEOUT'
-    | 'AI_UPSTREAM_ERROR'
-    | 'AI_NOT_CONFIGURED'
-    | 'AI_ABORTED';
+  public readonly code: AiErrorCode;
   public readonly status: number;
   public readonly provider: AiProviderId | 'router';
   public readonly retryable: boolean;
+  public readonly studentMessage: string;
 
   constructor(
     message: string,
     opts: {
-      code: AiProviderError['code'];
+      code: AiErrorCode;
       status: number;
       provider: AiProviderId | 'router';
       retryable: boolean;
+      studentMessage?: string;
     }
   ) {
     super(message);
@@ -79,6 +98,7 @@ export class AiProviderError extends Error {
     this.status = opts.status;
     this.provider = opts.provider;
     this.retryable = opts.retryable;
+    this.studentMessage = opts.studentMessage || defaultStudentSafeMessage(opts.code);
   }
 }
 
@@ -94,7 +114,150 @@ export const SUPPORTED_GEMINI_MODELS = [
 
 export const SUPPORTED_DEEPSEEK_MODELS = ['deepseek-chat', 'deepseek-reasoner'] as const;
 
-const DEFAULT_TIMEOUT_MS = 25000;
+export const SUPPORTED_GROQ_MODELS = [
+  'llama-3.3-70b-versatile',
+  'llama-3.1-8b-instant',
+  'mixtral-8x7b-32768',
+  'gemma2-9b-it',
+] as const;
+
+export const SUPPORTED_OPENAI_MODELS = ['gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4o'] as const;
+
+export const ALL_AI_PROVIDERS: readonly AiProviderId[] = ['gemini', 'deepseek', 'groq', 'openai'];
+
+const DEFAULT_TIMEOUT_MS = 22000;
+const CIRCUIT_COOLDOWN_MS: Record<AiErrorCode, number> = {
+  AI_UNSUPPORTED_REGION: 10 * 60 * 1000,
+  AI_INSUFFICIENT_BALANCE: 10 * 60 * 1000,
+  AI_AUTH_ERROR: 5 * 60 * 1000,
+  AI_RATE_LIMIT: 60 * 1000,
+  AI_TIMEOUT: 30 * 1000,
+  AI_UPSTREAM_ERROR: 45 * 1000,
+  AI_NOT_CONFIGURED: 0,
+  AI_ALL_PROVIDERS_UNAVAILABLE: 0,
+  AI_ABORTED: 0,
+};
+
+export interface ProviderRuntimeTelemetry {
+  provider: AiProviderId;
+  requests: number;
+  successes: number;
+  failures: number;
+  totalLatencyMs: number;
+  lastLatencyMs: number | null;
+  tokensUsed: number;
+  circuitOpenUntil: number | null;
+  lastErrorCode: AiErrorCode | null;
+  lastSafeError: string | null;
+  lastFailureAt: string | null;
+  lastSuccessAt: string | null;
+}
+
+const telemetryMap: Record<AiProviderId, ProviderRuntimeTelemetry> = {
+  gemini: createEmptyTelemetry('gemini'),
+  deepseek: createEmptyTelemetry('deepseek'),
+  groq: createEmptyTelemetry('groq'),
+  openai: createEmptyTelemetry('openai'),
+};
+
+function createEmptyTelemetry(provider: AiProviderId): ProviderRuntimeTelemetry {
+  return {
+    provider,
+    requests: 0,
+    successes: 0,
+    failures: 0,
+    totalLatencyMs: 0,
+    lastLatencyMs: null,
+    tokensUsed: 0,
+    circuitOpenUntil: null,
+    lastErrorCode: null,
+    lastSafeError: null,
+    lastFailureAt: null,
+    lastSuccessAt: null,
+  };
+}
+
+export function resetAllProviderCircuits(): void {
+  for (const id of ALL_AI_PROVIDERS) {
+    telemetryMap[id].circuitOpenUntil = null;
+  }
+}
+
+export function resetProviderTelemetryForTests(): void {
+  for (const id of ALL_AI_PROVIDERS) {
+    telemetryMap[id] = createEmptyTelemetry(id);
+  }
+}
+
+export function resetProviderCircuit(provider: AiProviderId): void {
+  telemetryMap[provider].circuitOpenUntil = null;
+}
+
+export function isProviderCircuitOpen(provider: AiProviderId, now = Date.now()): boolean {
+  const until = telemetryMap[provider].circuitOpenUntil;
+  if (!until) return false;
+  if (now >= until) {
+    telemetryMap[provider].circuitOpenUntil = null;
+    return false;
+  }
+  return true;
+}
+
+function recordProviderSuccess(provider: AiProviderId, latencyMs: number, tokensUsed?: number): void {
+  const entry = telemetryMap[provider];
+  entry.requests += 1;
+  entry.successes += 1;
+  entry.totalLatencyMs += latencyMs;
+  entry.lastLatencyMs = latencyMs;
+  if (typeof tokensUsed === 'number' && Number.isFinite(tokensUsed)) {
+    entry.tokensUsed += tokensUsed;
+  }
+  entry.circuitOpenUntil = null;
+  entry.lastErrorCode = null;
+  entry.lastSafeError = null;
+  entry.lastSuccessAt = new Date().toISOString();
+}
+
+function recordProviderFailure(provider: AiProviderId, err: AiProviderError, latencyMs = 0): void {
+  if (err.code === 'AI_ABORTED') return;
+  const entry = telemetryMap[provider];
+  entry.requests += 1;
+  entry.failures += 1;
+  if (latencyMs > 0) {
+    entry.totalLatencyMs += latencyMs;
+    entry.lastLatencyMs = latencyMs;
+  }
+  entry.lastErrorCode = err.code;
+  entry.lastSafeError = err.studentMessage;
+  entry.lastFailureAt = new Date().toISOString();
+
+  const cooldown = CIRCUIT_COOLDOWN_MS[err.code] || 0;
+  if (cooldown > 0) {
+    entry.circuitOpenUntil = Date.now() + cooldown;
+  }
+}
+
+export function defaultStudentSafeMessage(code: AiErrorCode): string {
+  switch (code) {
+    case 'AI_UNSUPPORTED_REGION':
+      return 'Your primary AI service is temporarily unavailable in this server region. Switching to an alternative AI service...';
+    case 'AI_INSUFFICIENT_BALANCE':
+      return 'AI service is temporarily unavailable because the configured provider has insufficient credits.';
+    case 'AI_RATE_LIMIT':
+      return 'KAMPUS AI is experiencing high demand right now. Please try again in a moment.';
+    case 'AI_TIMEOUT':
+      return 'The AI response took too long. Please try asking again cleanly.';
+    case 'AI_AUTH_ERROR':
+      return 'KAMPUS AI provider configuration needs attention. Please contact an administrator.';
+    case 'AI_NOT_CONFIGURED':
+    case 'AI_ALL_PROVIDERS_UNAVAILABLE':
+      return 'KAMPUS AI is temporarily unavailable. Please try again shortly.';
+    case 'AI_ABORTED':
+      return 'Generation stopped.';
+    default:
+      return 'KAMPUS AI is temporarily unavailable. Please try again shortly.';
+  }
+}
 
 function isConfiguredSecret(val?: string): string | null {
   const clean = (val || '').trim();
@@ -103,7 +266,8 @@ function isConfiguredSecret(val?: string): string | null {
     clean.startsWith('your_') ||
     clean === 'MY_GEMINI_API_KEY' ||
     clean === 'MY_OPENAI_API_KEY' ||
-    clean === 'MY_DEEPSEEK_API_KEY'
+    clean === 'MY_DEEPSEEK_API_KEY' ||
+    clean === 'MY_GROQ_API_KEY'
   ) {
     return null;
   }
@@ -118,13 +282,32 @@ export function getDeepSeekApiKey(): string | null {
   return isConfiguredSecret(process.env.DEEPSEEK_API_KEY);
 }
 
+export function getGroqApiKey(): string | null {
+  return isConfiguredSecret(process.env.GROQ_API_KEY);
+}
+
 export function getOpenAiApiKey(): string | null {
   return isConfiguredSecret(process.env.OPENAI_API_KEY);
 }
 
+export function isProviderConfigured(provider: AiProviderId): boolean {
+  if (provider === 'gemini') return Boolean(getGeminiApiKey());
+  if (provider === 'deepseek') return Boolean(getDeepSeekApiKey());
+  if (provider === 'groq') return Boolean(getGroqApiKey());
+  return Boolean(getOpenAiApiKey());
+}
+
+export function getProviderDisplayName(provider: AiProviderId): string {
+  if (provider === 'gemini') return 'Gemini';
+  if (provider === 'deepseek') return 'DeepSeek';
+  if (provider === 'groq') return 'Groq';
+  return 'OpenAI';
+}
+
 export function sanitizeAiErrorText(raw: string): string {
   return String(raw || '')
-    .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED_KEY]')
+    .replace(/AIza[0-9A-Za-z_-]{16,}/g, '[REDACTED_KEY]')
+    .replace(/gsk_[0-9A-Za-z_-]{12,}/g, '[REDACTED_KEY]')
     .replace(/sk-[0-9A-Za-z_-]{12,}/g, '[REDACTED_KEY]')
     .replace(/Bearer\s+[0-9A-Za-z._-]+/gi, 'Bearer [REDACTED]')
     .trim();
@@ -135,7 +318,7 @@ export function resolveConfiguredProvider(
   fallbackDefault: AiProviderId = 'gemini'
 ): AiProviderId {
   const val = String(override || '').trim().toLowerCase();
-  if (val === 'gemini' || val === 'deepseek' || val === 'openai') {
+  if (val === 'gemini' || val === 'deepseek' || val === 'groq' || val === 'openai') {
     return val;
   }
   return fallbackDefault;
@@ -147,6 +330,18 @@ export function resolveGeminiModel(preferred?: string): string {
     return DEFAULT_GEMINI_MODEL;
   }
   return candidate;
+}
+
+export function resolveDeepSeekModel(preferred?: string): string {
+  return String(preferred || process.env.DEEPSEEK_MODEL || 'deepseek-chat').trim() || 'deepseek-chat';
+}
+
+export function resolveGroqModel(preferred?: string): string {
+  return String(preferred || process.env.GROQ_MODEL || 'llama-3.3-70b-versatile').trim() || 'llama-3.3-70b-versatile';
+}
+
+export function resolveOpenAiModel(preferred?: string): string {
+  return String(preferred || process.env.OPENAI_MODEL || 'gpt-4o-mini').trim() || 'gpt-4o-mini';
 }
 
 function getGeminiCandidateModels(preferred?: string): string[] {
@@ -165,11 +360,6 @@ function isGeminiModelNotFoundError(err: unknown): boolean {
     msg.includes('is no longer available to new users') ||
     (msg.includes('models/') && msg.includes('not found'))
   );
-}
-
-export function resolveDeepSeekModel(preferred?: string): string {
-  const candidate = String(preferred || process.env.DEEPSEEK_MODEL || 'deepseek-chat').trim();
-  return candidate || 'deepseek-chat';
 }
 
 function extractDomain(urlString: string): string {
@@ -202,6 +392,7 @@ export function classifyProviderError(provider: AiProviderId, err: unknown, call
       status: 499,
       provider,
       retryable: false,
+      studentMessage: 'Generation stopped.',
     });
   }
   if (err instanceof AiProviderError) {
@@ -213,17 +404,48 @@ export function classifyProviderError(provider: AiProviderId, err: unknown, call
   const statusFromErr = Number((err as any)?.status || (err as any)?.statusCode || 0);
 
   if (
+    lower.includes('user location is not supported') ||
+    lower.includes('location is not supported') ||
+    (lower.includes('failed_precondition') && (lower.includes('location') || lower.includes('region')))
+  ) {
+    return new AiProviderError(`${provider.toUpperCase()} region restriction (400 FAILED_PRECONDITION): ${rawMsg}`, {
+      code: 'AI_UNSUPPORTED_REGION',
+      status: 503,
+      provider,
+      retryable: true,
+      studentMessage: 'Your primary AI service is unavailable in this server region.',
+    });
+  }
+
+  if (
+    statusFromErr === 402 ||
+    lower.includes('insufficient balance') ||
+    lower.includes('insufficient_quota') ||
+    lower.includes('credit balance is too low') ||
+    (lower.includes('billing') && (lower.includes('402') || lower.includes('quota') || lower.includes('limit')))
+  ) {
+    return new AiProviderError(`${provider.toUpperCase()} credit balance exhausted (402): ${rawMsg}`, {
+      code: 'AI_INSUFFICIENT_BALANCE',
+      status: 402,
+      provider,
+      retryable: true,
+      studentMessage: 'AI service is temporarily unavailable because the configured provider has insufficient credits.',
+    });
+  }
+
+  if (
     lower.includes('timeout') ||
     lower.includes('timed out') ||
     lower.includes('aborted') ||
     (err as any)?.name === 'TimeoutError' ||
     (err as any)?.name === 'AbortError'
   ) {
-    return new AiProviderError(`${provider.toUpperCase()} request timed out. Please try again.`, {
+    return new AiProviderError(`${provider.toUpperCase()} request timed out.`, {
       code: 'AI_TIMEOUT',
       status: 504,
       provider,
       retryable: true,
+      studentMessage: defaultStudentSafeMessage('AI_TIMEOUT'),
     });
   }
 
@@ -235,29 +457,30 @@ export function classifyProviderError(provider: AiProviderId, err: unknown, call
     lower.includes('incorrect api key') ||
     lower.includes('authentication') ||
     lower.includes('unauthorized') ||
-    lower.includes('401') ||
-    lower.includes('403')
+    lower.includes(' 401') ||
+    lower.includes(' 403')
   ) {
-    return new AiProviderError(`${provider.toUpperCase()} API authentication failed.`, {
+    return new AiProviderError(`${provider.toUpperCase()} authentication failed: ${rawMsg}`, {
       code: 'AI_AUTH_ERROR',
       status: 401,
       provider,
       retryable: false,
+      studentMessage: defaultStudentSafeMessage('AI_AUTH_ERROR'),
     });
   }
 
   if (
     statusFromErr === 429 ||
-    lower.includes('429') ||
+    lower.includes(' 429') ||
     lower.includes('rate limit') ||
-    lower.includes('resource_exhausted') ||
-    lower.includes('quota')
+    lower.includes('resource_exhausted')
   ) {
-    return new AiProviderError(`${provider.toUpperCase()} rate limit reached. Retrying with fallback provider.`, {
+    return new AiProviderError(`${provider.toUpperCase()} rate limit reached: ${rawMsg}`, {
       code: 'AI_RATE_LIMIT',
       status: 429,
       provider,
       retryable: true,
+      studentMessage: defaultStudentSafeMessage('AI_RATE_LIMIT'),
     });
   }
 
@@ -268,6 +491,7 @@ export function classifyProviderError(provider: AiProviderId, err: unknown, call
       status: statusFromErr >= 400 ? statusFromErr : 502,
       provider,
       retryable: true,
+      studentMessage: defaultStudentSafeMessage('AI_UPSTREAM_ERROR'),
     }
   );
 }
@@ -379,7 +603,7 @@ function extractGeminiCitations(candidate: any, text: string, webSearch: boolean
       }
     }
   }
-  if (webSearch && citations.length === 0) {
+  if (citations.length === 0 && webSearch) {
     return extractTextCitations(text);
   }
   return citations;
@@ -391,6 +615,9 @@ export async function generateWithGemini(opts: AiRouterRequest): Promise<{
   citations: AiCitation[];
   tokensUsed?: number;
 }> {
+  if (opts.signal?.aborted) {
+    throw classifyProviderError('gemini', new Error('Request aborted'), opts.signal);
+  }
   const apiKey = getGeminiApiKey();
   if (!apiKey) {
     throw new AiProviderError('GEMINI_API_KEY is not configured.', {
@@ -404,7 +631,11 @@ export async function generateWithGemini(opts: AiRouterRequest): Promise<{
   const client = new GoogleGenAI({ apiKey });
   const candidates = getGeminiCandidateModels(opts.geminiModel);
   const contents = buildGeminiContents(opts.messages, opts.attachments);
-  const config: any = { systemInstruction: opts.systemInstruction };
+  const config: any = {
+    systemInstruction: opts.systemInstruction,
+    ...(opts.signal ? { abortSignal: opts.signal } : {}),
+    ...(opts.maxTokens ? { maxOutputTokens: opts.maxTokens } : {}),
+  };
   if (opts.webSearch && !opts.jsonMode) {
     config.tools = [{ googleSearch: {} }];
   }
@@ -452,6 +683,9 @@ export async function streamWithGemini(
   citations: AiCitation[];
   tokensUsed?: number;
 }> {
+  if (opts.signal?.aborted) {
+    throw classifyProviderError('gemini', new Error('Request aborted'), opts.signal);
+  }
   const apiKey = getGeminiApiKey();
   if (!apiKey) {
     throw new AiProviderError('GEMINI_API_KEY is not configured.', {
@@ -465,7 +699,11 @@ export async function streamWithGemini(
   const client = new GoogleGenAI({ apiKey });
   const candidates = getGeminiCandidateModels(opts.geminiModel);
   const contents = buildGeminiContents(opts.messages, opts.attachments);
-  const config: any = { systemInstruction: opts.systemInstruction };
+  const config: any = {
+    systemInstruction: opts.systemInstruction,
+    ...(opts.signal ? { abortSignal: opts.signal } : {}),
+    ...(opts.maxTokens ? { maxOutputTokens: opts.maxTokens } : {}),
+  };
   if (opts.webSearch) {
     config.tools = [{ googleSearch: {} }];
   }
@@ -525,7 +763,7 @@ export async function streamWithGemini(
 }
 
 // ======================================================================
-// 2. DEEPSEEK PROVIDER (OpenAI-Compatible REST + Streaming SSE)
+// 2. OPENAI-COMPATIBLE REST & SSE CORE (DeepSeek, Groq, OpenAI)
 // ======================================================================
 
 function buildOpenAiCompatibleMessages(
@@ -534,62 +772,100 @@ function buildOpenAiCompatibleMessages(
   attachments?: AiAttachmentInput[],
   jsonMode?: boolean
 ) {
-  const sys = jsonMode
-    ? `${systemInstruction}\n\nIMPORTANT: Respond strictly with a valid JSON object matching the requested schema. Do not include markdown fences outside JSON.`
-    : systemInstruction;
-
-  const formatted: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
-    { role: 'system', content: sys },
+  const formatted: Array<{ role: 'system' | 'user' | 'assistant'; content: any }> = [
+    {
+      role: 'system',
+      content: jsonMode
+        ? `${systemInstruction}\nCRITICAL: Respond with strictly valid JSON only (no markdown fences).`
+        : systemInstruction,
+    },
   ];
 
-  for (let i = 0; i < messages.length; i++) {
-    const msg = messages[i];
-    const isLastUser = i === messages.length - 1 && msg.role === 'user';
-    let contentStr = msg.content;
+  messages.forEach((msg, idx) => {
+    const isLastUser = idx === messages.length - 1 && msg.role === 'user';
+    let textContent = msg.content;
     if (isLastUser && attachments && attachments.length > 0) {
       for (const att of attachments) {
         if (att.extractedText) {
-          contentStr += `\n\n[Attached Document: ${att.fileName}]\n${att.extractedText.slice(0, 25000)}`;
-        } else if (att.fileName) {
-          contentStr += `\n\n[Attached File: ${att.fileName} (${att.mimeType || 'binary'})]`;
+          textContent += `\n\n[Attached Document: ${att.fileName}]\n${att.extractedText.slice(0, 25000)}`;
         }
       }
     }
     formatted.push({
       role: msg.role === 'assistant' ? 'assistant' : 'user',
-      content: contentStr,
+      content: textContent,
     });
-  }
+  });
 
   return formatted;
 }
 
-export async function generateWithDeepSeek(opts: AiRouterRequest): Promise<{
+interface OpenAiCompatConfig {
+  provider: 'deepseek' | 'groq' | 'openai';
+  apiKey: string | null;
+  envHint: string;
+  baseUrl: string;
+  model: string;
+}
+
+function getOpenAiCompatConfig(
+  provider: 'deepseek' | 'groq' | 'openai',
+  opts: AiRouterRequest
+): OpenAiCompatConfig {
+  if (provider === 'deepseek') {
+    return {
+      provider,
+      apiKey: getDeepSeekApiKey(),
+      envHint: 'DEEPSEEK_API_KEY',
+      baseUrl: (process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/, ''),
+      model: resolveDeepSeekModel(opts.deepseekModel),
+    };
+  }
+  if (provider === 'groq') {
+    return {
+      provider,
+      apiKey: getGroqApiKey(),
+      envHint: 'GROQ_API_KEY',
+      baseUrl: (process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1').replace(/\/+$/, ''),
+      model: resolveGroqModel(opts.groqModel),
+    };
+  }
+  return {
+    provider,
+    apiKey: getOpenAiApiKey(),
+    envHint: 'OPENAI_API_KEY',
+    baseUrl: (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, ''),
+    model: resolveOpenAiModel(opts.openaiModel),
+  };
+}
+
+async function generateOpenAiCompatible(
+  provider: 'deepseek' | 'groq' | 'openai',
+  opts: AiRouterRequest
+): Promise<{
   content: string;
   model: string;
   citations: AiCitation[];
   tokensUsed?: number;
 }> {
-  const apiKey = getDeepSeekApiKey();
-  if (!apiKey) {
-    throw new AiProviderError('DEEPSEEK_API_KEY is not configured.', {
+  const cfg = getOpenAiCompatConfig(provider, opts);
+  if (!cfg.apiKey) {
+    throw new AiProviderError(`${cfg.envHint} is not configured.`, {
       code: 'AI_NOT_CONFIGURED',
       status: 503,
-      provider: 'deepseek',
+      provider,
       retryable: false,
     });
   }
 
-  const baseUrl = (process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/, '');
-  const model = resolveDeepSeekModel(opts.deepseekModel);
   const timeoutMs = opts.timeoutMs || Number(process.env.AI_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
   const { signal, cleanup } = buildCombinedSignal(timeoutMs, opts.signal);
 
   const payload: any = {
-    model,
+    model: cfg.model,
     messages: buildOpenAiCompatibleMessages(opts.messages, opts.systemInstruction, opts.attachments, opts.jsonMode),
     temperature: opts.jsonMode ? 0.2 : 0.7,
-    max_tokens: 4000,
+    max_tokens: opts.maxTokens || 3500,
     stream: false,
   };
   if (opts.jsonMode) {
@@ -597,11 +873,11 @@ export async function generateWithDeepSeek(opts: AiRouterRequest): Promise<{
   }
 
   try {
-    const response = await fetch(`${baseUrl}/chat/completions`, {
+    const response = await fetch(`${cfg.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
+        Authorization: `Bearer ${cfg.apiKey}`,
       },
       body: JSON.stringify(payload),
       signal,
@@ -614,9 +890,9 @@ export async function generateWithDeepSeek(opts: AiRouterRequest): Promise<{
         const parsed = JSON.parse(errText);
         msg = parsed.error?.message || parsed.message || errText;
       } catch {
-        // raw
+        // keep text
       }
-      const err: any = new Error(`DeepSeek API error (${response.status}): ${sanitizeAiErrorText(msg)}`);
+      const err: any = new Error(`${getProviderDisplayName(provider)} API error (${response.status}): ${sanitizeAiErrorText(msg)}`);
       err.status = response.status;
       throw err;
     }
@@ -624,23 +900,24 @@ export async function generateWithDeepSeek(opts: AiRouterRequest): Promise<{
     const json: any = await response.json();
     const content = String(json.choices?.[0]?.message?.content || '').trim();
     if (!content) {
-      throw new Error('DeepSeek returned an empty completion.');
+      throw new Error(`${getProviderDisplayName(provider)} returned an empty completion.`);
     }
 
     return {
       content,
-      model: String(json.model || model),
+      model: String(json.model || cfg.model),
       citations: opts.webSearch ? extractTextCitations(content) : [],
       tokensUsed: typeof json.usage?.total_tokens === 'number' ? json.usage.total_tokens : undefined,
     };
   } catch (err) {
-    throw classifyProviderError('deepseek', err, opts.signal);
+    throw classifyProviderError(provider, err, opts.signal);
   } finally {
     cleanup();
   }
 }
 
-export async function streamWithDeepSeek(
+async function streamOpenAiCompatible(
+  provider: 'deepseek' | 'groq' | 'openai',
   opts: AiRouterRequest,
   onChunk: (delta: string) => void
 ): Promise<{
@@ -649,35 +926,33 @@ export async function streamWithDeepSeek(
   citations: AiCitation[];
   tokensUsed?: number;
 }> {
-  const apiKey = getDeepSeekApiKey();
-  if (!apiKey) {
-    throw new AiProviderError('DEEPSEEK_API_KEY is not configured.', {
+  const cfg = getOpenAiCompatConfig(provider, opts);
+  if (!cfg.apiKey) {
+    throw new AiProviderError(`${cfg.envHint} is not configured.`, {
       code: 'AI_NOT_CONFIGURED',
       status: 503,
-      provider: 'deepseek',
+      provider,
       retryable: false,
     });
   }
 
-  const baseUrl = (process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/, '');
-  const model = resolveDeepSeekModel(opts.deepseekModel);
   const timeoutMs = opts.timeoutMs || Number(process.env.AI_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
   const { signal, cleanup } = buildCombinedSignal(timeoutMs, opts.signal);
 
   const payload = {
-    model,
+    model: cfg.model,
     messages: buildOpenAiCompatibleMessages(opts.messages, opts.systemInstruction, opts.attachments),
     temperature: 0.7,
-    max_tokens: 4000,
+    max_tokens: opts.maxTokens || 3500,
     stream: true,
   };
 
   try {
-    const response = await fetch(`${baseUrl}/chat/completions`, {
+    const response = await fetch(`${cfg.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
+        Authorization: `Bearer ${cfg.apiKey}`,
       },
       body: JSON.stringify(payload),
       signal,
@@ -685,7 +960,7 @@ export async function streamWithDeepSeek(
 
     if (!response.ok || !response.body) {
       const errText = await response.text().catch(() => '');
-      const err: any = new Error(`DeepSeek stream error (${response.status}): ${sanitizeAiErrorText(errText)}`);
+      const err: any = new Error(`${getProviderDisplayName(provider)} stream error (${response.status}): ${sanitizeAiErrorText(errText)}`);
       err.status = response.status || 502;
       throw err;
     }
@@ -694,25 +969,33 @@ export async function streamWithDeepSeek(
     const decoder = new TextDecoder('utf-8');
     let buffer = '';
     let fullText = '';
-    let resolvedModel = model;
+    let resolvedModel = cfg.model;
     let tokensUsed: number | undefined;
 
     while (true) {
-      const { value, done } = await reader.read();
+      const { done, value } = await reader.read();
       if (done) break;
-      if (opts.signal?.aborted) throw new Error('Request aborted');
-
       buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
 
-      for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line || !line.startsWith('data:')) continue;
-        const dataStr = line.slice(5).trim();
-        if (dataStr === '[DONE]') continue;
-        try {
-          const parsed = JSON.parse(dataStr);
+      let sepIndex = buffer.indexOf('\n\n');
+      while (sepIndex !== -1) {
+        const eventBlock = buffer.slice(0, sepIndex).trim();
+        buffer = buffer.slice(sepIndex + 2);
+        sepIndex = buffer.indexOf('\n\n');
+
+        if (!eventBlock) continue;
+        for (const line of eventBlock.split(/\r?\n/)) {
+          if (!line.startsWith('data:')) continue;
+          const raw = line.slice(5).trim();
+          if (!raw || raw === '[DONE]') continue;
+
+          let parsed: any;
+          try {
+            parsed = JSON.parse(raw);
+          } catch {
+            continue;
+          }
+
           if (parsed.model) resolvedModel = String(parsed.model);
           if (typeof parsed.usage?.total_tokens === 'number') {
             tokensUsed = parsed.usage.total_tokens;
@@ -722,15 +1005,13 @@ export async function streamWithDeepSeek(
             fullText += delta;
             onChunk(delta);
           }
-        } catch {
-          // ignore malformed partial SSE line
         }
       }
     }
 
     const trimmed = fullText.trim();
     if (!trimmed) {
-      throw new Error('DeepSeek stream ended without content.');
+      throw new Error(`${getProviderDisplayName(provider)} stream finished with empty response.`);
     }
 
     return {
@@ -740,113 +1021,106 @@ export async function streamWithDeepSeek(
       tokensUsed,
     };
   } catch (err) {
-    throw classifyProviderError('deepseek', err, opts.signal);
+    throw classifyProviderError(provider, err, opts.signal);
   } finally {
     cleanup();
   }
 }
 
-// ======================================================================
-// 3. OPTIONAL OPENAI PROVIDER (Legacy Support if OPENAI_API_KEY is set)
-// ======================================================================
+export const generateWithDeepSeek = (opts: AiRouterRequest) => generateOpenAiCompatible('deepseek', opts);
+export const streamWithDeepSeek = (opts: AiRouterRequest, onChunk: (d: string) => void) =>
+  streamOpenAiCompatible('deepseek', opts, onChunk);
 
-async function generateWithOpenAi(opts: AiRouterRequest): Promise<{
-  content: string;
-  model: string;
-  citations: AiCitation[];
-  tokensUsed?: number;
-}> {
-  const apiKey = getOpenAiApiKey();
-  if (!apiKey) {
-    throw new AiProviderError('OPENAI_API_KEY is not configured.', {
-      code: 'AI_NOT_CONFIGURED',
-      status: 503,
-      provider: 'openai',
-      retryable: false,
-    });
-  }
+export const generateWithGroq = (opts: AiRouterRequest) => generateOpenAiCompatible('groq', opts);
+export const streamWithGroq = (opts: AiRouterRequest, onChunk: (d: string) => void) =>
+  streamOpenAiCompatible('groq', opts, onChunk);
 
-  const model = opts.openaiModel || process.env.OPENAI_MODEL || 'gpt-4o-mini';
-  const timeoutMs = opts.timeoutMs || Number(process.env.AI_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
-  const { signal, cleanup } = buildCombinedSignal(timeoutMs, opts.signal);
-
-  try {
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        messages: buildOpenAiCompatibleMessages(opts.messages, opts.systemInstruction, opts.attachments, opts.jsonMode),
-        temperature: 0.7,
-        max_tokens: 4000,
-      }),
-      signal,
-    });
-
-    if (!response.ok) {
-      const errText = await response.text().catch(() => '');
-      const err: any = new Error(`OpenAI API error (${response.status}): ${sanitizeAiErrorText(errText)}`);
-      err.status = response.status;
-      throw err;
-    }
-
-    const json: any = await response.json();
-    const content = String(json.choices?.[0]?.message?.content || '').trim();
-    if (!content) throw new Error('OpenAI returned empty completion.');
-    return {
-      content,
-      model,
-      citations: opts.webSearch ? extractTextCitations(content) : [],
-      tokensUsed: json.usage?.total_tokens,
-    };
-  } catch (err) {
-    throw classifyProviderError('openai', err, opts.signal);
-  } finally {
-    cleanup();
-  }
-}
+export const generateWithOpenAi = (opts: AiRouterRequest) => generateOpenAiCompatible('openai', opts);
+export const streamWithOpenAi = (opts: AiRouterRequest, onChunk: (d: string) => void) =>
+  streamOpenAiCompatible('openai', opts, onChunk);
 
 // ======================================================================
-// 4. AI PROVIDER ROUTER (Primary -> Fallback, Bounded, Zero Infinite Retries)
+// 3. SMART MULTI-PROVIDER ROUTER + CIRCUIT BREAKER (No Infinite Retries)
 // ======================================================================
 
 export function getProviderChain(
   primaryOverride?: AiProviderId,
-  fallbackOverride?: AiProviderId
+  fallbackOverride?: AiProviderId,
+  opts?: {
+    providerPriority?: AiProviderId[];
+    enabledProviders?: Partial<Record<AiProviderId, boolean>>;
+    includeCircuitOpen?: boolean;
+  }
 ): AiProviderId[] {
-  const primary = resolveConfiguredProvider(
-    process.env.AI_PRIMARY_PROVIDER || primaryOverride,
-    'gemini'
-  );
-  const fallback = resolveConfiguredProvider(
-    process.env.AI_FALLBACK_PROVIDER || fallbackOverride,
-    'deepseek'
-  );
-
-  const isConfigured = (p: AiProviderId): boolean => {
-    if (p === 'gemini') return Boolean(getGeminiApiKey());
-    if (p === 'deepseek') return Boolean(getDeepSeekApiKey());
-    if (p === 'openai') return Boolean(getOpenAiApiKey());
-    return false;
+  const ordered: AiProviderId[] = [];
+  const pushUnique = (p?: AiProviderId) => {
+    if (p && ALL_AI_PROVIDERS.includes(p) && !ordered.includes(p)) {
+      ordered.push(p);
+    }
   };
 
-  const candidates: AiProviderId[] = [primary];
-  if (fallback !== primary) candidates.push(fallback);
-  for (const extra of ['gemini', 'deepseek', 'openai'] as AiProviderId[]) {
-    if (!candidates.includes(extra)) candidates.push(extra);
+  if (Array.isArray(opts?.providerPriority) && opts.providerPriority.length > 0) {
+    opts.providerPriority.forEach(pushUnique);
+  } else {
+    pushUnique(resolveConfiguredProvider(process.env.AI_PRIMARY_PROVIDER || primaryOverride, 'gemini'));
+    pushUnique(resolveConfiguredProvider(process.env.AI_FALLBACK_PROVIDER || fallbackOverride, 'deepseek'));
+    if (process.env.AI_TERTIARY_PROVIDER) {
+      pushUnique(resolveConfiguredProvider(process.env.AI_TERTIARY_PROVIDER, 'groq'));
+    }
   }
+  for (const extra of ALL_AI_PROVIDERS) pushUnique(extra);
 
-  return candidates.filter(isConfigured);
+  return ordered.filter((p) => {
+    if (!isProviderConfigured(p)) return false;
+    if (opts?.enabledProviders && opts.enabledProviders[p] === false) return false;
+    if (!opts?.includeCircuitOpen && isProviderCircuitOpen(p)) return false;
+    return true;
+  });
+}
+
+function buildAllUnavailableError(configuredChain: AiProviderId[], lastErr?: AiProviderError): AiProviderError {
+  const errorCodes = configuredChain
+    .map((p) => telemetryMap[p].lastErrorCode)
+    .filter((c): c is AiErrorCode => Boolean(c));
+
+  const hasCreditsError =
+    lastErr?.code === 'AI_INSUFFICIENT_BALANCE' ||
+    errorCodes.includes('AI_INSUFFICIENT_BALANCE');
+
+  const onlyRegionAndBilling =
+    errorCodes.length > 0 &&
+    errorCodes.every((c) => c === 'AI_UNSUPPORTED_REGION' || c === 'AI_INSUFFICIENT_BALANCE');
+
+  const studentMessage = hasCreditsError && (onlyRegionAndBilling || errorCodes.length <= 2)
+    ? 'AI service is temporarily unavailable because the configured provider has insufficient credits.'
+    : 'KAMPUS AI is temporarily unavailable. Please try again shortly.';
+
+  const code: AiErrorCode = lastErr?.code === 'AI_INSUFFICIENT_BALANCE'
+    ? 'AI_INSUFFICIENT_BALANCE'
+    : 'AI_ALL_PROVIDERS_UNAVAILABLE';
+
+  return new AiProviderError(
+    `All configured AI providers unavailable (${configuredChain.join(', ')}).`,
+    {
+      code,
+      status: lastErr?.status || 503,
+      provider: lastErr?.provider || 'router',
+      retryable: false,
+      studentMessage,
+    }
+  );
 }
 
 export async function routeAiGeneration(opts: AiRouterRequest): Promise<AiRouterResult> {
-  const chain = getProviderChain(opts.primaryProvider, opts.fallbackProvider);
-  if (chain.length === 0) {
+  const configuredChain = getProviderChain(opts.primaryProvider, opts.fallbackProvider, {
+    providerPriority: opts.providerPriority,
+    enabledProviders: opts.enabledProviders,
+    includeCircuitOpen: true,
+  });
+
+  if (configuredChain.length === 0) {
     throw new AiProviderError(
-      'No AI provider API keys are configured. Configure GEMINI_API_KEY or DEEPSEEK_API_KEY on the server.',
+      'No enabled AI provider API keys are configured on the server.',
       {
         code: 'AI_NOT_CONFIGURED',
         status: 503,
@@ -854,70 +1128,76 @@ export async function routeAiGeneration(opts: AiRouterRequest): Promise<AiRouter
         retryable: false,
       }
     );
+  }
+
+  const healthyChain = opts.bypassCircuitBreaker
+    ? configuredChain
+    : configuredChain.filter((p) => !isProviderCircuitOpen(p));
+
+  if (healthyChain.length === 0) {
+    throw buildAllUnavailableError(configuredChain);
   }
 
   const runOne = async (p: AiProviderId) => {
     if (p === 'gemini') return generateWithGemini(opts);
-    if (p === 'deepseek') return generateWithDeepSeek(opts);
-    return generateWithOpenAi(opts);
+    return generateOpenAiCompatible(p, opts);
   };
 
   const start = Date.now();
-  const primary = chain[0];
-  try {
-    const res = await runOne(primary);
-    return {
-      content: res.content,
-      provider: primary,
-      model: res.model,
-      fallbackUsed: false,
-      citations: res.citations,
-      tokensUsed: res.tokensUsed,
-      latencyMs: Date.now() - start,
-    };
-  } catch (err) {
-    const primaryErr = classifyProviderError(primary, err, opts.signal);
-    const fallback = chain[1];
-    if (primaryErr.code === 'AI_ABORTED' || !primaryErr.retryable || !fallback) {
-      throw primaryErr;
-    }
+  const initialProvider = healthyChain[0];
+  let lastError: AiProviderError | undefined;
 
-    console.warn(`[KAMPUS AI Router] Primary (${primary}) failed [${primaryErr.code}]; falling back once to ${fallback}.`);
+  for (let i = 0; i < healthyChain.length; i++) {
+    const provider = healthyChain[i];
+    const attemptStart = Date.now();
     try {
-      const fbRes = await runOne(fallback);
+      const res = await runOne(provider);
+      const attemptMs = Date.now() - attemptStart;
+      recordProviderSuccess(provider, attemptMs, res.tokensUsed);
       return {
-        content: fbRes.content,
-        provider: fallback,
-        model: fbRes.model,
-        fallbackUsed: true,
-        fallbackFrom: primary,
-        citations: fbRes.citations,
-        tokensUsed: fbRes.tokensUsed,
+        content: res.content,
+        provider,
+        model: res.model,
+        fallbackUsed: i > 0,
+        fallbackFrom: i > 0 ? initialProvider : undefined,
+        citations: res.citations,
+        tokensUsed: res.tokensUsed,
         latencyMs: Date.now() - start,
       };
-    } catch (fbErr) {
-      const classifiedFb = classifyProviderError(fallback, fbErr, opts.signal);
-      throw new AiProviderError(
-        `AI service unavailable. Primary (${primary}): ${primaryErr.message} Fallback (${fallback}): ${classifiedFb.message}`,
-        {
-          code: classifiedFb.code,
-          status: classifiedFb.status,
-          provider: fallback,
-          retryable: false,
-        }
-      );
+    } catch (err) {
+      const classified = classifyProviderError(provider, err, opts.signal);
+      recordProviderFailure(provider, classified, Date.now() - attemptStart);
+      lastError = classified;
+
+      if (classified.code === 'AI_ABORTED' || !classified.retryable) {
+        throw classified;
+      }
+
+      if (i + 1 < healthyChain.length) {
+        console.warn(
+          `[KAMPUS AI Router] ${provider} failed [${classified.code}]; falling back to ${healthyChain[i + 1]}.`
+        );
+      }
     }
   }
+
+  throw buildAllUnavailableError(configuredChain, lastError);
 }
 
 export async function routeAiStream(
   opts: AiRouterRequest,
-  onChunk: (delta: string) => void
+  onChunk: (delta: string) => void,
+  onStatus?: (evt: AiStreamStatusEvent) => void
 ): Promise<AiRouterResult> {
-  const chain = getProviderChain(opts.primaryProvider, opts.fallbackProvider);
-  if (chain.length === 0) {
+  const configuredChain = getProviderChain(opts.primaryProvider, opts.fallbackProvider, {
+    providerPriority: opts.providerPriority,
+    enabledProviders: opts.enabledProviders,
+    includeCircuitOpen: true,
+  });
+
+  if (configuredChain.length === 0) {
     throw new AiProviderError(
-      'No AI provider API keys are configured. Configure GEMINI_API_KEY or DEEPSEEK_API_KEY on the server.',
+      'No enabled AI provider API keys are configured on the server.',
       {
         code: 'AI_NOT_CONFIGURED',
         status: 503,
@@ -927,86 +1207,251 @@ export async function routeAiStream(
     );
   }
 
+  const healthyChain = opts.bypassCircuitBreaker
+    ? configuredChain
+    : configuredChain.filter((p) => !isProviderCircuitOpen(p));
+
+  if (healthyChain.length === 0) {
+    throw buildAllUnavailableError(configuredChain);
+  }
+
   const runStreamOne = async (p: AiProviderId, emit: (d: string) => void) => {
     if (p === 'gemini') return streamWithGemini(opts, emit);
-    if (p === 'deepseek') return streamWithDeepSeek(opts, emit);
-    const nonStream = await generateWithOpenAi(opts);
-    emit(nonStream.content);
-    return nonStream;
+    return streamOpenAiCompatible(p, opts, emit);
   };
 
   const start = Date.now();
-  const primary = chain[0];
-  let emittedPrimaryChunks = false;
+  const initialProvider = healthyChain[0];
+  let lastError: AiProviderError | undefined;
 
-  try {
-    const res = await runStreamOne(primary, (delta) => {
-      emittedPrimaryChunks = true;
-      onChunk(delta);
+  for (let i = 0; i < healthyChain.length; i++) {
+    const provider = healthyChain[i];
+    const attemptStart = Date.now();
+    let emittedChunks = false;
+
+    onStatus?.({
+      stage: i === 0 ? 'connecting' : 'switching',
+      provider,
+      fromProvider: i > 0 ? healthyChain[i - 1] : undefined,
+      message: i === 0
+        ? `Connecting to ${getProviderDisplayName(provider)}...`
+        : 'Switching AI provider...',
     });
-    return {
-      content: res.content,
-      provider: primary,
-      model: res.model,
-      fallbackUsed: false,
-      citations: res.citations,
-      tokensUsed: res.tokensUsed,
-      latencyMs: Date.now() - start,
-    };
-  } catch (err) {
-    const primaryErr = classifyProviderError(primary, err, opts.signal);
-    const fallback = chain[1];
-    // Never splice partial primary stream into a fallback stream mid-response
-    if (emittedPrimaryChunks || primaryErr.code === 'AI_ABORTED' || !primaryErr.retryable || !fallback) {
-      throw primaryErr;
-    }
 
-    console.warn(`[KAMPUS AI Stream Router] Primary (${primary}) failed before first chunk [${primaryErr.code}]; streaming with ${fallback}.`);
     try {
-      const fbRes = await runStreamOne(fallback, onChunk);
+      const res = await runStreamOne(provider, (delta) => {
+        if (!emittedChunks) {
+          emittedChunks = true;
+          onStatus?.({
+            stage: 'streaming',
+            provider,
+            message: `${getProviderDisplayName(provider)} is responding...`,
+          });
+        }
+        onChunk(delta);
+      });
+
+      const attemptMs = Date.now() - attemptStart;
+      recordProviderSuccess(provider, attemptMs, res.tokensUsed);
       return {
-        content: fbRes.content,
-        provider: fallback,
-        model: fbRes.model,
-        fallbackUsed: true,
-        fallbackFrom: primary,
-        citations: fbRes.citations,
-        tokensUsed: fbRes.tokensUsed,
+        content: res.content,
+        provider,
+        model: res.model,
+        fallbackUsed: i > 0,
+        fallbackFrom: i > 0 ? initialProvider : undefined,
+        citations: res.citations,
+        tokensUsed: res.tokensUsed,
         latencyMs: Date.now() - start,
       };
-    } catch (fbErr) {
-      const classifiedFb = classifyProviderError(fallback, fbErr, opts.signal);
-      throw new AiProviderError(
-        `AI stream unavailable. Primary (${primary}): ${primaryErr.message} Fallback (${fallback}): ${classifiedFb.message}`,
-        {
-          code: classifiedFb.code,
-          status: classifiedFb.status,
-          provider: fallback,
-          retryable: false,
-        }
-      );
+    } catch (err) {
+      const classified = classifyProviderError(provider, err, opts.signal);
+      recordProviderFailure(provider, classified, Date.now() - attemptStart);
+      lastError = classified;
+
+      // Never splice partial primary stream into a fallback stream mid-response
+      if (emittedChunks || classified.code === 'AI_ABORTED' || !classified.retryable) {
+        throw classified;
+      }
+
+      if (i + 1 < healthyChain.length) {
+        console.warn(
+          `[KAMPUS AI Stream Router] ${provider} failed before first chunk [${classified.code}]; switching to ${healthyChain[i + 1]}.`
+        );
+        onStatus?.({
+          stage: 'switching',
+          provider: healthyChain[i + 1],
+          fromProvider: provider,
+          message: 'Your primary AI service is temporarily unavailable. Connecting to an alternative AI service...',
+        });
+      }
     }
+  }
+
+  throw buildAllUnavailableError(configuredChain, lastError);
+}
+
+// ======================================================================
+// 4. DIAGNOSTICS & REAL PROVIDER CONNECTIVITY TEST
+// ======================================================================
+
+export async function testProviderConnection(
+  provider: AiProviderId,
+  modelOverride?: string
+): Promise<{
+  ok: boolean;
+  provider: AiProviderId;
+  model: string;
+  status: 'healthy' | 'degraded' | 'unavailable' | 'unconfigured';
+  latencyMs: number;
+  errorCode?: AiErrorCode;
+  safeMessage: string;
+}> {
+  const model =
+    provider === 'gemini'
+      ? resolveGeminiModel(modelOverride)
+      : provider === 'deepseek'
+        ? resolveDeepSeekModel(modelOverride)
+        : provider === 'groq'
+          ? resolveGroqModel(modelOverride)
+          : resolveOpenAiModel(modelOverride);
+
+  if (!isProviderConfigured(provider)) {
+    return {
+      ok: false,
+      provider,
+      model,
+      status: 'unconfigured',
+      latencyMs: 0,
+      errorCode: 'AI_NOT_CONFIGURED',
+      safeMessage: `${getProviderDisplayName(provider)} API key is not configured on the server.`,
+    };
+  }
+
+  resetProviderCircuit(provider);
+  const start = Date.now();
+  try {
+    const req: AiRouterRequest = {
+      messages: [{ role: 'user', content: 'Reply with the single word OK.' }],
+      systemInstruction: 'Reply concisely with OK.',
+      timeoutMs: 12000,
+      maxTokens: 16,
+      geminiModel: provider === 'gemini' ? model : undefined,
+      deepseekModel: provider === 'deepseek' ? model : undefined,
+      groqModel: provider === 'groq' ? model : undefined,
+      openaiModel: provider === 'openai' ? model : undefined,
+    };
+
+    const res =
+      provider === 'gemini'
+        ? await generateWithGemini(req)
+        : await generateOpenAiCompatible(provider, req);
+
+    const latencyMs = Date.now() - start;
+    recordProviderSuccess(provider, latencyMs, res.tokensUsed);
+    return {
+      ok: true,
+      provider,
+      model: res.model,
+      status: 'healthy',
+      latencyMs,
+      safeMessage: `${getProviderDisplayName(provider)} connected (${res.model}) in ${latencyMs}ms.`,
+    };
+  } catch (err) {
+    const latencyMs = Date.now() - start;
+    const classified = classifyProviderError(provider, err);
+    recordProviderFailure(provider, classified, latencyMs);
+    return {
+      ok: false,
+      provider,
+      model,
+      status: classified.code === 'AI_RATE_LIMIT' ? 'degraded' : 'unavailable',
+      latencyMs,
+      errorCode: classified.code,
+      safeMessage: classified.studentMessage,
+    };
   }
 }
 
-export function getAiRouterDiagnostics() {
-  const geminiConfigured = Boolean(getGeminiApiKey());
-  const deepseekConfigured = Boolean(getDeepSeekApiKey());
-  const openaiConfigured = Boolean(getOpenAiApiKey());
-  const primaryProvider = resolveConfiguredProvider(process.env.AI_PRIMARY_PROVIDER, 'gemini');
-  const fallbackProvider = resolveConfiguredProvider(process.env.AI_FALLBACK_PROVIDER, 'deepseek');
+export function getAiRouterDiagnostics(opts?: {
+  enabledProviders?: Partial<Record<AiProviderId, boolean>>;
+  providerPriority?: AiProviderId[];
+  models?: Partial<Record<AiProviderId, string>>;
+}) {
+  const configuredPriority = getProviderChain(undefined, undefined, {
+    providerPriority: opts?.providerPriority,
+    enabledProviders: opts?.enabledProviders,
+    includeCircuitOpen: true,
+  });
+  const operationalChain = getProviderChain(undefined, undefined, {
+    providerPriority: opts?.providerPriority,
+    enabledProviders: opts?.enabledProviders,
+    includeCircuitOpen: false,
+  });
+
+  const primaryProvider = operationalChain[0] || configuredPriority[0] || resolveConfiguredProvider(process.env.AI_PRIMARY_PROVIDER, 'gemini');
+  const fallbackProvider = operationalChain[1] || configuredPriority[1] || resolveConfiguredProvider(process.env.AI_FALLBACK_PROVIDER, 'deepseek');
+
+  const providerDetails = (id: AiProviderId) => {
+    const configured = isProviderConfigured(id);
+    const enabled = opts?.enabledProviders ? opts.enabledProviders[id] !== false : true;
+    const open = isProviderCircuitOpen(id);
+    const t = telemetryMap[id];
+    const model =
+      id === 'gemini'
+        ? resolveGeminiModel(opts?.models?.gemini)
+        : id === 'deepseek'
+          ? resolveDeepSeekModel(opts?.models?.deepseek)
+          : id === 'groq'
+            ? resolveGroqModel(opts?.models?.groq)
+            : resolveOpenAiModel(opts?.models?.openai);
+
+    const status = !configured
+      ? 'unconfigured'
+      : !enabled
+        ? 'disabled'
+        : open
+          ? t.lastErrorCode === 'AI_RATE_LIMIT'
+            ? 'degraded'
+            : 'unavailable'
+          : 'healthy';
+
+    return {
+      id,
+      name: getProviderDisplayName(id),
+      configured,
+      enabled,
+      operational: configured && enabled && !open,
+      circuitOpen: open,
+      circuitOpenUntil: t.circuitOpenUntil ? new Date(t.circuitOpenUntil).toISOString() : null,
+      status,
+      model,
+      stats: {
+        requests: t.requests,
+        successes: t.successes,
+        failures: t.failures,
+        avgLatencyMs: t.requests > 0 ? Math.round(t.totalLatencyMs / t.requests) : null,
+        lastLatencyMs: t.lastLatencyMs,
+        tokensUsed: t.tokensUsed,
+      },
+      lastErrorCode: t.lastErrorCode,
+      lastSafeError: t.lastSafeError,
+      lastFailureAt: t.lastFailureAt,
+      lastSuccessAt: t.lastSuccessAt,
+    };
+  };
 
   return {
     primaryProvider,
     fallbackProvider,
-    fallbackEnabled:
-      (primaryProvider === 'gemini' && deepseekConfigured) ||
-      (primaryProvider === 'deepseek' && geminiConfigured) ||
-      (geminiConfigured && deepseekConfigured),
+    operationalCount: operationalChain.length,
+    configuredCount: configuredPriority.length,
+    fallbackEnabled: operationalChain.length > 1 || configuredPriority.length > 1,
+    priorityOrder: opts?.providerPriority || [...ALL_AI_PROVIDERS],
     providers: {
-      gemini: { configured: geminiConfigured, model: resolveGeminiModel() },
-      deepseek: { configured: deepseekConfigured, model: resolveDeepSeekModel() },
-      openai: { configured: openaiConfigured, model: process.env.OPENAI_MODEL || 'gpt-4o-mini' },
+      gemini: providerDetails('gemini'),
+      deepseek: providerDetails('deepseek'),
+      groq: providerDetails('groq'),
+      openai: providerDetails('openai'),
     },
   };
 }

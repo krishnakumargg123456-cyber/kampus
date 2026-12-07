@@ -27,8 +27,11 @@ export const AdminSecurityHealthBackupView: React.FC<{
   const [retention, setRetention] = useState<{ auditLogDays: number; resolvedTicketDays: number; backupRetentionCount: number } | null>(null);
   const [deletionRequests, setDeletionRequests] = useState<any[]>([]);
 
-  // Integrations
+  // Integrations & AI Router Controls
   const [integrations, setIntegrations] = useState<IntegrationStatusItem[]>([]);
+  const [aiRouterSnapshot, setAiRouterSnapshot] = useState<any>(null);
+  const [aiModelEdits, setAiModelEdits] = useState<Record<string, string>>({});
+  const [testingProviderId, setTestingProviderId] = useState<string | null>(null);
 
   // Audit
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
@@ -50,8 +53,20 @@ export const AdminSecurityHealthBackupView: React.FC<{
         setDeletionRequests(res.deletionRequests || []);
         setHealth(res.health || null);
       } else if (mode === 'integrations') {
-        const res = await adminFetch<{ integrations: IntegrationStatusItem[] }>('/api/admin/integrations');
-        setIntegrations(res.integrations || []);
+        const [intRes, aiRes] = await Promise.all([
+          adminFetch<{ integrations: IntegrationStatusItem[] }>('/api/admin/integrations'),
+          adminFetch<any>('/api/admin/ai/providers').catch(() => null),
+        ]);
+        setIntegrations(intRes.integrations || []);
+        if (aiRes?.settings) {
+          setAiRouterSnapshot(aiRes);
+          setAiModelEdits({
+            gemini: aiRes.settings.geminiModel || 'gemini-3.5-flash-lite',
+            deepseek: aiRes.settings.deepseekModel || 'deepseek-chat',
+            groq: aiRes.settings.groqModel || 'llama-3.3-70b-versatile',
+            openai: aiRes.settings.openaiModel || 'gpt-4o-mini',
+          });
+        }
       } else {
         const res = await adminFetch<{ logs: AuditLogEntry[] }>('/api/admin/audit-logs');
         setLogs(res.logs || []);
@@ -106,6 +121,57 @@ export const AdminSecurityHealthBackupView: React.FC<{
     } catch (e) {
       setNotice({ kind: 'error', message: e instanceof Error ? e.message : 'Integration check failed.' });
     }
+  };
+
+  const patchAiProviders = async (patch: Record<string, any>, message = 'AI provider settings updated.') => {
+    try {
+      const res = await adminFetch<any>('/api/admin/ai/providers', {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      });
+      setAiRouterSnapshot(res);
+      setNotice({ kind: 'success', message });
+    } catch (e) {
+      setNotice({ kind: 'error', message: e instanceof Error ? e.message : 'Failed to update AI settings.' });
+    }
+  };
+
+  const testAiProvider = async (providerId: string) => {
+    setTestingProviderId(providerId);
+    try {
+      const res = await adminFetch<any>(`/api/admin/ai/providers/${providerId}/test`, {
+        method: 'POST',
+        body: JSON.stringify({ model: aiModelEdits[providerId] }),
+      });
+      if (res.snapshot) setAiRouterSnapshot(res.snapshot);
+      setNotice({
+        kind: res.check?.ok ? 'success' : 'error',
+        message: res.check?.safeMessage || 'Provider connectivity test finished.',
+      });
+    } catch (e) {
+      setNotice({ kind: 'error', message: e instanceof Error ? e.message : 'Provider test failed.' });
+    } finally {
+      setTestingProviderId(null);
+    }
+  };
+
+  const resetAiCircuits = async () => {
+    try {
+      const res = await adminFetch<any>('/api/admin/ai/providers/reset-circuit', { method: 'POST', body: JSON.stringify({}) });
+      setAiRouterSnapshot(res);
+      setNotice({ kind: 'success', message: 'All AI provider circuit breakers reset.' });
+    } catch (e) {
+      setNotice({ kind: 'error', message: e instanceof Error ? e.message : 'Unable to reset circuits.' });
+    }
+  };
+
+  const moveAiPriority = (providerId: string, dir: -1 | 1) => {
+    const order: string[] = [...(aiRouterSnapshot?.settings?.providerPriority || ['gemini', 'deepseek', 'groq', 'openai'])];
+    const idx = order.indexOf(providerId);
+    const nextIdx = idx + dir;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= order.length) return;
+    [order[idx], order[nextIdx]] = [order[nextIdx], order[idx]];
+    void patchAiProviders({ providerPriority: order }, `Updated AI provider priority: ${order.join(' → ')}`);
   };
 
   if (mode === 'security') {
@@ -321,6 +387,168 @@ export const AdminSecurityHealthBackupView: React.FC<{
         </div>
 
         <AdminFeedbackBanner notice={notice} onDismiss={() => setNotice(null)} />
+
+        {aiRouterSnapshot?.settings && aiRouterSnapshot?.diagnostics && (
+          <AdminCard
+            title="KAMPUS AI Multi-Provider Router & Health"
+            subtitle="Configure priority order, enable/disable providers, select models, inspect health/usage stats, and test live connectivity. Secrets are never exposed."
+            action={
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void patchAiProviders(
+                      { aiEnabled: !aiRouterSnapshot.settings.aiEnabled },
+                      aiRouterSnapshot.settings.aiEnabled ? 'KAMPUS AI paused.' : 'KAMPUS AI enabled.'
+                    )
+                  }
+                  className={`px-3 py-1.5 rounded-lg font-semibold border ${
+                    aiRouterSnapshot.settings.aiEnabled
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      : 'bg-rose-50 border-rose-200 text-rose-700'
+                  }`}
+                >
+                  {aiRouterSnapshot.settings.aiEnabled ? 'AI Enabled' : 'AI Disabled'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void resetAiCircuits()}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Reset Circuits</span>
+                </button>
+              </div>
+            }
+          >
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {(aiRouterSnapshot.settings.providerPriority || ['gemini', 'deepseek', 'groq', 'openai']).map(
+                (pid: string, idx: number, arr: string[]) => {
+                  const p = aiRouterSnapshot.diagnostics.providers?.[pid];
+                  if (!p) return null;
+                  const modelKey = `${pid}Model`;
+                  return (
+                    <div
+                      key={pid}
+                      className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 space-y-3 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="px-2 py-0.5 rounded bg-slate-900 text-white text-[10px] font-bold">
+                            #{idx + 1}
+                          </span>
+                          <span className="font-bold text-slate-900 dark:text-slate-100">{p.name}</span>
+                        </div>
+                        <StatusLabel
+                          status={
+                            p.status === 'healthy'
+                              ? 'Connected'
+                              : p.status === 'degraded'
+                                ? 'Degraded'
+                                : p.status === 'disabled'
+                                  ? 'Disabled'
+                                  : p.configured
+                                    ? 'Degraded'
+                                    : 'Not Configured'
+                          }
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 text-[11px] bg-white dark:bg-slate-900 p-2 rounded-lg border border-slate-200/70 dark:border-slate-800">
+                        <div>
+                          <div className="text-slate-400">Requests</div>
+                          <div className="font-bold">
+                            {p.stats?.requests ?? 0} ({p.stats?.successes ?? 0} ok / {p.stats?.failures ?? 0} err)
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-slate-400">Avg Latency</div>
+                          <div className="font-bold">{p.stats?.avgLatencyMs ? `${p.stats.avgLatencyMs}ms` : '—'}</div>
+                        </div>
+                        <div>
+                          <div className="text-slate-400">Tokens</div>
+                          <div className="font-bold">{p.stats?.tokensUsed ?? 0}</div>
+                        </div>
+                      </div>
+
+                      {p.lastSafeError && (
+                        <div className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800">
+                          {p.lastErrorCode ? `[${p.lastErrorCode}] ` : ''}
+                          {p.lastSafeError}
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={aiModelEdits[pid] ?? p.model}
+                          onChange={(e) => setAiModelEdits((prev) => ({ ...prev, [pid]: e.target.value }))}
+                          className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono"
+                          aria-label={`${p.name} Model`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void patchAiProviders({ [modelKey]: aiModelEdits[pid] || p.model }, `${p.name} model saved.`)}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold hover:bg-white dark:hover:bg-slate-800"
+                        >
+                          Save
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => moveAiPriority(pid, -1)}
+                            className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 disabled:opacity-40"
+                            title="Move higher priority"
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === arr.length - 1}
+                            onClick={() => moveAiPriority(pid, 1)}
+                            className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 disabled:opacity-40"
+                            title="Move lower priority"
+                          >
+                            ↓
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void patchAiProviders(
+                                { enabledProviders: { [pid]: !p.enabled } },
+                                `${p.name} ${p.enabled ? 'disabled' : 'enabled'}.`
+                              )
+                            }
+                            className={`px-2.5 py-1 rounded font-semibold border ${
+                              p.enabled
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                : 'border-slate-200 bg-white text-slate-600'
+                            }`}
+                          >
+                            {p.enabled ? 'Enabled' : 'Disabled'}
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={testingProviderId === pid}
+                          onClick={() => void testAiProvider(pid)}
+                          className="px-3 py-1 rounded-lg bg-slate-900 text-white font-semibold hover:bg-slate-800 disabled:opacity-50"
+                        >
+                          {testingProviderId === pid ? 'Testing...' : 'Test Connection'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
+              )}
+            </div>
+          </AdminCard>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {integrations.map((intItem) => (
