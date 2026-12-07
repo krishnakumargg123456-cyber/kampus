@@ -49,7 +49,7 @@ import { registerStudentToolkitBackend } from './server/studentToolkitBackend.ts
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const DEFAULT_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const DEFAULT_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
 function stripJsonFences(raw: string): string {

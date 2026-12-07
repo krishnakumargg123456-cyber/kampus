@@ -30757,6 +30757,7 @@ var AiProviderError = class extends Error {
     this.retryable = opts.retryable;
   }
 };
+var DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 var DEFAULT_TIMEOUT_MS = 25e3;
 function isConfiguredSecret(val) {
   const clean = (val || "").trim();
@@ -30785,11 +30786,21 @@ function resolveConfiguredProvider(override, fallbackDefault = "gemini") {
   return fallbackDefault;
 }
 function resolveGeminiModel(preferred) {
-  const candidate = String(preferred || process.env.GEMINI_MODEL || "gemini-2.5-flash").trim();
+  const candidate = String(preferred || process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
   if (!candidate || candidate === "gemini-4-hydrogen") {
-    return "gemini-2.5-flash";
+    return DEFAULT_GEMINI_MODEL;
   }
   return candidate;
+}
+function getGeminiCandidateModels(preferred) {
+  const primary = resolveGeminiModel(preferred);
+  const alt = primary === DEFAULT_GEMINI_MODEL ? "gemini-2.5-flash" : DEFAULT_GEMINI_MODEL;
+  return [primary, alt];
+}
+function isGeminiModelNotFoundError(err) {
+  const status = Number(err?.status || err?.statusCode || 0);
+  const msg = String(err instanceof Error ? err.message : err).toLowerCase();
+  return status === 404 || msg.includes('"code":404') || msg.includes('"status":"not_found"') || msg.includes("is no longer available to new users") || msg.includes("models/") && msg.includes("not found");
 }
 function resolveDeepSeekModel(preferred) {
   const candidate = String(preferred || process.env.DEEPSEEK_MODEL || "deepseek-chat").trim();
@@ -30976,7 +30987,7 @@ async function generateWithGemini(opts) {
     });
   }
   const client = new GoogleGenAI2({ apiKey });
-  const model = resolveGeminiModel(opts.geminiModel);
+  const candidates = getGeminiCandidateModels(opts.geminiModel);
   const contents = buildGeminiContents(opts.messages, opts.attachments);
   const config = { systemInstruction: opts.systemInstruction };
   if (opts.webSearch && !opts.jsonMode) {
@@ -30989,23 +31000,31 @@ async function generateWithGemini(opts) {
     }
   }
   const timeoutMs = opts.timeoutMs || Number(process.env.AI_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
-  try {
-    const response = await withTimeoutPromise(
-      client.models.generateContent({ model, contents, config }),
-      timeoutMs,
-      opts.signal
-    );
-    const text = response.text?.trim() || "";
-    if (!text) {
-      throw new Error("Gemini returned an empty response.");
+  for (let i = 0; i < candidates.length; i++) {
+    const model = candidates[i];
+    try {
+      const response = await withTimeoutPromise(
+        client.models.generateContent({ model, contents, config }),
+        timeoutMs,
+        opts.signal
+      );
+      const text = response.text?.trim() || "";
+      if (!text) {
+        throw new Error("Gemini returned an empty response.");
+      }
+      const candidate = response.candidates?.[0];
+      const citations = extractGeminiCitations(candidate, text, Boolean(opts.webSearch));
+      const tokensUsed = response.usageMetadata?.totalTokenCount;
+      return { content: text, model, citations, tokensUsed };
+    } catch (err) {
+      if (i + 1 < candidates.length && !opts.signal?.aborted && isGeminiModelNotFoundError(err)) {
+        console.warn(`[KAMPUS AI] Gemini model "${model}" returned 404 NOT_FOUND; retrying once with "${candidates[i + 1]}".`);
+        continue;
+      }
+      throw classifyProviderError("gemini", err, opts.signal);
     }
-    const candidate = response.candidates?.[0];
-    const citations = extractGeminiCitations(candidate, text, Boolean(opts.webSearch));
-    const tokensUsed = response.usageMetadata?.totalTokenCount;
-    return { content: text, model, citations, tokensUsed };
-  } catch (err) {
-    throw classifyProviderError("gemini", err, opts.signal);
   }
+  throw classifyProviderError("gemini", new Error("No supported Gemini model succeeded."), opts.signal);
 }
 async function streamWithGemini(opts, onChunk) {
   const apiKey = getGeminiApiKey();
@@ -31018,51 +31037,61 @@ async function streamWithGemini(opts, onChunk) {
     });
   }
   const client = new GoogleGenAI2({ apiKey });
-  const model = resolveGeminiModel(opts.geminiModel);
+  const candidates = getGeminiCandidateModels(opts.geminiModel);
   const contents = buildGeminiContents(opts.messages, opts.attachments);
   const config = { systemInstruction: opts.systemInstruction };
   if (opts.webSearch) {
     config.tools = [{ googleSearch: {} }];
   }
   const timeoutMs = opts.timeoutMs || Number(process.env.AI_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
-  try {
-    const stream = await withTimeoutPromise(
-      client.models.generateContentStream({ model, contents, config }),
-      timeoutMs,
-      opts.signal
-    );
-    let fullText = "";
-    let lastCandidate = null;
-    let tokensUsed;
-    for await (const chunk of stream) {
-      if (opts.signal?.aborted) {
-        throw new Error("Request aborted");
+  for (let i = 0; i < candidates.length; i++) {
+    const model = candidates[i];
+    let emittedChunks = false;
+    try {
+      const stream = await withTimeoutPromise(
+        client.models.generateContentStream({ model, contents, config }),
+        timeoutMs,
+        opts.signal
+      );
+      let fullText = "";
+      let lastCandidate = null;
+      let tokensUsed;
+      for await (const chunk of stream) {
+        if (opts.signal?.aborted) {
+          throw new Error("Request aborted");
+        }
+        const delta = typeof chunk.text === "string" ? chunk.text : "";
+        if (delta) {
+          emittedChunks = true;
+          fullText += delta;
+          onChunk(delta);
+        }
+        if (chunk.candidates?.[0]) {
+          lastCandidate = chunk.candidates[0];
+        }
+        if (chunk.usageMetadata?.totalTokenCount) {
+          tokensUsed = chunk.usageMetadata.totalTokenCount;
+        }
       }
-      const delta = typeof chunk.text === "string" ? chunk.text : "";
-      if (delta) {
-        fullText += delta;
-        onChunk(delta);
+      const trimmed = fullText.trim();
+      if (!trimmed) {
+        throw new Error("Gemini stream completed without output.");
       }
-      if (chunk.candidates?.[0]) {
-        lastCandidate = chunk.candidates[0];
+      return {
+        content: trimmed,
+        model,
+        citations: extractGeminiCitations(lastCandidate, trimmed, Boolean(opts.webSearch)),
+        tokensUsed
+      };
+    } catch (err) {
+      if (!emittedChunks && i + 1 < candidates.length && !opts.signal?.aborted && isGeminiModelNotFoundError(err)) {
+        console.warn(`[KAMPUS AI] Gemini stream model "${model}" returned 404 NOT_FOUND; retrying once with "${candidates[i + 1]}".`);
+        continue;
       }
-      if (chunk.usageMetadata?.totalTokenCount) {
-        tokensUsed = chunk.usageMetadata.totalTokenCount;
-      }
+      throw classifyProviderError("gemini", err, opts.signal);
     }
-    const trimmed = fullText.trim();
-    if (!trimmed) {
-      throw new Error("Gemini stream completed without output.");
-    }
-    return {
-      content: trimmed,
-      model,
-      citations: extractGeminiCitations(lastCandidate, trimmed, Boolean(opts.webSearch)),
-      tokensUsed
-    };
-  } catch (err) {
-    throw classifyProviderError("gemini", err, opts.signal);
   }
+  throw classifyProviderError("gemini", new Error("No supported Gemini stream model succeeded."), opts.signal);
 }
 function buildOpenAiCompatibleMessages(messages, systemInstruction, attachments, jsonMode) {
   const sys = jsonMode ? `${systemInstruction}
@@ -31509,7 +31538,7 @@ function loadAiDatabase() {
           defaultProvider: process.env.AI_PRIMARY_PROVIDER ? resolveConfiguredProvider(process.env.AI_PRIMARY_PROVIDER, "gemini") : resolveConfiguredProvider(parsed.settings?.defaultProvider, "gemini"),
           fallbackProvider: process.env.AI_FALLBACK_PROVIDER ? resolveConfiguredProvider(process.env.AI_FALLBACK_PROVIDER, "deepseek") : resolveConfiguredProvider(parsed.settings?.fallbackProvider, "deepseek"),
           openaiModel: parsed.settings?.openaiModel || base.settings.openaiModel,
-          geminiModel: resolveGeminiModel(parsed.settings?.geminiModel),
+          geminiModel: process.env.GEMINI_MODEL ? resolveGeminiModel(process.env.GEMINI_MODEL) : resolveGeminiModel(parsed.settings?.geminiModel === "gemini-2.5-flash" ? void 0 : parsed.settings?.geminiModel),
           deepseekModel: resolveDeepSeekModel(parsed.settings?.deepseekModel),
           webSearchEnabled: parsed.settings?.webSearchEnabled ?? true,
           studyModeEnabled: parsed.settings?.studyModeEnabled ?? true,
@@ -33690,7 +33719,7 @@ function registerStudentToolkitBackend(app) {
 // server.ts
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path27.dirname(__filename);
-var DEFAULT_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+var DEFAULT_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 var MAX_UPLOAD_BYTES9 = 10 * 1024 * 1024;
 function stripJsonFences(raw) {
   return raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();

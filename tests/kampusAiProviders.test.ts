@@ -56,7 +56,7 @@ async function runTests() {
     process.env.DEEPSEEK_API_KEY = 'sk-test-fake-deepseek-key-12345678901234567890';
     process.env.AI_PRIMARY_PROVIDER = 'gemini';
     process.env.AI_FALLBACK_PROVIDER = 'deepseek';
-    process.env.GEMINI_MODEL = 'gemini-2.5-flash';
+    process.env.GEMINI_MODEL = 'gemini-3.5-flash-lite';
     process.env.DEEPSEEK_MODEL = 'deepseek-chat';
     process.env.STRICT_AUTH = 'false';
 
@@ -100,12 +100,46 @@ async function runTests() {
       systemInstruction: 'You are KAMPUS AI.',
     });
     assert.equal(geminiDirect.provider, 'gemini');
-    assert.equal(geminiDirect.model, 'gemini-2.5-flash');
+    assert.equal(geminiDirect.model, 'gemini-3.5-flash-lite');
     assert.equal(geminiDirect.fallbackUsed, false);
     assert.ok(geminiDirect.content.includes('O(log n)'));
     assert.equal(capturedGeminiBody.contents.length, 3);
     assert.equal(capturedGeminiBody.contents[1].role, 'model');
     console.log('[PASS] Gemini primary generation & multi-turn conversation context');
+
+    // 2b. Deprecated Gemini 404 model fallback to gemini-3.5-flash-lite
+    const modelUrlsCalled: string[] = [];
+    globalThis.fetch = async (input: any) => {
+      const url = typeof input === 'string' ? input : input?.url || '';
+      modelUrlsCalled.push(url);
+      if (url.includes('gemini-2.5-flash')) {
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: 404,
+              message: 'This model models/gemini-2.5-flash is no longer available to new users.',
+              status: 'NOT_FOUND',
+            },
+          }),
+          { status: 404, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'Upgraded model OK' }] } }],
+          usageMetadata: { totalTokenCount: 15 },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+    const modelRecovery = await generateWithGemini({
+      messages: [{ role: 'user', content: 'Test model fallback' }],
+      systemInstruction: 'System',
+      geminiModel: 'gemini-2.5-flash',
+    });
+    assert.equal(modelRecovery.model, 'gemini-3.5-flash-lite');
+    assert.equal(modelUrlsCalled.length, 2);
+    console.log('[PASS] Deprecated Gemini 404 model automatically recovers with gemini-3.5-flash-lite');
 
     // 3. DeepSeek Direct + SSE Streaming
     let capturedDeepSeekStreamBody: any = null;

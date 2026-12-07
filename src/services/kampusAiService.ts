@@ -61,7 +61,7 @@ export async function fetchAiStatus(): Promise<AiServiceStatus> {
   } catch {
     return {
       available: false,
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       provider: 'gemini',
       maxUploadBytes: 10 * 1024 * 1024,
       supportedFormats: ['.pdf', '.docx', '.pptx', '.txt', '.png', '.jpg', '.jpeg', '.webp'],
@@ -285,7 +285,7 @@ export async function streamAiChatMessage(params: {
     return {
       reply: donePayload.content || accumulated,
       content: donePayload.content || accumulated,
-      model: donePayload.model || 'gemini-2.5-flash',
+      model: donePayload.model || 'gemini-3.5-flash-lite',
       provider: donePayload.provider || 'gemini',
       fallbackUsed: Boolean(donePayload.fallbackUsed),
       citations: donePayload.citations || citations,
@@ -300,7 +300,7 @@ export async function streamAiChatMessage(params: {
   return {
     reply: accumulated,
     content: accumulated,
-    model: 'gemini-2.5-flash',
+    model: 'gemini-3.5-flash-lite',
     provider: 'gemini',
     citations,
   };

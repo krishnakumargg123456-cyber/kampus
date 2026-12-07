@@ -139,7 +139,9 @@ function loadAiDatabase(): AiDatabase {
             ? resolveConfiguredProvider(process.env.AI_FALLBACK_PROVIDER, 'deepseek')
             : resolveConfiguredProvider(parsed.settings?.fallbackProvider, 'deepseek'),
           openaiModel: parsed.settings?.openaiModel || base.settings.openaiModel,
-          geminiModel: resolveGeminiModel(parsed.settings?.geminiModel),
+          geminiModel: process.env.GEMINI_MODEL
+            ? resolveGeminiModel(process.env.GEMINI_MODEL)
+            : resolveGeminiModel(parsed.settings?.geminiModel === 'gemini-2.5-flash' ? undefined : parsed.settings?.geminiModel),
           deepseekModel: resolveDeepSeekModel(parsed.settings?.deepseekModel),
           webSearchEnabled: parsed.settings?.webSearchEnabled ?? true,
           studyModeEnabled: parsed.settings?.studyModeEnabled ?? true,
