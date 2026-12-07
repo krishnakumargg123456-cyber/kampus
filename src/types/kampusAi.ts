@@ -26,6 +26,14 @@ export interface AiServiceStatus {
   available: boolean;
   model: string;
   provider: string;
+  primaryProvider?: string;
+  fallbackProvider?: string;
+  fallbackEnabled?: boolean;
+  userQuota?: {
+    requestsToday: number;
+    dailyLimit: number;
+    remaining: number;
+  };
   maxUploadBytes: number;
   supportedFormats: string[];
   message: string;

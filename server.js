@@ -6,7 +6,7 @@ import { createServer as createHttpServer } from "http";
 import path27 from "path";
 import fs15 from "fs";
 import { fileURLToPath } from "url";
-import { GoogleGenAI as GoogleGenAI3, Type } from "@google/genai";
+import { Type } from "@google/genai";
 
 // database/db.ts
 import fs from "fs";
@@ -23658,6 +23658,16 @@ function getIntegrationStatuses() {
       supportsTest: true
     },
     {
+      id: "int-deepseek",
+      name: "DeepSeek AI Fallback Provider",
+      category: "AI Provider",
+      connectionStatus: process.env.DEEPSEEK_API_KEY?.trim() && !process.env.DEEPSEEK_API_KEY.includes("your_") ? "Connected" : "Not Configured",
+      configurationStatus: process.env.DEEPSEEK_API_KEY?.trim() && !process.env.DEEPSEEK_API_KEY.includes("your_") ? "Configured" : "Missing Secrets",
+      lastCheckedAt: now,
+      details: process.env.DEEPSEEK_API_KEY?.trim() && !process.env.DEEPSEEK_API_KEY.includes("your_") ? "DEEPSEEK_API_KEY configured for automated AI fallback." : "DEEPSEEK_API_KEY environment secret is not configured.",
+      supportsTest: true
+    },
+    {
       id: "int-email",
       name: "SMTP Email Delivery",
       category: "Email",
@@ -23714,6 +23724,9 @@ function getSystemHealth(db) {
   const openAiReady = Boolean(
     process.env.OPENAI_API_KEY?.trim() && !process.env.OPENAI_API_KEY.includes("your_")
   );
+  const deepseekReady = Boolean(
+    process.env.DEEPSEEK_API_KEY?.trim() && !process.env.DEEPSEEK_API_KEY.includes("your_") && process.env.DEEPSEEK_API_KEY !== "MY_DEEPSEEK_API_KEY"
+  );
   const clerkReady = Boolean(process.env.CLERK_SECRET_KEY);
   const publishedReleasesCount = (db.appReleases || []).filter((r) => r.status === "Published").length;
   return {
@@ -23759,8 +23772,8 @@ function getSystemHealth(db) {
         detail: "In-app WebSocket + Expo Push dispatcher ready"
       },
       aiServices: {
-        status: geminiReady || openAiReady ? "Healthy" : "Unconfigured",
-        detail: geminiReady ? "Gemini API configured" : openAiReady ? "OpenAI API configured" : "AI provider keys not configured"
+        status: geminiReady || deepseekReady || openAiReady ? "Healthy" : "Unconfigured",
+        detail: geminiReady && deepseekReady ? "Gemini primary + DeepSeek fallback configured" : geminiReady ? "Gemini API configured" : deepseekReady ? "DeepSeek API configured" : openAiReady ? "OpenAI API configured" : "AI provider keys not configured"
       },
       releaseService: {
         status: "Healthy",
@@ -30728,12 +30741,760 @@ function apiErrorHandler(err, _req, res, _next) {
 // server/kampusAiBackend.ts
 import fs14 from "fs";
 import path24 from "path";
-import crypto15 from "crypto";
+import crypto16 from "crypto";
 import JSZip2 from "jszip";
+
+// server/aiProviderRouter.ts
+import crypto15 from "crypto";
 import { GoogleGenAI as GoogleGenAI2 } from "@google/genai";
+var AiProviderError = class extends Error {
+  constructor(message, opts) {
+    super(message);
+    this.name = "AiProviderError";
+    this.code = opts.code;
+    this.status = opts.status;
+    this.provider = opts.provider;
+    this.retryable = opts.retryable;
+  }
+};
+var DEFAULT_TIMEOUT_MS = 25e3;
+function isConfiguredSecret(val) {
+  const clean = (val || "").trim();
+  if (!clean || clean.startsWith("your_") || clean === "MY_GEMINI_API_KEY" || clean === "MY_OPENAI_API_KEY" || clean === "MY_DEEPSEEK_API_KEY") {
+    return null;
+  }
+  return clean;
+}
+function getGeminiApiKey() {
+  return isConfiguredSecret(process.env.GEMINI_API_KEY);
+}
+function getDeepSeekApiKey() {
+  return isConfiguredSecret(process.env.DEEPSEEK_API_KEY);
+}
+function getOpenAiApiKey() {
+  return isConfiguredSecret(process.env.OPENAI_API_KEY);
+}
+function sanitizeAiErrorText(raw) {
+  return String(raw || "").replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED_KEY]").replace(/sk-[0-9A-Za-z_-]{12,}/g, "[REDACTED_KEY]").replace(/Bearer\s+[0-9A-Za-z._-]+/gi, "Bearer [REDACTED]").trim();
+}
+function resolveConfiguredProvider(override, fallbackDefault = "gemini") {
+  const val = String(override || "").trim().toLowerCase();
+  if (val === "gemini" || val === "deepseek" || val === "openai") {
+    return val;
+  }
+  return fallbackDefault;
+}
+function resolveGeminiModel(preferred) {
+  const candidate = String(preferred || process.env.GEMINI_MODEL || "gemini-2.5-flash").trim();
+  if (!candidate || candidate === "gemini-4-hydrogen") {
+    return "gemini-2.5-flash";
+  }
+  return candidate;
+}
+function resolveDeepSeekModel(preferred) {
+  const candidate = String(preferred || process.env.DEEPSEEK_MODEL || "deepseek-chat").trim();
+  return candidate || "deepseek-chat";
+}
+function extractDomain(urlString) {
+  try {
+    return new URL(urlString).hostname.replace(/^www\./, "");
+  } catch {
+    return "web";
+  }
+}
+function extractTextCitations(text) {
+  const citations = [];
+  const matches = text.match(/https?:\/\/[^\s\)\],"]+/g) || [];
+  const uniqueUrls = Array.from(new Set(matches));
+  for (const url of uniqueUrls.slice(0, 4)) {
+    citations.push({
+      id: "cit_" + crypto15.randomUUID().slice(0, 8),
+      title: extractDomain(url) + " Reference",
+      url,
+      domain: extractDomain(url)
+    });
+  }
+  return citations;
+}
+function classifyProviderError(provider, err, callerSignal) {
+  if (callerSignal?.aborted) {
+    return new AiProviderError("Generation stopped by user.", {
+      code: "AI_ABORTED",
+      status: 499,
+      provider,
+      retryable: false
+    });
+  }
+  if (err instanceof AiProviderError) {
+    return err;
+  }
+  const rawMsg = sanitizeAiErrorText(err instanceof Error ? err.message : String(err));
+  const lower = rawMsg.toLowerCase();
+  const statusFromErr = Number(err?.status || err?.statusCode || 0);
+  if (lower.includes("timeout") || lower.includes("timed out") || lower.includes("aborted") || err?.name === "TimeoutError" || err?.name === "AbortError") {
+    return new AiProviderError(`${provider.toUpperCase()} request timed out. Please try again.`, {
+      code: "AI_TIMEOUT",
+      status: 504,
+      provider,
+      retryable: true
+    });
+  }
+  if (statusFromErr === 401 || statusFromErr === 403 || lower.includes("api_key_invalid") || lower.includes("invalid api key") || lower.includes("incorrect api key") || lower.includes("authentication") || lower.includes("unauthorized") || lower.includes("401") || lower.includes("403")) {
+    return new AiProviderError(`${provider.toUpperCase()} API authentication failed.`, {
+      code: "AI_AUTH_ERROR",
+      status: 401,
+      provider,
+      retryable: false
+    });
+  }
+  if (statusFromErr === 429 || lower.includes("429") || lower.includes("rate limit") || lower.includes("resource_exhausted") || lower.includes("quota")) {
+    return new AiProviderError(`${provider.toUpperCase()} rate limit reached. Retrying with fallback provider.`, {
+      code: "AI_RATE_LIMIT",
+      status: 429,
+      provider,
+      retryable: true
+    });
+  }
+  return new AiProviderError(
+    rawMsg || `${provider.toUpperCase()} provider temporarily unavailable.`,
+    {
+      code: "AI_UPSTREAM_ERROR",
+      status: statusFromErr >= 400 ? statusFromErr : 502,
+      provider,
+      retryable: true
+    }
+  );
+}
+function buildCombinedSignal(timeoutMs, external) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(new Error("Request timed out"));
+  }, timeoutMs);
+  const onExternalAbort = () => {
+    controller.abort(external?.reason || new Error("Aborted"));
+  };
+  if (external) {
+    if (external.aborted) {
+      onExternalAbort();
+    } else {
+      external.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      external?.removeEventListener("abort", onExternalAbort);
+    }
+  };
+}
+function withTimeoutPromise(promise, timeoutMs, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error("Request aborted"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      reject(new Error(`Timeout after ${timeoutMs}ms`));
+    }, timeoutMs);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error("Request aborted"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        reject(err);
+      }
+    );
+  });
+}
+function buildGeminiContents(messages, attachments) {
+  return messages.map((msg, idx) => {
+    const isLastUser = idx === messages.length - 1 && msg.role === "user";
+    const parts = [{ text: msg.content }];
+    if (isLastUser && attachments && attachments.length > 0) {
+      for (const att of attachments) {
+        if (att.extractedText) {
+          parts.push({
+            text: `
+
+[Attached Document: ${att.fileName}]
+${att.extractedText.slice(0, 25e3)}`
+          });
+        } else if (att.base64Data && att.mimeType) {
+          parts.push({
+            inlineData: {
+              mimeType: att.mimeType,
+              data: att.base64Data
+            }
+          });
+        }
+      }
+    }
+    return {
+      role: msg.role === "assistant" ? "model" : "user",
+      parts
+    };
+  });
+}
+function extractGeminiCitations(candidate, text, webSearch) {
+  const citations = [];
+  const groundingChunks = candidate?.groundingMetadata?.groundingChunks;
+  if (Array.isArray(groundingChunks)) {
+    for (const chunk of groundingChunks) {
+      if (chunk.web?.uri) {
+        citations.push({
+          id: "cit_" + crypto15.randomUUID().slice(0, 8),
+          title: chunk.web.title || extractDomain(chunk.web.uri),
+          url: chunk.web.uri,
+          domain: extractDomain(chunk.web.uri)
+        });
+      }
+    }
+  }
+  if (webSearch && citations.length === 0) {
+    return extractTextCitations(text);
+  }
+  return citations;
+}
+async function generateWithGemini(opts) {
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    throw new AiProviderError("GEMINI_API_KEY is not configured.", {
+      code: "AI_NOT_CONFIGURED",
+      status: 503,
+      provider: "gemini",
+      retryable: false
+    });
+  }
+  const client = new GoogleGenAI2({ apiKey });
+  const model = resolveGeminiModel(opts.geminiModel);
+  const contents = buildGeminiContents(opts.messages, opts.attachments);
+  const config = { systemInstruction: opts.systemInstruction };
+  if (opts.webSearch && !opts.jsonMode) {
+    config.tools = [{ googleSearch: {} }];
+  }
+  if (opts.jsonMode) {
+    config.responseMimeType = "application/json";
+    if (opts.responseSchema) {
+      config.responseSchema = opts.responseSchema;
+    }
+  }
+  const timeoutMs = opts.timeoutMs || Number(process.env.AI_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
+  try {
+    const response = await withTimeoutPromise(
+      client.models.generateContent({ model, contents, config }),
+      timeoutMs,
+      opts.signal
+    );
+    const text = response.text?.trim() || "";
+    if (!text) {
+      throw new Error("Gemini returned an empty response.");
+    }
+    const candidate = response.candidates?.[0];
+    const citations = extractGeminiCitations(candidate, text, Boolean(opts.webSearch));
+    const tokensUsed = response.usageMetadata?.totalTokenCount;
+    return { content: text, model, citations, tokensUsed };
+  } catch (err) {
+    throw classifyProviderError("gemini", err, opts.signal);
+  }
+}
+async function streamWithGemini(opts, onChunk) {
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    throw new AiProviderError("GEMINI_API_KEY is not configured.", {
+      code: "AI_NOT_CONFIGURED",
+      status: 503,
+      provider: "gemini",
+      retryable: false
+    });
+  }
+  const client = new GoogleGenAI2({ apiKey });
+  const model = resolveGeminiModel(opts.geminiModel);
+  const contents = buildGeminiContents(opts.messages, opts.attachments);
+  const config = { systemInstruction: opts.systemInstruction };
+  if (opts.webSearch) {
+    config.tools = [{ googleSearch: {} }];
+  }
+  const timeoutMs = opts.timeoutMs || Number(process.env.AI_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
+  try {
+    const stream = await withTimeoutPromise(
+      client.models.generateContentStream({ model, contents, config }),
+      timeoutMs,
+      opts.signal
+    );
+    let fullText = "";
+    let lastCandidate = null;
+    let tokensUsed;
+    for await (const chunk of stream) {
+      if (opts.signal?.aborted) {
+        throw new Error("Request aborted");
+      }
+      const delta = typeof chunk.text === "string" ? chunk.text : "";
+      if (delta) {
+        fullText += delta;
+        onChunk(delta);
+      }
+      if (chunk.candidates?.[0]) {
+        lastCandidate = chunk.candidates[0];
+      }
+      if (chunk.usageMetadata?.totalTokenCount) {
+        tokensUsed = chunk.usageMetadata.totalTokenCount;
+      }
+    }
+    const trimmed = fullText.trim();
+    if (!trimmed) {
+      throw new Error("Gemini stream completed without output.");
+    }
+    return {
+      content: trimmed,
+      model,
+      citations: extractGeminiCitations(lastCandidate, trimmed, Boolean(opts.webSearch)),
+      tokensUsed
+    };
+  } catch (err) {
+    throw classifyProviderError("gemini", err, opts.signal);
+  }
+}
+function buildOpenAiCompatibleMessages(messages, systemInstruction, attachments, jsonMode) {
+  const sys = jsonMode ? `${systemInstruction}
+
+IMPORTANT: Respond strictly with a valid JSON object matching the requested schema. Do not include markdown fences outside JSON.` : systemInstruction;
+  const formatted = [
+    { role: "system", content: sys }
+  ];
+  for (let i = 0; i < messages.length; i++) {
+    const msg = messages[i];
+    const isLastUser = i === messages.length - 1 && msg.role === "user";
+    let contentStr = msg.content;
+    if (isLastUser && attachments && attachments.length > 0) {
+      for (const att of attachments) {
+        if (att.extractedText) {
+          contentStr += `
+
+[Attached Document: ${att.fileName}]
+${att.extractedText.slice(0, 25e3)}`;
+        } else if (att.fileName) {
+          contentStr += `
+
+[Attached File: ${att.fileName} (${att.mimeType || "binary"})]`;
+        }
+      }
+    }
+    formatted.push({
+      role: msg.role === "assistant" ? "assistant" : "user",
+      content: contentStr
+    });
+  }
+  return formatted;
+}
+async function generateWithDeepSeek(opts) {
+  const apiKey = getDeepSeekApiKey();
+  if (!apiKey) {
+    throw new AiProviderError("DEEPSEEK_API_KEY is not configured.", {
+      code: "AI_NOT_CONFIGURED",
+      status: 503,
+      provider: "deepseek",
+      retryable: false
+    });
+  }
+  const baseUrl = (process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com").replace(/\/+$/, "");
+  const model = resolveDeepSeekModel(opts.deepseekModel);
+  const timeoutMs = opts.timeoutMs || Number(process.env.AI_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
+  const { signal, cleanup } = buildCombinedSignal(timeoutMs, opts.signal);
+  const payload = {
+    model,
+    messages: buildOpenAiCompatibleMessages(opts.messages, opts.systemInstruction, opts.attachments, opts.jsonMode),
+    temperature: opts.jsonMode ? 0.2 : 0.7,
+    max_tokens: 4e3,
+    stream: false
+  };
+  if (opts.jsonMode) {
+    payload.response_format = { type: "json_object" };
+  }
+  try {
+    const response = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: JSON.stringify(payload),
+      signal
+    });
+    if (!response.ok) {
+      const errText = await response.text().catch(() => "");
+      let msg = errText;
+      try {
+        const parsed = JSON.parse(errText);
+        msg = parsed.error?.message || parsed.message || errText;
+      } catch {
+      }
+      const err = new Error(`DeepSeek API error (${response.status}): ${sanitizeAiErrorText(msg)}`);
+      err.status = response.status;
+      throw err;
+    }
+    const json = await response.json();
+    const content = String(json.choices?.[0]?.message?.content || "").trim();
+    if (!content) {
+      throw new Error("DeepSeek returned an empty completion.");
+    }
+    return {
+      content,
+      model: String(json.model || model),
+      citations: opts.webSearch ? extractTextCitations(content) : [],
+      tokensUsed: typeof json.usage?.total_tokens === "number" ? json.usage.total_tokens : void 0
+    };
+  } catch (err) {
+    throw classifyProviderError("deepseek", err, opts.signal);
+  } finally {
+    cleanup();
+  }
+}
+async function streamWithDeepSeek(opts, onChunk) {
+  const apiKey = getDeepSeekApiKey();
+  if (!apiKey) {
+    throw new AiProviderError("DEEPSEEK_API_KEY is not configured.", {
+      code: "AI_NOT_CONFIGURED",
+      status: 503,
+      provider: "deepseek",
+      retryable: false
+    });
+  }
+  const baseUrl = (process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com").replace(/\/+$/, "");
+  const model = resolveDeepSeekModel(opts.deepseekModel);
+  const timeoutMs = opts.timeoutMs || Number(process.env.AI_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
+  const { signal, cleanup } = buildCombinedSignal(timeoutMs, opts.signal);
+  const payload = {
+    model,
+    messages: buildOpenAiCompatibleMessages(opts.messages, opts.systemInstruction, opts.attachments),
+    temperature: 0.7,
+    max_tokens: 4e3,
+    stream: true
+  };
+  try {
+    const response = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: JSON.stringify(payload),
+      signal
+    });
+    if (!response.ok || !response.body) {
+      const errText = await response.text().catch(() => "");
+      const err = new Error(`DeepSeek stream error (${response.status}): ${sanitizeAiErrorText(errText)}`);
+      err.status = response.status || 502;
+      throw err;
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
+    let fullText = "";
+    let resolvedModel = model;
+    let tokensUsed;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (opts.signal?.aborted) throw new Error("Request aborted");
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line || !line.startsWith("data:")) continue;
+        const dataStr = line.slice(5).trim();
+        if (dataStr === "[DONE]") continue;
+        try {
+          const parsed = JSON.parse(dataStr);
+          if (parsed.model) resolvedModel = String(parsed.model);
+          if (typeof parsed.usage?.total_tokens === "number") {
+            tokensUsed = parsed.usage.total_tokens;
+          }
+          const delta = parsed.choices?.[0]?.delta?.content;
+          if (typeof delta === "string" && delta.length > 0) {
+            fullText += delta;
+            onChunk(delta);
+          }
+        } catch {
+        }
+      }
+    }
+    const trimmed = fullText.trim();
+    if (!trimmed) {
+      throw new Error("DeepSeek stream ended without content.");
+    }
+    return {
+      content: trimmed,
+      model: resolvedModel,
+      citations: opts.webSearch ? extractTextCitations(trimmed) : [],
+      tokensUsed
+    };
+  } catch (err) {
+    throw classifyProviderError("deepseek", err, opts.signal);
+  } finally {
+    cleanup();
+  }
+}
+async function generateWithOpenAi(opts) {
+  const apiKey = getOpenAiApiKey();
+  if (!apiKey) {
+    throw new AiProviderError("OPENAI_API_KEY is not configured.", {
+      code: "AI_NOT_CONFIGURED",
+      status: 503,
+      provider: "openai",
+      retryable: false
+    });
+  }
+  const model = opts.openaiModel || process.env.OPENAI_MODEL || "gpt-4o-mini";
+  const timeoutMs = opts.timeoutMs || Number(process.env.AI_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
+  const { signal, cleanup } = buildCombinedSignal(timeoutMs, opts.signal);
+  try {
+    const response = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model,
+        messages: buildOpenAiCompatibleMessages(opts.messages, opts.systemInstruction, opts.attachments, opts.jsonMode),
+        temperature: 0.7,
+        max_tokens: 4e3
+      }),
+      signal
+    });
+    if (!response.ok) {
+      const errText = await response.text().catch(() => "");
+      const err = new Error(`OpenAI API error (${response.status}): ${sanitizeAiErrorText(errText)}`);
+      err.status = response.status;
+      throw err;
+    }
+    const json = await response.json();
+    const content = String(json.choices?.[0]?.message?.content || "").trim();
+    if (!content) throw new Error("OpenAI returned empty completion.");
+    return {
+      content,
+      model,
+      citations: opts.webSearch ? extractTextCitations(content) : [],
+      tokensUsed: json.usage?.total_tokens
+    };
+  } catch (err) {
+    throw classifyProviderError("openai", err, opts.signal);
+  } finally {
+    cleanup();
+  }
+}
+function getProviderChain(primaryOverride, fallbackOverride) {
+  const primary = resolveConfiguredProvider(
+    process.env.AI_PRIMARY_PROVIDER || primaryOverride,
+    "gemini"
+  );
+  const fallback = resolveConfiguredProvider(
+    process.env.AI_FALLBACK_PROVIDER || fallbackOverride,
+    "deepseek"
+  );
+  const isConfigured = (p) => {
+    if (p === "gemini") return Boolean(getGeminiApiKey());
+    if (p === "deepseek") return Boolean(getDeepSeekApiKey());
+    if (p === "openai") return Boolean(getOpenAiApiKey());
+    return false;
+  };
+  const candidates = [primary];
+  if (fallback !== primary) candidates.push(fallback);
+  for (const extra of ["gemini", "deepseek", "openai"]) {
+    if (!candidates.includes(extra)) candidates.push(extra);
+  }
+  return candidates.filter(isConfigured);
+}
+async function routeAiGeneration(opts) {
+  const chain = getProviderChain(opts.primaryProvider, opts.fallbackProvider);
+  if (chain.length === 0) {
+    throw new AiProviderError(
+      "No AI provider API keys are configured. Configure GEMINI_API_KEY or DEEPSEEK_API_KEY on the server.",
+      {
+        code: "AI_NOT_CONFIGURED",
+        status: 503,
+        provider: "router",
+        retryable: false
+      }
+    );
+  }
+  const runOne = async (p) => {
+    if (p === "gemini") return generateWithGemini(opts);
+    if (p === "deepseek") return generateWithDeepSeek(opts);
+    return generateWithOpenAi(opts);
+  };
+  const start = Date.now();
+  const primary = chain[0];
+  try {
+    const res = await runOne(primary);
+    return {
+      content: res.content,
+      provider: primary,
+      model: res.model,
+      fallbackUsed: false,
+      citations: res.citations,
+      tokensUsed: res.tokensUsed,
+      latencyMs: Date.now() - start
+    };
+  } catch (err) {
+    const primaryErr = classifyProviderError(primary, err, opts.signal);
+    const fallback = chain[1];
+    if (primaryErr.code === "AI_ABORTED" || !primaryErr.retryable || !fallback) {
+      throw primaryErr;
+    }
+    console.warn(`[KAMPUS AI Router] Primary (${primary}) failed [${primaryErr.code}]; falling back once to ${fallback}.`);
+    try {
+      const fbRes = await runOne(fallback);
+      return {
+        content: fbRes.content,
+        provider: fallback,
+        model: fbRes.model,
+        fallbackUsed: true,
+        fallbackFrom: primary,
+        citations: fbRes.citations,
+        tokensUsed: fbRes.tokensUsed,
+        latencyMs: Date.now() - start
+      };
+    } catch (fbErr) {
+      const classifiedFb = classifyProviderError(fallback, fbErr, opts.signal);
+      throw new AiProviderError(
+        `AI service unavailable. Primary (${primary}): ${primaryErr.message} Fallback (${fallback}): ${classifiedFb.message}`,
+        {
+          code: classifiedFb.code,
+          status: classifiedFb.status,
+          provider: fallback,
+          retryable: false
+        }
+      );
+    }
+  }
+}
+async function routeAiStream(opts, onChunk) {
+  const chain = getProviderChain(opts.primaryProvider, opts.fallbackProvider);
+  if (chain.length === 0) {
+    throw new AiProviderError(
+      "No AI provider API keys are configured. Configure GEMINI_API_KEY or DEEPSEEK_API_KEY on the server.",
+      {
+        code: "AI_NOT_CONFIGURED",
+        status: 503,
+        provider: "router",
+        retryable: false
+      }
+    );
+  }
+  const runStreamOne = async (p, emit) => {
+    if (p === "gemini") return streamWithGemini(opts, emit);
+    if (p === "deepseek") return streamWithDeepSeek(opts, emit);
+    const nonStream = await generateWithOpenAi(opts);
+    emit(nonStream.content);
+    return nonStream;
+  };
+  const start = Date.now();
+  const primary = chain[0];
+  let emittedPrimaryChunks = false;
+  try {
+    const res = await runStreamOne(primary, (delta) => {
+      emittedPrimaryChunks = true;
+      onChunk(delta);
+    });
+    return {
+      content: res.content,
+      provider: primary,
+      model: res.model,
+      fallbackUsed: false,
+      citations: res.citations,
+      tokensUsed: res.tokensUsed,
+      latencyMs: Date.now() - start
+    };
+  } catch (err) {
+    const primaryErr = classifyProviderError(primary, err, opts.signal);
+    const fallback = chain[1];
+    if (emittedPrimaryChunks || primaryErr.code === "AI_ABORTED" || !primaryErr.retryable || !fallback) {
+      throw primaryErr;
+    }
+    console.warn(`[KAMPUS AI Stream Router] Primary (${primary}) failed before first chunk [${primaryErr.code}]; streaming with ${fallback}.`);
+    try {
+      const fbRes = await runStreamOne(fallback, onChunk);
+      return {
+        content: fbRes.content,
+        provider: fallback,
+        model: fbRes.model,
+        fallbackUsed: true,
+        fallbackFrom: primary,
+        citations: fbRes.citations,
+        tokensUsed: fbRes.tokensUsed,
+        latencyMs: Date.now() - start
+      };
+    } catch (fbErr) {
+      const classifiedFb = classifyProviderError(fallback, fbErr, opts.signal);
+      throw new AiProviderError(
+        `AI stream unavailable. Primary (${primary}): ${primaryErr.message} Fallback (${fallback}): ${classifiedFb.message}`,
+        {
+          code: classifiedFb.code,
+          status: classifiedFb.status,
+          provider: fallback,
+          retryable: false
+        }
+      );
+    }
+  }
+}
+function getAiRouterDiagnostics() {
+  const geminiConfigured = Boolean(getGeminiApiKey());
+  const deepseekConfigured = Boolean(getDeepSeekApiKey());
+  const openaiConfigured = Boolean(getOpenAiApiKey());
+  const primaryProvider = resolveConfiguredProvider(process.env.AI_PRIMARY_PROVIDER, "gemini");
+  const fallbackProvider = resolveConfiguredProvider(process.env.AI_FALLBACK_PROVIDER, "deepseek");
+  return {
+    primaryProvider,
+    fallbackProvider,
+    fallbackEnabled: primaryProvider === "gemini" && deepseekConfigured || primaryProvider === "deepseek" && geminiConfigured || geminiConfigured && deepseekConfigured,
+    providers: {
+      gemini: { configured: geminiConfigured, model: resolveGeminiModel() },
+      deepseek: { configured: deepseekConfigured, model: resolveDeepSeekModel() },
+      openai: { configured: openaiConfigured, model: process.env.OPENAI_MODEL || "gpt-4o-mini" }
+    }
+  };
+}
+
+// server/kampusAiBackend.ts
 var DB_PATH14 = path24.join(process.cwd(), ".kampus_ai_db.json");
 var MAX_UPLOAD_BYTES8 = 10 * 1024 * 1024;
+function defaultAiDatabase() {
+  const defaultProvider = resolveConfiguredProvider(process.env.AI_PRIMARY_PROVIDER, "gemini");
+  const fallbackProvider = resolveConfiguredProvider(process.env.AI_FALLBACK_PROVIDER, "deepseek");
+  return {
+    conversations: {},
+    messages: {},
+    usageByUser: {},
+    feedback: [],
+    settings: {
+      aiEnabled: true,
+      defaultProvider,
+      fallbackProvider,
+      openaiModel: process.env.OPENAI_MODEL || "gpt-4o-mini",
+      geminiModel: resolveGeminiModel(),
+      deepseekModel: resolveDeepSeekModel(),
+      webSearchEnabled: true,
+      studyModeEnabled: true,
+      dailyLimitPerUser: 100,
+      emergencyShutdown: false
+    }
+  };
+}
 function loadAiDatabase() {
+  const base = defaultAiDatabase();
   try {
     if (fs14.existsSync(DB_PATH14)) {
       const raw = fs14.readFileSync(DB_PATH14, "utf8");
@@ -30745,9 +31506,11 @@ function loadAiDatabase() {
         feedback: parsed.feedback || [],
         settings: {
           aiEnabled: parsed.settings?.aiEnabled ?? true,
-          defaultProvider: parsed.settings?.defaultProvider || "openai",
-          openaiModel: parsed.settings?.openaiModel || process.env.OPENAI_MODEL || "gpt-4o-mini",
-          geminiModel: parsed.settings?.geminiModel || process.env.GEMINI_MODEL || "gemini-2.5-flash",
+          defaultProvider: process.env.AI_PRIMARY_PROVIDER ? resolveConfiguredProvider(process.env.AI_PRIMARY_PROVIDER, "gemini") : resolveConfiguredProvider(parsed.settings?.defaultProvider, "gemini"),
+          fallbackProvider: process.env.AI_FALLBACK_PROVIDER ? resolveConfiguredProvider(process.env.AI_FALLBACK_PROVIDER, "deepseek") : resolveConfiguredProvider(parsed.settings?.fallbackProvider, "deepseek"),
+          openaiModel: parsed.settings?.openaiModel || base.settings.openaiModel,
+          geminiModel: resolveGeminiModel(parsed.settings?.geminiModel),
+          deepseekModel: resolveDeepSeekModel(parsed.settings?.deepseekModel),
           webSearchEnabled: parsed.settings?.webSearchEnabled ?? true,
           studyModeEnabled: parsed.settings?.studyModeEnabled ?? true,
           dailyLimitPerUser: parsed.settings?.dailyLimitPerUser || 100,
@@ -30758,37 +31521,47 @@ function loadAiDatabase() {
   } catch (err) {
     console.warn("[KAMPUS AI DB] Failed to parse database, initializing fresh store:", err);
   }
-  const fresh = {
-    conversations: {},
-    messages: {},
-    usageByUser: {},
-    feedback: [],
-    settings: {
-      aiEnabled: true,
-      defaultProvider: process.env.AI_DEFAULT_PROVIDER || "openai",
-      openaiModel: process.env.OPENAI_MODEL || "gpt-4o-mini",
-      geminiModel: process.env.GEMINI_MODEL || "gemini-2.5-flash",
-      webSearchEnabled: true,
-      studyModeEnabled: true,
-      dailyLimitPerUser: 100,
-      emergencyShutdown: false
-    }
-  };
-  saveAiDatabase(fresh);
-  return fresh;
+  saveAiDatabase(base);
+  return base;
 }
 function saveAiDatabase(db) {
   try {
     fs14.writeFileSync(DB_PATH14, JSON.stringify(db, null, 2), "utf8");
+    if (isDatabaseConnected()) {
+      const serialized = JSON.stringify(db);
+      const checksum = crypto16.createHash("sha256").update(serialized).digest("hex");
+      const count = Object.keys(db.conversations).length;
+      void query(
+        `INSERT INTO module_state (module_key, state, version, checksum, record_count, updated_at)
+         VALUES ('kampus_ai', $1::jsonb, 1, $2, $3, NOW())
+         ON CONFLICT (module_key) DO UPDATE SET
+           state = EXCLUDED.state,
+           version = module_state.version + 1,
+           checksum = EXCLUDED.checksum,
+           record_count = EXCLUDED.record_count,
+           updated_at = NOW()`,
+        [serialized, checksum, count]
+      ).catch(() => {
+      });
+    }
   } catch (err) {
     console.error("[KAMPUS AI DB] Error saving database:", err);
   }
 }
 function getAuthenticatedUserId4(req) {
-  const verified = extractAuthenticatedUserId(req, "");
-  if (verified) return verified;
-  const ip = req.headers["x-forwarded-for"] || req.socket.remoteAddress || "127.0.0.1";
-  return "usr_guest_" + crypto15.createHash("md5").update(String(ip)).digest("hex").slice(0, 8);
+  return extractAuthenticatedUserId(req, "");
+}
+function requireAiUserId(req, res) {
+  const userId = getAuthenticatedUserId4(req);
+  if (!userId) {
+    res.status(401).json({
+      success: false,
+      code: "AUTH_REQUIRED",
+      message: "Authentication required. Please sign in to use KAMPUS AI."
+    });
+    return null;
+  }
+  return userId;
 }
 function checkAndIncrementUsage(db, userId, limit) {
   const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
@@ -30807,28 +31580,7 @@ function checkAndIncrementUsage(db, userId, limit) {
   return { allowed: true, remaining: limit - usage.requestsToday };
 }
 function getOpenAiKey() {
-  const key = process.env.OPENAI_API_KEY?.trim();
-  if (!key || key.startsWith("your_") || key === "MY_OPENAI_API_KEY") {
-    return null;
-  }
-  return key;
-}
-function getGeminiClient() {
-  const key = process.env.GEMINI_API_KEY?.trim();
-  if (!key || key.startsWith("your_") || key === "MY_GEMINI_API_KEY") {
-    return null;
-  }
-  return new GoogleGenAI2({
-    apiKey: key
-  });
-}
-function extractDomain(urlString) {
-  try {
-    const u = new URL(urlString);
-    return u.hostname.replace(/^www\./, "");
-  } catch {
-    return "web";
-  }
+  return getOpenAiApiKey();
 }
 function stripXmlTags(xml) {
   return xml.replace(/<w:p[^>]*>/g, "\n").replace(/<a:p[^>]*>/g, "\n").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
@@ -30881,268 +31633,89 @@ function buildSystemInstruction(mode, webSearch, studentContext) {
   }
   return base.join("\n\n");
 }
-async function executeAiGeneration(opts) {
-  const { db, messages, systemInstruction, webSearch, attachments } = opts;
-  const preferredProvider = db.settings.defaultProvider || "openai";
-  const openAiKey = getOpenAiKey();
-  const geminiClient = getGeminiClient();
-  const openAiModel = db.settings.openaiModel || "gpt-4o-mini";
-  const geminiModel = db.settings.geminiModel || "gemini-2.5-flash";
-  if (preferredProvider === "openai") {
-    if (openAiKey) {
-      try {
-        const result = await callOpenAi(openAiKey, openAiModel, messages, systemInstruction, webSearch, attachments);
-        return {
-          content: result.content,
-          provider: "openai",
-          model: openAiModel,
-          fallbackUsed: false,
-          citations: result.citations
-        };
-      } catch (openAiErr) {
-        console.warn("[KAMPUS AI] Primary provider (OpenAI) encountered error:", openAiErr.message);
-        if (geminiClient) {
-          console.log("[KAMPUS AI] Initiating graceful fallback to Google Gemini...");
-          try {
-            const gemResult = await callGemini(geminiClient, geminiModel, messages, systemInstruction, webSearch, attachments);
-            return {
-              content: gemResult.content,
-              provider: "gemini",
-              model: geminiModel,
-              fallbackUsed: true,
-              citations: gemResult.citations
-            };
-          } catch (gemErr) {
-            console.error("[KAMPUS AI] Secondary provider (Gemini) also failed:", gemErr.message);
-            throw new Error(`AI providers temporarily unavailable. Primary error: ${openAiErr.message}`);
-          }
-        } else {
-          throw openAiErr;
-        }
+function registerKampusAiBackend(app) {
+  if (isDatabaseConnected() && !fs14.existsSync(DB_PATH14)) {
+    void query(`SELECT state FROM module_state WHERE module_key = 'kampus_ai'`).then((res) => {
+      if (res.rows[0]?.state) {
+        fs14.writeFileSync(DB_PATH14, JSON.stringify(res.rows[0].state, null, 2), "utf8");
       }
-    } else if (geminiClient) {
-      const gemResult = await callGemini(geminiClient, geminiModel, messages, systemInstruction, webSearch, attachments);
-      return {
-        content: gemResult.content,
-        provider: "gemini",
-        model: geminiModel,
-        fallbackUsed: false,
-        citations: gemResult.citations
-      };
-    }
-  } else {
-    if (geminiClient) {
-      try {
-        const gemResult = await callGemini(geminiClient, geminiModel, messages, systemInstruction, webSearch, attachments);
-        return {
-          content: gemResult.content,
-          provider: "gemini",
-          model: geminiModel,
-          fallbackUsed: false,
-          citations: gemResult.citations
-        };
-      } catch (gemErr) {
-        console.warn("[KAMPUS AI] Primary provider (Gemini) encountered error:", gemErr.message);
-        if (openAiKey) {
-          console.log("[KAMPUS AI] Initiating graceful fallback to OpenAI...");
-          const result = await callOpenAi(openAiKey, openAiModel, messages, systemInstruction, webSearch, attachments);
-          return {
-            content: result.content,
-            provider: "openai",
-            model: openAiModel,
-            fallbackUsed: true,
-            citations: result.citations
-          };
-        } else {
-          throw gemErr;
-        }
-      }
-    } else if (openAiKey) {
-      const result = await callOpenAi(openAiKey, openAiModel, messages, systemInstruction, webSearch, attachments);
-      return {
-        content: result.content,
-        provider: "openai",
-        model: openAiModel,
-        fallbackUsed: false,
-        citations: result.citations
-      };
-    }
-  }
-  throw new Error(
-    "No AI provider credentials are configured on the server. Please set OPENAI_API_KEY or GEMINI_API_KEY in .env."
-  );
-}
-async function callOpenAi(apiKey, model, messages, systemInstruction, webSearch, attachments) {
-  const formattedMessages = [{ role: "system", content: systemInstruction }];
-  for (let i = 0; i < messages.length; i++) {
-    const msg = messages[i];
-    const isLastUser = i === messages.length - 1 && msg.role === "user";
-    let contentString = msg.content;
-    if (isLastUser && attachments && attachments.length > 0) {
-      for (const att of attachments) {
-        if (att.extractedText) {
-          contentString += `
-
-[Attached Document: ${att.fileName}]
-${att.extractedText.slice(0, 25e3)}`;
-        }
-      }
-    }
-    formattedMessages.push({
-      role: msg.role === "assistant" ? "assistant" : "user",
-      content: contentString
+    }).catch(() => {
     });
   }
-  const payload = {
-    model: model || "gpt-4o-mini",
-    messages: formattedMessages,
-    temperature: 0.7,
-    max_tokens: 4e3
-  };
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`
-    },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(25e3)
-  });
-  if (!response.ok) {
-    const errBody = await response.text();
-    let parsedMsg = errBody;
-    try {
-      const j = JSON.parse(errBody);
-      parsedMsg = j.error?.message || errBody;
-    } catch {
-    }
-    throw new Error(`OpenAI API error (${response.status}): ${parsedMsg}`);
-  }
-  const json = await response.json();
-  const text = json.choices?.[0]?.message?.content || "";
-  const citations = [];
-  if (webSearch) {
-    const urlRegex = /https?:\/\/[^\s\)\],"]+/g;
-    const matches = text.match(urlRegex) || [];
-    const uniqueUrls = Array.from(new Set(matches));
-    for (const url of uniqueUrls.slice(0, 4)) {
-      citations.push({
-        id: "cit_" + crypto15.randomUUID().slice(0, 8),
-        title: extractDomain(url) + " Reference",
-        url,
-        domain: extractDomain(url)
-      });
-    }
-  }
-  return { content: text.trim(), citations };
-}
-async function callGemini(client, model, messages, systemInstruction, webSearch, attachments) {
-  const contents = messages.map((msg, idx) => {
-    const isLastUser = idx === messages.length - 1 && msg.role === "user";
-    const parts = [{ text: msg.content }];
-    if (isLastUser && attachments && attachments.length > 0) {
-      for (const att of attachments) {
-        if (att.extractedText) {
-          parts.push({
-            text: `
-
-[Attached Document: ${att.fileName}]
-${att.extractedText.slice(0, 25e3)}`
-          });
-        } else if (att.base64Data && att.mimeType) {
-          parts.push({
-            inlineData: {
-              mimeType: att.mimeType,
-              data: att.base64Data
-            }
-          });
-        }
-      }
-    }
-    return {
-      role: msg.role === "assistant" ? "model" : "user",
-      parts
-    };
-  });
-  const config = {
-    systemInstruction
-  };
-  if (webSearch) {
-    config.tools = [{ googleSearch: {} }];
-  }
-  const response = await client.models.generateContent({
-    model: model || "gemini-2.5-flash",
-    contents,
-    config
-  });
-  const text = response.text?.trim() || "";
-  const citations = [];
-  const candidate = response.candidates?.[0];
-  const groundingChunks = candidate?.groundingMetadata?.groundingChunks;
-  if (Array.isArray(groundingChunks)) {
-    for (const chunk of groundingChunks) {
-      if (chunk.web?.uri) {
-        citations.push({
-          id: "cit_" + crypto15.randomUUID().slice(0, 8),
-          title: chunk.web.title || extractDomain(chunk.web.uri),
-          url: chunk.web.uri,
-          domain: extractDomain(chunk.web.uri)
-        });
-      }
-    }
-  }
-  if (webSearch && citations.length === 0) {
-    const urlRegex = /https?:\/\/[^\s\)\],"]+/g;
-    const matches = text.match(urlRegex) || [];
-    const unique = Array.from(new Set(matches));
-    for (const u of unique.slice(0, 4)) {
-      citations.push({
-        id: "cit_" + crypto15.randomUUID().slice(0, 8),
-        title: extractDomain(u) + " Reference",
-        url: u,
-        domain: extractDomain(u)
-      });
-    }
-  }
-  return { content: text, citations };
-}
-function registerKampusAiBackend(app) {
-  const db = loadAiDatabase();
   app.get("/api/ai/status", (req, res) => {
+    const db = loadAiDatabase();
     const userId = getAuthenticatedUserId4(req);
     const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
-    const userUsage = db.usageByUser[userId]?.lastDate === today ? db.usageByUser[userId].requestsToday : 0;
+    const userUsage = userId && db.usageByUser[userId]?.lastDate === today ? db.usageByUser[userId].requestsToday : 0;
     const limit = db.settings.dailyLimitPerUser || 100;
+    const diag = getAiRouterDiagnostics();
+    const geminiConfigured = Boolean(getGeminiApiKey());
+    const deepseekConfigured = Boolean(getDeepSeekApiKey());
     const openAiConfigured = Boolean(getOpenAiKey());
-    const geminiConfigured = Boolean(getGeminiClient());
-    const isAvailable = (openAiConfigured || geminiConfigured) && !db.settings.emergencyShutdown;
+    const isAvailable = (geminiConfigured || deepseekConfigured || openAiConfigured) && db.settings.aiEnabled && !db.settings.emergencyShutdown;
+    const activeProvider = diag.primaryProvider === "gemini" && geminiConfigured ? "gemini" : diag.primaryProvider === "deepseek" && deepseekConfigured ? "deepseek" : geminiConfigured ? "gemini" : deepseekConfigured ? "deepseek" : "openai";
+    const activeModel = activeProvider === "gemini" ? resolveGeminiModel(db.settings.geminiModel) : activeProvider === "deepseek" ? resolveDeepSeekModel(db.settings.deepseekModel) : db.settings.openaiModel;
     return res.json({
       success: true,
       available: isAvailable,
-      primaryProvider: db.settings.defaultProvider,
-      fallbackEnabled: openAiConfigured && geminiConfigured,
-      providers: {
-        openai: {
-          configured: openAiConfigured,
-          model: db.settings.openaiModel
-        },
-        gemini: {
-          configured: geminiConfigured,
-          model: db.settings.geminiModel
-        }
-      },
+      provider: activeProvider,
+      model: activeModel,
+      primaryProvider: diag.primaryProvider,
+      fallbackProvider: diag.fallbackProvider,
+      fallbackEnabled: diag.fallbackEnabled,
+      providers: diag.providers,
       webSearchEnabled: db.settings.webSearchEnabled,
       studyModeEnabled: db.settings.studyModeEnabled,
+      maxUploadBytes: MAX_UPLOAD_BYTES8,
+      supportedFormats: [".pdf", ".docx", ".pptx", ".txt", ".png", ".jpg", ".jpeg", ".webp"],
       userQuota: {
         requestsToday: userUsage,
         dailyLimit: limit,
         remaining: Math.max(0, limit - userUsage)
       },
-      message: isAvailable ? "KAMPUS AI Workspace is online & ready." : "AI service credentials pending configuration."
+      message: isAvailable ? `KAMPUS AI online (${activeProvider} primary${diag.fallbackEnabled ? `, ${diag.fallbackProvider} fallback` : ""}).` : "AI service credentials pending configuration."
+    });
+  });
+  app.get("/api/ai/history", (req, res) => {
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+    const db = loadAiDatabase();
+    const convId = String(req.query.conversationId || "").trim();
+    if (convId) {
+      const conv = db.conversations[convId];
+      if (!conv) {
+        return res.status(404).json({ success: false, code: "CONVERSATION_NOT_FOUND", message: "Conversation not found." });
+      }
+      if (conv.userId !== userId) {
+        return res.status(403).json({ success: false, code: "FORBIDDEN", message: "Unauthorized conversation access." });
+      }
+      return res.json({
+        success: true,
+        conversation: conv,
+        messages: db.messages[convId] || []
+      });
+    }
+    const conversations = Object.values(db.conversations).filter((c) => c.userId === userId).sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+    const history = conversations.map((c) => ({
+      id: c.id,
+      conversationId: c.id,
+      title: c.title,
+      mode: c.mode,
+      messageCount: c.messageCount,
+      lastMessageSnippet: c.lastMessageSnippet || "",
+      updatedAt: c.updatedAt,
+      createdAt: c.createdAt
+    }));
+    return res.json({
+      success: true,
+      conversations,
+      history
     });
   });
   app.get("/api/ai/conversations", (req, res) => {
-    const userId = getAuthenticatedUserId4(req);
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+    const db = loadAiDatabase();
     const userConvs = Object.values(db.conversations).filter((c) => c.userId === userId).sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
     return res.json({
       success: true,
@@ -31150,9 +31723,11 @@ function registerKampusAiBackend(app) {
     });
   });
   app.post("/api/ai/conversations", (req, res) => {
-    const userId = getAuthenticatedUserId4(req);
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+    const db = loadAiDatabase();
     const { title, mode = "normal", webSearchEnabled = false } = req.body || {};
-    const id = "conv_" + Date.now() + "_" + crypto15.randomUUID().slice(0, 6);
+    const id = "conv_" + Date.now() + "_" + crypto16.randomUUID().slice(0, 6);
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const newConv = {
       id,
@@ -31174,7 +31749,9 @@ function registerKampusAiBackend(app) {
     });
   });
   app.get("/api/ai/conversations/:id", (req, res) => {
-    const userId = getAuthenticatedUserId4(req);
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+    const db = loadAiDatabase();
     const convId = req.params.id;
     const conv = db.conversations[convId];
     if (!conv) {
@@ -31191,7 +31768,9 @@ function registerKampusAiBackend(app) {
     });
   });
   app.patch("/api/ai/conversations/:id", (req, res) => {
-    const userId = getAuthenticatedUserId4(req);
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+    const db = loadAiDatabase();
     const convId = req.params.id;
     const conv = db.conversations[convId];
     if (!conv) {
@@ -31209,7 +31788,9 @@ function registerKampusAiBackend(app) {
     return res.json({ success: true, conversation: conv });
   });
   app.delete("/api/ai/conversations/:id", (req, res) => {
-    const userId = getAuthenticatedUserId4(req);
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+    const db = loadAiDatabase();
     const convId = req.params.id;
     const conv = db.conversations[convId];
     if (!conv) {
@@ -31224,7 +31805,9 @@ function registerKampusAiBackend(app) {
     return res.json({ success: true, message: "Conversation deleted successfully." });
   });
   app.post("/api/ai/chat", async (req, res) => {
-    const userId = getAuthenticatedUserId4(req);
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+    const db = loadAiDatabase();
     const {
       conversationId,
       message,
@@ -31252,10 +31835,14 @@ function registerKampusAiBackend(app) {
     }
     let convId = conversationId;
     let conv = convId ? db.conversations[convId] : null;
+    if (conv && conv.userId !== userId) {
+      return res.status(403).json({ success: false, code: "FORBIDDEN", message: "Unauthorized conversation access." });
+    }
     if (!conv) {
-      convId = "conv_" + Date.now() + "_" + crypto15.randomUUID().slice(0, 6);
+      convId = "conv_" + Date.now() + "_" + crypto16.randomUUID().slice(0, 6);
       const now2 = (/* @__PURE__ */ new Date()).toISOString();
-      const initialTitle = message ? message.length > 36 ? message.slice(0, 36) + "..." : message : "Workspace Session";
+      const seedText = message || (Array.isArray(clientMessages) && clientMessages.length > 0 ? String(clientMessages[clientMessages.length - 1]?.content || "") : "");
+      const initialTitle = seedText ? seedText.length > 36 ? seedText.slice(0, 36) + "..." : seedText : "Workspace Session";
       conv = {
         id: convId,
         userId,
@@ -31269,8 +31856,6 @@ function registerKampusAiBackend(app) {
       };
       db.conversations[convId] = conv;
       db.messages[convId] = [];
-    } else if (conv.userId !== userId) {
-      return res.status(403).json({ success: false, message: "Unauthorized conversation access." });
     }
     const existingMessages = db.messages[convId] || [];
     let chatHistory = [];
@@ -31288,14 +31873,13 @@ function registerKampusAiBackend(app) {
         chatHistory.push({ role: "user", content: String(message) });
       }
     }
-    if (chatHistory.length === 0) {
-      return res.status(400).json({ success: false, message: "No message prompt provided." });
+    if (chatHistory.length === 0 || !chatHistory[chatHistory.length - 1].content.trim()) {
+      return res.status(400).json({ success: false, code: "EMPTY_PROMPT", message: "No message prompt provided." });
     }
     const lastUserPrompt = chatHistory[chatHistory.length - 1].content;
-    const userMsgId = "msg_" + Date.now() + "_u";
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const userMsgRecord = {
-      id: userMsgId,
+      id: "msg_" + Date.now() + "_u",
       conversationId: convId,
       role: "user",
       content: lastUserPrompt,
@@ -31306,29 +31890,42 @@ function registerKampusAiBackend(app) {
     };
     db.messages[convId].push(userMsgRecord);
     const systemInstruction = buildSystemInstruction(conv.mode, Boolean(webSearch), studentContext);
+    const abortCtrl = new AbortController();
+    res.on("close", () => {
+      if (!res.writableFinished) abortCtrl.abort();
+    });
     try {
-      const result = await executeAiGeneration({
-        db,
+      const result = await routeAiGeneration({
         messages: chatHistory,
         systemInstruction,
         webSearch: Boolean(webSearch),
-        attachments
+        attachments,
+        primaryProvider: db.settings.defaultProvider,
+        fallbackProvider: db.settings.fallbackProvider,
+        geminiModel: db.settings.geminiModel,
+        deepseekModel: db.settings.deepseekModel,
+        openaiModel: db.settings.openaiModel,
+        signal: abortCtrl.signal
       });
-      const aiMsgId = "msg_" + Date.now() + "_a";
       const aiMsgRecord = {
-        id: aiMsgId,
+        id: "msg_" + Date.now() + "_a",
         conversationId: convId,
         role: "assistant",
         content: result.content,
         provider: result.provider,
         model: result.model,
         fallbackUsed: result.fallbackUsed,
+        fallbackFrom: result.fallbackFrom,
         mode: conv.mode,
         webSearch: Boolean(webSearch),
         citations: result.citations,
+        tokensUsed: result.tokensUsed,
         createdAt: (/* @__PURE__ */ new Date()).toISOString()
       };
       db.messages[convId].push(aiMsgRecord);
+      if (typeof result.tokensUsed === "number" && db.usageByUser[userId]) {
+        db.usageByUser[userId].tokensToday += result.tokensUsed;
+      }
       conv.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
       conv.messageCount = db.messages[convId].length;
       conv.lastMessageSnippet = result.content.slice(0, 80);
@@ -31341,21 +31938,29 @@ function registerKampusAiBackend(app) {
         provider: result.provider,
         model: result.model,
         fallbackUsed: result.fallbackUsed,
+        fallbackFrom: result.fallbackFrom,
         citations: result.citations,
+        tokensUsed: result.tokensUsed,
+        latencyMs: result.latencyMs,
         remainingDailyQuota: usageCheck.remaining,
         message: aiMsgRecord
       });
     } catch (err) {
-      console.error("[KAMPUS AI CHAT ERROR]", err.message);
-      return res.status(500).json({
+      const status = err instanceof AiProviderError ? err.status : 500;
+      const code = err instanceof AiProviderError ? err.code : "GENERATION_FAILED";
+      const safeMsg = sanitizeAiErrorText(err?.message || "Failed to generate AI response. Please retry in a moment.");
+      console.error(`[KAMPUS AI CHAT ERROR] (${code}):`, safeMsg);
+      return res.status(status >= 400 && status < 600 ? status : 500).json({
         success: false,
-        code: "GENERATION_FAILED",
-        message: err.message || "Failed to generate AI response. Please retry in a moment."
+        code,
+        message: safeMsg
       });
     }
   });
   app.post("/api/ai/chat/stream", async (req, res) => {
-    const userId = getAuthenticatedUserId4(req);
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+    const db = loadAiDatabase();
     const {
       conversationId,
       message,
@@ -31368,25 +31973,32 @@ function registerKampusAiBackend(app) {
     if (!db.settings.aiEnabled || db.settings.emergencyShutdown) {
       return res.status(503).json({
         success: false,
+        code: "AI_DISABLED",
         message: "KAMPUS AI is temporarily disabled for maintenance."
       });
     }
-    res.writeHead(200, {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache, no-transform",
-      Connection: "keep-alive",
-      "X-Accel-Buffering": "no"
-    });
-    res.flushHeaders?.();
+    const limit = db.settings.dailyLimitPerUser || 100;
+    const usageCheck = checkAndIncrementUsage(db, userId, limit);
+    if (!usageCheck.allowed) {
+      return res.status(429).json({
+        success: false,
+        code: "DAILY_QUOTA_REACHED",
+        message: `You have reached your daily quota of ${limit} AI queries. Quota resets at midnight.`
+      });
+    }
     let convId = conversationId;
     let conv = convId ? db.conversations[convId] : null;
+    if (conv && conv.userId !== userId) {
+      return res.status(403).json({ success: false, code: "FORBIDDEN", message: "Unauthorized conversation access." });
+    }
     if (!conv) {
-      convId = "conv_" + Date.now() + "_" + crypto15.randomUUID().slice(0, 6);
+      convId = "conv_" + Date.now() + "_" + crypto16.randomUUID().slice(0, 6);
       const now = (/* @__PURE__ */ new Date()).toISOString();
+      const seedText = message || (Array.isArray(clientMessages) && clientMessages.length > 0 ? String(clientMessages[clientMessages.length - 1]?.content || "") : "");
       conv = {
         id: convId,
         userId,
-        title: message ? message.length > 36 ? message.slice(0, 36) + "..." : message : "Workspace Session",
+        title: seedText ? seedText.length > 36 ? seedText.slice(0, 36) + "..." : seedText : "Workspace Session",
         mode: mode === "study" ? "study" : "normal",
         webSearchEnabled: Boolean(webSearch),
         createdAt: now,
@@ -31397,25 +32009,47 @@ function registerKampusAiBackend(app) {
       db.conversations[convId] = conv;
       db.messages[convId] = [];
     }
-    const chatHistory = (db.messages[convId] || []).map((m) => ({
-      role: m.role === "assistant" ? "assistant" : "user",
-      content: m.content
-    }));
-    if (message) {
-      chatHistory.push({ role: "user", content: String(message) });
-      db.messages[convId].push({
-        id: "msg_" + Date.now() + "_u",
-        conversationId: convId,
-        role: "user",
-        content: String(message),
-        mode: conv.mode,
-        webSearch: Boolean(webSearch),
-        attachments,
-        createdAt: (/* @__PURE__ */ new Date()).toISOString()
-      });
+    let chatHistory = [];
+    if (Array.isArray(clientMessages) && clientMessages.length > 0) {
+      chatHistory = clientMessages.map((m) => ({
+        role: m.role === "assistant" ? "assistant" : "user",
+        content: String(m.content || m.text || "")
+      }));
+    } else {
+      chatHistory = (db.messages[convId] || []).map((m) => ({
+        role: m.role === "assistant" ? "assistant" : "user",
+        content: m.content
+      }));
+      if (message) {
+        chatHistory.push({ role: "user", content: String(message) });
+      }
     }
+    if (chatHistory.length === 0 || !chatHistory[chatHistory.length - 1].content.trim()) {
+      return res.status(400).json({ success: false, code: "EMPTY_PROMPT", message: "No message prompt provided." });
+    }
+    const lastPrompt = chatHistory[chatHistory.length - 1].content;
+    db.messages[convId].push({
+      id: "msg_" + Date.now() + "_u",
+      conversationId: convId,
+      role: "user",
+      content: lastPrompt,
+      mode: conv.mode,
+      webSearch: Boolean(webSearch),
+      attachments,
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    });
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no"
+    });
+    res.flushHeaders?.();
     const systemInstruction = buildSystemInstruction(conv.mode, Boolean(webSearch), studentContext);
-    let accumulatedContent = "";
+    const abortCtrl = new AbortController();
+    res.on("close", () => {
+      if (!res.writableFinished) abortCtrl.abort();
+    });
     res.write(
       `data: ${JSON.stringify({
         type: "start",
@@ -31427,22 +32061,28 @@ function registerKampusAiBackend(app) {
 `
     );
     try {
-      const result = await executeAiGeneration({
-        db,
-        messages: chatHistory,
-        systemInstruction,
-        webSearch: Boolean(webSearch),
-        attachments
-      });
-      const words = result.content.split(" ");
-      for (let i = 0; i < words.length; i++) {
-        const chunk = words[i] + (i < words.length - 1 ? " " : "");
-        accumulatedContent += chunk;
-        res.write(`data: ${JSON.stringify({ type: "delta", delta: chunk })}
+      const result = await routeAiStream(
+        {
+          messages: chatHistory,
+          systemInstruction,
+          webSearch: Boolean(webSearch),
+          attachments,
+          primaryProvider: db.settings.defaultProvider,
+          fallbackProvider: db.settings.fallbackProvider,
+          geminiModel: db.settings.geminiModel,
+          deepseekModel: db.settings.deepseekModel,
+          openaiModel: db.settings.openaiModel,
+          signal: abortCtrl.signal
+        },
+        (chunk) => {
+          if (!res.writableEnded) {
+            res.write(`data: ${JSON.stringify({ type: "delta", delta: chunk })}
 
 `);
-      }
-      if (result.citations && result.citations.length > 0) {
+          }
+        }
+      );
+      if (result.citations && result.citations.length > 0 && !res.writableEnded) {
         res.write(`data: ${JSON.stringify({ type: "citations", citations: result.citations })}
 
 `);
@@ -31455,39 +32095,57 @@ function registerKampusAiBackend(app) {
         provider: result.provider,
         model: result.model,
         fallbackUsed: result.fallbackUsed,
+        fallbackFrom: result.fallbackFrom,
         mode: conv.mode,
         webSearch: Boolean(webSearch),
         citations: result.citations,
+        tokensUsed: result.tokensUsed,
         createdAt: (/* @__PURE__ */ new Date()).toISOString()
       };
       db.messages[convId].push(aiMsgRecord);
+      if (typeof result.tokensUsed === "number" && db.usageByUser[userId]) {
+        db.usageByUser[userId].tokensToday += result.tokensUsed;
+      }
       conv.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
       conv.messageCount = db.messages[convId].length;
       conv.lastMessageSnippet = result.content.slice(0, 80);
       saveAiDatabase(db);
-      res.write(
-        `data: ${JSON.stringify({
-          type: "done",
-          content: result.content,
-          provider: result.provider,
-          model: result.model,
-          fallbackUsed: result.fallbackUsed,
-          citations: result.citations
-        })}
+      if (!res.writableEnded) {
+        res.write(
+          `data: ${JSON.stringify({
+            type: "done",
+            conversationId: convId,
+            content: result.content,
+            provider: result.provider,
+            model: result.model,
+            fallbackUsed: result.fallbackUsed,
+            fallbackFrom: result.fallbackFrom,
+            citations: result.citations,
+            tokensUsed: result.tokensUsed,
+            remainingDailyQuota: usageCheck.remaining,
+            message: aiMsgRecord
+          })}
 
 `
-      );
-      res.end();
+        );
+        res.end();
+      }
     } catch (streamErr) {
-      res.write(
-        `data: ${JSON.stringify({
-          type: "error",
-          message: streamErr.message || "Stream generation failed."
-        })}
+      const code = streamErr instanceof AiProviderError ? streamErr.code : "STREAM_FAILED";
+      const safeMsg = sanitizeAiErrorText(streamErr?.message || "Stream generation failed.");
+      console.error(`[KAMPUS AI STREAM ERROR] (${code}):`, safeMsg);
+      if (!res.writableEnded) {
+        res.write(
+          `data: ${JSON.stringify({
+            type: "error",
+            code,
+            message: safeMsg
+          })}
 
 `
-      );
-      res.end();
+        );
+        res.end();
+      }
     }
   });
   app.post("/api/ai/extract-document", async (req, res) => {
@@ -31585,7 +32243,9 @@ ${txt}`);
     }
   });
   app.post("/api/ai/feedback", (req, res) => {
-    const userId = getAuthenticatedUserId4(req);
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+    const db = loadAiDatabase();
     const { messageId, rating, comment } = req.body || {};
     if (!messageId || rating !== "up" && rating !== "down") {
       return res.status(400).json({ success: false, message: "Invalid feedback data." });
@@ -31602,6 +32262,7 @@ ${txt}`);
     return res.json({ success: true, message: "Feedback recorded. Thank you!" });
   });
   app.get("/api/ai/admin/config", requireVerifiedAdmin, (req, res) => {
+    const db = loadAiDatabase();
     return res.json({
       success: true,
       settings: db.settings,
@@ -31613,13 +32274,18 @@ ${txt}`);
     });
   });
   app.patch("/api/ai/admin/config", requireVerifiedAdmin, (req, res) => {
+    const db = loadAiDatabase();
     const patch = req.body || {};
     if (patch.aiEnabled !== void 0) db.settings.aiEnabled = Boolean(patch.aiEnabled);
-    if (patch.defaultProvider === "openai" || patch.defaultProvider === "gemini") {
+    if (patch.defaultProvider === "openai" || patch.defaultProvider === "gemini" || patch.defaultProvider === "deepseek") {
       db.settings.defaultProvider = patch.defaultProvider;
+    }
+    if (patch.fallbackProvider === "openai" || patch.fallbackProvider === "gemini" || patch.fallbackProvider === "deepseek") {
+      db.settings.fallbackProvider = patch.fallbackProvider;
     }
     if (patch.openaiModel) db.settings.openaiModel = String(patch.openaiModel).trim();
     if (patch.geminiModel) db.settings.geminiModel = String(patch.geminiModel).trim();
+    if (patch.deepseekModel) db.settings.deepseekModel = String(patch.deepseekModel).trim();
     if (patch.webSearchEnabled !== void 0) db.settings.webSearchEnabled = Boolean(patch.webSearchEnabled);
     if (patch.studyModeEnabled !== void 0) db.settings.studyModeEnabled = Boolean(patch.studyModeEnabled);
     if (patch.dailyLimitPerUser !== void 0) db.settings.dailyLimitPerUser = Number(patch.dailyLimitPerUser);
@@ -31630,7 +32296,7 @@ ${txt}`);
 }
 
 // server/campusLifeBackend.ts
-import crypto16 from "crypto";
+import crypto17 from "crypto";
 import path25 from "path";
 var DB_PATH15 = path25.join(process.cwd(), ".kampus_campus_life_db.json");
 function createSeedDatabase11() {
@@ -32001,7 +32667,7 @@ function registerCampusLifeBackend(app) {
       return res.status(400).json({ success: false, message: "Event title and description are required." });
     }
     const newEvent = {
-      id: `ev_${crypto16.randomUUID().slice(0, 10)}`,
+      id: `ev_${crypto17.randomUUID().slice(0, 10)}`,
       title: String(title).trim(),
       description: String(description).trim(),
       category,
@@ -32058,7 +32724,7 @@ function registerCampusLifeBackend(app) {
         message: "This event has reached full seating capacity. Please check back for cancellations."
       });
     }
-    const regId = `reg_${crypto16.randomUUID().slice(0, 10)}`;
+    const regId = `reg_${crypto17.randomUUID().slice(0, 10)}`;
     const regRecord = {
       id: regId,
       eventId: id,
@@ -32159,7 +32825,7 @@ function registerCampusLifeBackend(app) {
       return res.status(400).json({ success: false, message: "You are already an active member of this club." });
     }
     const memRecord = {
-      id: `mem_${crypto16.randomUUID().slice(0, 10)}`,
+      id: `mem_${crypto17.randomUUID().slice(0, 10)}`,
       clubId: id,
       userId: uid,
       userName: String(userName),
@@ -32217,7 +32883,7 @@ function registerCampusLifeBackend(app) {
         return res.status(400).json({ success: false, message: "This event has reached full seating capacity." });
       }
       db.registrations.push({
-        id: `reg_${crypto16.randomUUID().slice(0, 10)}`,
+        id: `reg_${crypto17.randomUUID().slice(0, 10)}`,
         eventId: ev.id,
         userId: uid,
         userName: String(req.body?.userName || "KAMPUS Student"),
@@ -32298,7 +32964,7 @@ function registerCampusLifeBackend(app) {
       year: "numeric"
     });
     const newItem = {
-      id: `lf_${crypto16.randomUUID().slice(0, 10)}`,
+      id: `lf_${crypto17.randomUUID().slice(0, 10)}`,
       title: String(title).trim(),
       description: String(description).trim(),
       type: type === "Found" ? "Found" : "Lost",
@@ -32352,7 +33018,7 @@ function registerCampusLifeBackend(app) {
 }
 
 // server/studentToolkitBackend.ts
-import crypto17 from "crypto";
+import crypto18 from "crypto";
 import path26 from "path";
 var DB_PATH16 = path26.join(process.cwd(), ".kampus_toolkit_db.json");
 var DEFAULT_TOOLS = [
@@ -32659,7 +33325,7 @@ function registerStudentToolkitBackend(app) {
     const db = loadDb20();
     if (!db.favorites.some((f) => f.userId === userId && f.toolId === toolId)) {
       db.favorites.unshift({
-        id: `fav_${crypto17.randomUUID().slice(0, 8)}`,
+        id: `fav_${crypto18.randomUUID().slice(0, 8)}`,
         userId,
         toolId,
         createdAt: (/* @__PURE__ */ new Date()).toISOString()
@@ -32699,7 +33365,7 @@ function registerStudentToolkitBackend(app) {
     const existing = db.favorites.find((f) => f.userId === userId && f.toolId === toolId);
     if (!existing) {
       db.favorites.push({
-        id: `fav_${crypto17.randomUUID()}`,
+        id: `fav_${crypto18.randomUUID()}`,
         userId,
         toolId,
         createdAt: (/* @__PURE__ */ new Date()).toISOString()
@@ -32746,7 +33412,7 @@ function registerStudentToolkitBackend(app) {
     const toolMeta = db.tools.find((t) => t.id === toolId);
     const toolName = toolMeta ? toolMeta.name : toolId;
     const entry = {
-      id: `hist_${crypto17.randomUUID()}`,
+      id: `hist_${crypto18.randomUUID()}`,
       userId,
       toolId,
       toolName,
@@ -32842,7 +33508,7 @@ function registerStudentToolkitBackend(app) {
     }
     const db = loadDb20();
     const newTask = {
-      id: `task_${crypto17.randomUUID()}`,
+      id: `task_${crypto18.randomUUID()}`,
       userId,
       title: title.trim(),
       subject: (subject || "General").trim(),
@@ -32944,7 +33610,7 @@ function registerStudentToolkitBackend(app) {
       }
     }
     const newNote = {
-      id: `note_${crypto17.randomUUID()}`,
+      id: `note_${crypto18.randomUUID()}`,
       userId,
       title: (title || "Untitled Note").trim(),
       content: content || "",
@@ -32985,7 +33651,7 @@ function registerStudentToolkitBackend(app) {
     }
     const db = loadDb20();
     const newExam = {
-      id: `exam_${crypto17.randomUUID()}`,
+      id: `exam_${crypto18.randomUUID()}`,
       userId,
       examName: examName.trim(),
       subject: (subject || "General").trim(),
@@ -33024,69 +33690,10 @@ function registerStudentToolkitBackend(app) {
 // server.ts
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path27.dirname(__filename);
-var DEFAULT_MODEL = "gemini-4-hydrogen";
+var DEFAULT_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 var MAX_UPLOAD_BYTES9 = 10 * 1024 * 1024;
-function getGeminiClient2() {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey || apiKey === "MY_GEMINI_API_KEY") {
-    return null;
-  }
-  return new GoogleGenAI3({
-    apiKey,
-    httpOptions: {
-      headers: {
-        "User-Agent": "aistudio-build"
-      }
-    }
-  });
-}
-function formatGeminiError(err) {
-  let rawMessage = err instanceof Error ? err.message : String(err);
-  try {
-    if (rawMessage.trim().startsWith("{")) {
-      const parsed = JSON.parse(rawMessage);
-      if (parsed?.error?.message) {
-        rawMessage = String(parsed.error.message);
-      } else if (parsed?.message) {
-        rawMessage = String(parsed.message);
-      }
-    }
-  } catch {
-  }
-  const lower = rawMessage.toLowerCase();
-  if (lower.includes("api_key_invalid") || lower.includes("permission_denied") || lower.includes("403") || lower.includes("401")) {
-    return {
-      status: 403,
-      code: "AI_AUTH_ERROR",
-      message: "Gemini API key is invalid or lacks permission. Please verify GEMINI_API_KEY in Settings > Secrets."
-    };
-  }
-  if (lower.includes("resource_exhausted") || lower.includes("429") || lower.includes("quota")) {
-    return {
-      status: 429,
-      code: "AI_QUOTA_EXCEEDED",
-      message: "AI request rate limit or quota reached. Please wait a moment and retry."
-    };
-  }
-  if (lower.includes("503") || lower.includes("unavailable") || lower.includes("high demand") || lower.includes("overloaded")) {
-    return {
-      status: 503,
-      code: "AI_TEMPORARILY_BUSY",
-      message: "The AI model is temporarily busy due to high demand. Please click Retry in a moment."
-    };
-  }
-  if (lower.includes("not_found") || lower.includes("404")) {
-    return {
-      status: 502,
-      code: "AI_MODEL_ERROR",
-      message: "Requested Gemini model was unavailable. Please retry or check server configuration."
-    };
-  }
-  return {
-    status: 500,
-    code: "AI_REQUEST_FAILED",
-    message: rawMessage || "Failed to generate AI response. Please retry."
-  };
+function stripJsonFences(raw) {
+  return raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
 }
 async function startServer() {
   const app = express();
@@ -33161,233 +33768,229 @@ async function startServer() {
   });
   registerKampusAiBackend(app);
   app.post("/api/ai/tool", async (req, res) => {
-    const ai = getGeminiClient2();
-    if (!ai) {
+    const userId = extractAuthenticatedUserId(req, "");
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        code: "AUTH_REQUIRED",
+        message: "Authentication required. Please sign in to use KAMPUS AI tools."
+      });
+    }
+    if (!getGeminiApiKey() && !getDeepSeekApiKey()) {
       return res.status(503).json({
         code: "AI_NOT_CONFIGURED",
-        message: "KAMPUS AI is unavailable because Gemini API credentials are not configured on the server."
+        message: "KAMPUS AI is unavailable because neither Gemini nor DeepSeek API credentials are configured on the server."
       });
     }
     const { tool, payload } = req.body;
     if (!tool || !payload) {
       return res.status(400).json({ code: "INVALID_INPUT", message: "Missing tool or payload." });
     }
+    const executeStructuredTool = async (opts) => {
+      const result = await routeAiGeneration({
+        messages: [{ role: "user", content: opts.prompt }],
+        systemInstruction: `${opts.systemInstruction}
+Return ONLY valid JSON matching the expected structure.`,
+        attachments: opts.attachments,
+        jsonMode: true,
+        responseSchema: opts.responseSchema,
+        geminiModel: DEFAULT_MODEL
+      });
+      return {
+        data: JSON.parse(stripJsonFences(result.content || "{}")),
+        provider: result.provider,
+        model: result.model,
+        fallbackUsed: result.fallbackUsed
+      };
+    };
     try {
       const langRule = `Respond in ${payload.language || "English"} (if Hinglish, use natural conversational Hindi in Latin script mixed with accurate English technical terms).`;
       const levelRule = `Target academic level: ${payload.learningLevel || "Intermediate"}.`;
       if (tool === "explain-topic") {
-        const response = await ai.models.generateContent({
-          model: DEFAULT_MODEL,
-          contents: `Explain the topic "${payload.topic}" in subject "${payload.subject}" for "${payload.courseOrClass}". ${payload.modifier ? `Instruction: ${payload.modifier}` : ""}`,
-          config: {
-            systemInstruction: `You are KAMPUS AI Topic Explainer. ${langRule} ${levelRule} Return comprehensive, accurate academic explanations structured cleanly into the requested JSON schema.`,
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                introduction: { type: Type.STRING },
-                simpleDefinition: { type: Type.STRING },
-                detailedExplanation: { type: Type.STRING },
-                importantConcepts: { type: Type.ARRAY, items: { type: Type.STRING } },
-                stepByStepBreakdown: { type: Type.ARRAY, items: { type: Type.STRING } },
-                realLifeExamples: { type: Type.ARRAY, items: { type: Type.STRING } },
-                importantFormulas: { type: Type.ARRAY, items: { type: Type.STRING } },
-                keyPoints: { type: Type.ARRAY, items: { type: Type.STRING } },
-                commonMistakes: { type: Type.ARRAY, items: { type: Type.STRING } },
-                quickRevisionSummary: { type: Type.STRING }
-              },
-              required: [
-                "introduction",
-                "simpleDefinition",
-                "detailedExplanation",
-                "importantConcepts",
-                "stepByStepBreakdown",
-                "realLifeExamples",
-                "importantFormulas",
-                "keyPoints",
-                "commonMistakes",
-                "quickRevisionSummary"
-              ]
-            }
+        const result = await executeStructuredTool({
+          prompt: `Explain the topic "${payload.topic}" in subject "${payload.subject}" for "${payload.courseOrClass}". ${payload.modifier ? `Instruction: ${payload.modifier}` : ""}`,
+          systemInstruction: `You are KAMPUS AI Topic Explainer. ${langRule} ${levelRule} Return comprehensive, accurate academic explanations structured cleanly into the requested JSON schema.`,
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              introduction: { type: Type.STRING },
+              simpleDefinition: { type: Type.STRING },
+              detailedExplanation: { type: Type.STRING },
+              importantConcepts: { type: Type.ARRAY, items: { type: Type.STRING } },
+              stepByStepBreakdown: { type: Type.ARRAY, items: { type: Type.STRING } },
+              realLifeExamples: { type: Type.ARRAY, items: { type: Type.STRING } },
+              importantFormulas: { type: Type.ARRAY, items: { type: Type.STRING } },
+              keyPoints: { type: Type.ARRAY, items: { type: Type.STRING } },
+              commonMistakes: { type: Type.ARRAY, items: { type: Type.STRING } },
+              quickRevisionSummary: { type: Type.STRING }
+            },
+            required: [
+              "introduction",
+              "simpleDefinition",
+              "detailedExplanation",
+              "importantConcepts",
+              "stepByStepBreakdown",
+              "realLifeExamples",
+              "importantFormulas",
+              "keyPoints",
+              "commonMistakes",
+              "quickRevisionSummary"
+            ]
           }
         });
-        return res.json({ data: JSON.parse((response.text ?? "{}").trim()) });
+        return res.json(result);
       }
       if (tool === "generate-notes") {
-        const parts = [
-          {
-            text: `Create study notes for Topic/Chapter: "${payload.topic}", Subject: "${payload.subject}", Course/Semester: "${payload.courseSemester}", Length: "${payload.notesLength}", Difficulty: "${payload.difficulty}".`
-          }
-        ];
+        const attachments = [];
         if (payload.materialText) {
-          parts.push({ text: `
-
-Source Study Material:
-${String(payload.materialText).slice(0, 3e4)}` });
-        }
-        if (payload.attachment?.base64Data) {
-          parts.push({
-            inlineData: {
-              mimeType: payload.attachment.mimeType,
-              data: payload.attachment.base64Data
-            }
+          attachments.push({
+            fileName: "Source Study Material",
+            mimeType: "text/plain",
+            extractedText: String(payload.materialText).slice(0, 3e4)
           });
         }
-        const response = await ai.models.generateContent({
-          model: DEFAULT_MODEL,
-          contents: { parts },
-          config: {
-            systemInstruction: `You are KAMPUS AI Notes Generator. ${langRule} Produce high-utility collegiate/school study notes with complete notes, short revision notes, exam-oriented notes, definitions, concepts, formulas, text diagram explanation, important questions, and quick revision bullets.`,
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                title: { type: Type.STRING },
-                completeNotes: { type: Type.STRING },
-                shortRevisionNotes: { type: Type.STRING },
-                examOrientedNotes: { type: Type.STRING },
-                definitions: { type: Type.ARRAY, items: { type: Type.STRING } },
-                keyConcepts: { type: Type.ARRAY, items: { type: Type.STRING } },
-                formulas: { type: Type.ARRAY, items: { type: Type.STRING } },
-                diagramExplanation: { type: Type.STRING },
-                importantQuestions: { type: Type.ARRAY, items: { type: Type.STRING } },
-                quickRevisionPoints: { type: Type.ARRAY, items: { type: Type.STRING } }
-              },
-              required: [
-                "title",
-                "completeNotes",
-                "shortRevisionNotes",
-                "examOrientedNotes",
-                "definitions",
-                "keyConcepts",
-                "formulas",
-                "diagramExplanation",
-                "importantQuestions",
-                "quickRevisionPoints"
-              ]
-            }
+        if (payload.attachment?.base64Data && payload.attachment?.mimeType) {
+          attachments.push({
+            fileName: payload.attachment.fileName || "Attachment",
+            mimeType: payload.attachment.mimeType,
+            base64Data: payload.attachment.base64Data
+          });
+        }
+        const result = await executeStructuredTool({
+          prompt: `Create study notes for Topic/Chapter: "${payload.topic}", Subject: "${payload.subject}", Course/Semester: "${payload.courseSemester}", Length: "${payload.notesLength}", Difficulty: "${payload.difficulty}".`,
+          attachments,
+          systemInstruction: `You are KAMPUS AI Notes Generator. ${langRule} Produce high-utility collegiate/school study notes with complete notes, short revision notes, exam-oriented notes, definitions, concepts, formulas, text diagram explanation, important questions, and quick revision bullets.`,
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              completeNotes: { type: Type.STRING },
+              shortRevisionNotes: { type: Type.STRING },
+              examOrientedNotes: { type: Type.STRING },
+              definitions: { type: Type.ARRAY, items: { type: Type.STRING } },
+              keyConcepts: { type: Type.ARRAY, items: { type: Type.STRING } },
+              formulas: { type: Type.ARRAY, items: { type: Type.STRING } },
+              diagramExplanation: { type: Type.STRING },
+              importantQuestions: { type: Type.ARRAY, items: { type: Type.STRING } },
+              quickRevisionPoints: { type: Type.ARRAY, items: { type: Type.STRING } }
+            },
+            required: [
+              "title",
+              "completeNotes",
+              "shortRevisionNotes",
+              "examOrientedNotes",
+              "definitions",
+              "keyConcepts",
+              "formulas",
+              "diagramExplanation",
+              "importantQuestions",
+              "quickRevisionPoints"
+            ]
           }
         });
-        return res.json({ data: JSON.parse((response.text ?? "{}").trim()) });
+        return res.json(result);
       }
       if (tool === "generate-quiz") {
         const count = Math.min(15, Math.max(1, Number(payload.count) || 5));
-        const response = await ai.models.generateContent({
-          model: DEFAULT_MODEL,
-          contents: `Generate ${count} practice questions for Subject: "${payload.subject}", Chapter: "${payload.chapter || "Core"}", Topic: "${payload.topic}", Difficulty: "${payload.difficulty}", Question Type: "${payload.questionType}".
+        const result = await executeStructuredTool({
+          prompt: `Generate ${count} practice questions for Subject: "${payload.subject}", Chapter: "${payload.chapter || "Core"}", Topic: "${payload.topic}", Difficulty: "${payload.difficulty}", Question Type: "${payload.questionType}".
 For MCQ: provide exactly 4 options and set correctAnswer equal to one option.
 For MSQ: provide 4 options and set correctAnswers array to the correct options.
 For True/False: provide options ["True", "False"] and correctAnswer "True" or "False".
 For Fill in the Blanks: include ______ in the question and set correctAnswer to the concise expected blank.
 For Short Answer: set modelAnswer to a concise scoring answer.`,
-          config: {
-            systemInstruction: `You are KAMPUS AI Quiz Generator. ${langRule} Ensure every question is academically accurate, unambiguous, and accompanied by a clear explanation and topicTag.`,
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                title: { type: Type.STRING },
-                questions: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      id: { type: Type.STRING },
-                      type: { type: Type.STRING },
-                      difficulty: { type: Type.STRING },
-                      topicTag: { type: Type.STRING },
-                      question: { type: Type.STRING },
-                      options: { type: Type.ARRAY, items: { type: Type.STRING } },
-                      correctAnswer: { type: Type.STRING },
-                      correctAnswers: { type: Type.ARRAY, items: { type: Type.STRING } },
-                      modelAnswer: { type: Type.STRING },
-                      explanation: { type: Type.STRING }
-                    },
-                    required: ["id", "type", "difficulty", "topicTag", "question", "explanation"]
-                  }
+          systemInstruction: `You are KAMPUS AI Quiz Generator. ${langRule} Ensure every question is academically accurate, unambiguous, and accompanied by a clear explanation and topicTag.`,
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              questions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.STRING },
+                    type: { type: Type.STRING },
+                    difficulty: { type: Type.STRING },
+                    topicTag: { type: Type.STRING },
+                    question: { type: Type.STRING },
+                    options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    correctAnswer: { type: Type.STRING },
+                    correctAnswers: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    modelAnswer: { type: Type.STRING },
+                    explanation: { type: Type.STRING }
+                  },
+                  required: ["id", "type", "difficulty", "topicTag", "question", "explanation"]
                 }
-              },
-              required: ["title", "questions"]
-            }
+              }
+            },
+            required: ["title", "questions"]
           }
         });
-        return res.json({ data: JSON.parse((response.text ?? "{}").trim()) });
+        return res.json(result);
       }
       if (tool === "solve-question") {
-        const parts = [
-          {
-            text: `Subject: ${payload.subject || "General"}.
-Question / Prompt: ${payload.questionText || "(See attached file/image)"}
-${payload.modifier ? `Additional instruction: ${payload.modifier}` : ""}`
-          }
-        ];
+        const attachments = [];
         if (payload.extractedText) {
-          parts.push({ text: `
-
-Extracted Document Text:
-${String(payload.extractedText).slice(0, 25e3)}` });
-        }
-        if (payload.attachment?.base64Data) {
-          parts.push({
-            inlineData: {
-              mimeType: payload.attachment.mimeType,
-              data: payload.attachment.base64Data
-            }
+          attachments.push({
+            fileName: "Extracted Document Text",
+            mimeType: "text/plain",
+            extractedText: String(payload.extractedText).slice(0, 25e3)
           });
         }
-        const response = await ai.models.generateContent({
-          model: DEFAULT_MODEL,
-          contents: { parts },
-          config: {
-            systemInstruction: `You are KAMPUS AI Question Solver. ${langRule} ${levelRule}
+        if (payload.attachment?.base64Data && payload.attachment?.mimeType) {
+          attachments.push({
+            fileName: payload.attachment.fileName || "Attachment",
+            mimeType: payload.attachment.mimeType,
+            base64Data: payload.attachment.base64Data
+          });
+        }
+        const result = await executeStructuredTool({
+          prompt: `Subject: ${payload.subject || "General"}.
+Question / Prompt: ${payload.questionText || "(See attached file/image)"}
+${payload.modifier ? `Additional instruction: ${payload.modifier}` : ""}`,
+          attachments,
+          systemInstruction: `You are KAMPUS AI Question Solver. ${langRule} ${levelRule}
 CRITICAL RULE: Never invent missing numbers, cropped symbols, or fabricated answers when a question is unclear or illegible. If anything necessary to solve the problem is ambiguous or missing, set needsClarification = true and write a clear clarificationPrompt explaining what is needed.`,
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                needsClarification: { type: Type.BOOLEAN },
-                clarificationPrompt: { type: Type.STRING },
-                questionUnderstanding: { type: Type.STRING },
-                relevantConcepts: { type: Type.ARRAY, items: { type: Type.STRING } },
-                formulas: { type: Type.ARRAY, items: { type: Type.STRING } },
-                solutionSteps: { type: Type.ARRAY, items: { type: Type.STRING } },
-                finalAnswer: { type: Type.STRING },
-                whyCorrect: { type: Type.STRING }
-              },
-              required: [
-                "needsClarification",
-                "clarificationPrompt",
-                "questionUnderstanding",
-                "relevantConcepts",
-                "formulas",
-                "solutionSteps",
-                "finalAnswer",
-                "whyCorrect"
-              ]
-            }
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              needsClarification: { type: Type.BOOLEAN },
+              clarificationPrompt: { type: Type.STRING },
+              questionUnderstanding: { type: Type.STRING },
+              relevantConcepts: { type: Type.ARRAY, items: { type: Type.STRING } },
+              formulas: { type: Type.ARRAY, items: { type: Type.STRING } },
+              solutionSteps: { type: Type.ARRAY, items: { type: Type.STRING } },
+              finalAnswer: { type: Type.STRING },
+              whyCorrect: { type: Type.STRING }
+            },
+            required: [
+              "needsClarification",
+              "clarificationPrompt",
+              "questionUnderstanding",
+              "relevantConcepts",
+              "formulas",
+              "solutionSteps",
+              "finalAnswer",
+              "whyCorrect"
+            ]
           }
         });
-        return res.json({ data: JSON.parse((response.text ?? "{}").trim()) });
+        return res.json(result);
       }
       if (tool === "analyze-document") {
-        const parts = [
-          {
-            text: `Document Name: "${payload.fileName}"
-Requested Action: ${payload.action}
-${payload.userQuestion ? `User Question: ${payload.userQuestion}` : ""}`
-          }
-        ];
+        const attachments = [];
         if (payload.extractedText) {
-          parts.push({ text: `
-
-Document Content:
-${String(payload.extractedText).slice(0, 45e3)}` });
+          attachments.push({
+            fileName: String(payload.fileName || "Document"),
+            mimeType: "text/plain",
+            extractedText: String(payload.extractedText).slice(0, 45e3)
+          });
         } else if (payload.base64Data && payload.mimeType) {
-          parts.push({
-            inlineData: {
-              mimeType: payload.mimeType,
-              data: payload.base64Data
-            }
+          attachments.push({
+            fileName: String(payload.fileName || "Document"),
+            mimeType: payload.mimeType,
+            base64Data: payload.base64Data
           });
         } else {
           return res.status(400).json({
@@ -33395,251 +33998,242 @@ ${String(payload.extractedText).slice(0, 45e3)}` });
             message: "Document was not processed or contains no readable content."
           });
         }
-        const response = await ai.models.generateContent({
-          model: DEFAULT_MODEL,
-          contents: { parts },
-          config: {
-            systemInstruction: `You are KAMPUS Document Intelligence AI. ${langRule}
+        const result = await executeStructuredTool({
+          prompt: `Document Name: "${payload.fileName}"
+Requested Action: ${payload.action}
+${payload.userQuestion ? `User Question: ${payload.userQuestion}` : ""}`,
+          attachments,
+          systemInstruction: `You are KAMPUS Document Intelligence AI. ${langRule}
 Strictly base your analysis on the actual uploaded document content provided. Include page or slide references (e.g., "Page 2" or "Slide 3") whenever identifiable. Never fabricate facts outside the document without explicitly noting it.`,
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                title: { type: Type.STRING },
-                markdownOutput: { type: Type.STRING },
-                keyPoints: { type: Type.ARRAY, items: { type: Type.STRING } },
-                references: { type: Type.ARRAY, items: { type: Type.STRING } }
-              },
-              required: ["title", "markdownOutput", "keyPoints", "references"]
-            }
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              markdownOutput: { type: Type.STRING },
+              keyPoints: { type: Type.ARRAY, items: { type: Type.STRING } },
+              references: { type: Type.ARRAY, items: { type: Type.STRING } }
+            },
+            required: ["title", "markdownOutput", "keyPoints", "references"]
           }
         });
-        return res.json({ data: JSON.parse((response.text ?? "{}").trim()) });
+        return res.json(result);
       }
       if (tool === "generate-flashcards") {
         const count = Math.min(20, Math.max(2, Number(payload.count) || 8));
-        const response = await ai.models.generateContent({
-          model: DEFAULT_MODEL,
-          contents: `Generate ${count} high-yield study flashcards from:
+        const result = await executeStructuredTool({
+          prompt: `Generate ${count} high-yield study flashcards from:
 Source Type: ${payload.sourceType}
 Title/Topic: ${payload.topic}
 Source Text:
 ${String(payload.sourceText || "").slice(0, 25e3)}`,
-          config: {
-            systemInstruction: `You are KAMPUS AI Flashcard Studio. ${langRule} Each card needs a clear, testable front prompt, concise accurate back explanation, optional hint, and difficulty ("Easy" | "Medium" | "Hard").`,
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                deckTitle: { type: Type.STRING },
-                cards: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      front: { type: Type.STRING },
-                      back: { type: Type.STRING },
-                      hint: { type: Type.STRING },
-                      difficulty: { type: Type.STRING }
-                    },
-                    required: ["front", "back", "difficulty"]
-                  }
+          systemInstruction: `You are KAMPUS AI Flashcard Studio. ${langRule} Each card needs a clear, testable front prompt, concise accurate back explanation, optional hint, and difficulty ("Easy" | "Medium" | "Hard").`,
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              deckTitle: { type: Type.STRING },
+              cards: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    front: { type: Type.STRING },
+                    back: { type: Type.STRING },
+                    hint: { type: Type.STRING },
+                    difficulty: { type: Type.STRING }
+                  },
+                  required: ["front", "back", "difficulty"]
                 }
-              },
-              required: ["deckTitle", "cards"]
-            }
+              }
+            },
+            required: ["deckTitle", "cards"]
           }
         });
-        return res.json({ data: JSON.parse((response.text ?? "{}").trim()) });
+        return res.json(result);
       }
       if (tool === "exam-prep") {
-        const response = await ai.models.generateContent({
-          model: DEFAULT_MODEL,
-          contents: `Create an exam preparation roadmap for:
+        const result = await executeStructuredTool({
+          prompt: `Create an exam preparation roadmap for:
 Exam: ${payload.examName}
 Subject: ${payload.subject}
 Topics: ${payload.topics}
 Exam Date: ${payload.examDate}
 Available Daily Hours: ${payload.dailyHours}
 Current Preparation Level: ${payload.prepLevel}`,
-          config: {
-            systemInstruction: `You are KAMPUS Exam Preparation Assistant. ${langRule}
+          systemInstruction: `You are KAMPUS Exam Preparation Assistant. ${langRule}
 CRITICAL ACADEMIC INTEGRITY RULES:
 1. Never claim any topic is guaranteed to appear on an exam.
 2. Explicitly distinguish general/official syllabus framing from AI-generated study recommendations.`,
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                officialSyllabusBoundaryNote: { type: Type.STRING },
-                disclaimer: { type: Type.STRING },
-                dailyTargets: { type: Type.ARRAY, items: { type: Type.STRING } },
-                weeklyTimetable: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      day: { type: Type.STRING },
-                      focus: { type: Type.STRING },
-                      hours: { type: Type.STRING }
-                    },
-                    required: ["day", "focus", "hours"]
-                  }
-                },
-                importantTopics: { type: Type.ARRAY, items: { type: Type.STRING } },
-                revisionSchedule: { type: Type.ARRAY, items: { type: Type.STRING } },
-                practiceRecommendations: { type: Type.ARRAY, items: { type: Type.STRING } }
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              officialSyllabusBoundaryNote: { type: Type.STRING },
+              disclaimer: { type: Type.STRING },
+              dailyTargets: { type: Type.ARRAY, items: { type: Type.STRING } },
+              weeklyTimetable: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    day: { type: Type.STRING },
+                    focus: { type: Type.STRING },
+                    hours: { type: Type.STRING }
+                  },
+                  required: ["day", "focus", "hours"]
+                }
               },
-              required: [
-                "officialSyllabusBoundaryNote",
-                "disclaimer",
-                "dailyTargets",
-                "weeklyTimetable",
-                "importantTopics",
-                "revisionSchedule",
-                "practiceRecommendations"
-              ]
-            }
+              importantTopics: { type: Type.ARRAY, items: { type: Type.STRING } },
+              revisionSchedule: { type: Type.ARRAY, items: { type: Type.STRING } },
+              practiceRecommendations: { type: Type.ARRAY, items: { type: Type.STRING } }
+            },
+            required: [
+              "officialSyllabusBoundaryNote",
+              "disclaimer",
+              "dailyTargets",
+              "weeklyTimetable",
+              "importantTopics",
+              "revisionSchedule",
+              "practiceRecommendations"
+            ]
           }
         });
-        return res.json({ data: JSON.parse((response.text ?? "{}").trim()) });
+        return res.json(result);
       }
       if (tool === "study-planner") {
-        const response = await ai.models.generateContent({
-          model: DEFAULT_MODEL,
-          contents: `Create a personalized study plan:
+        const result = await executeStructuredTool({
+          prompt: `Create a personalized study plan:
 Goals: ${payload.goals}
 Subjects: ${payload.subjects}
 Available Hours/Day: ${payload.availableHours}
 Exam Deadlines: ${payload.deadlines}
 Weak Subjects: ${payload.weakSubjects}
 Preferred Schedule: ${payload.preferredSchedule}`,
-          config: {
-            systemInstruction: `You are KAMPUS Smart Study Planner. ${langRule} Build realistic, balanced schedules with subject-wise allocation, revision blocks, practice sessions, and healthy break recommendations.`,
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                title: { type: Type.STRING },
-                dailyPlan: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      timeSlot: { type: Type.STRING },
-                      task: { type: Type.STRING },
-                      subject: { type: Type.STRING },
-                      type: { type: Type.STRING }
-                    },
-                    required: ["timeSlot", "task", "subject", "type"]
-                  }
-                },
-                weeklyTimetable: { type: Type.ARRAY, items: { type: Type.STRING } },
-                subjectAllocation: { type: Type.ARRAY, items: { type: Type.STRING } },
-                revisionSessions: { type: Type.ARRAY, items: { type: Type.STRING } },
-                practiceSessions: { type: Type.ARRAY, items: { type: Type.STRING } },
-                breakRecommendations: { type: Type.ARRAY, items: { type: Type.STRING } }
+          systemInstruction: `You are KAMPUS Smart Study Planner. ${langRule} Build realistic, balanced schedules with subject-wise allocation, revision blocks, practice sessions, and healthy break recommendations.`,
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              dailyPlan: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    timeSlot: { type: Type.STRING },
+                    task: { type: Type.STRING },
+                    subject: { type: Type.STRING },
+                    type: { type: Type.STRING }
+                  },
+                  required: ["timeSlot", "task", "subject", "type"]
+                }
               },
-              required: [
-                "title",
-                "dailyPlan",
-                "weeklyTimetable",
-                "subjectAllocation",
-                "revisionSessions",
-                "practiceSessions",
-                "breakRecommendations"
-              ]
-            }
+              weeklyTimetable: { type: Type.ARRAY, items: { type: Type.STRING } },
+              subjectAllocation: { type: Type.ARRAY, items: { type: Type.STRING } },
+              revisionSessions: { type: Type.ARRAY, items: { type: Type.STRING } },
+              practiceSessions: { type: Type.ARRAY, items: { type: Type.STRING } },
+              breakRecommendations: { type: Type.ARRAY, items: { type: Type.STRING } }
+            },
+            required: [
+              "title",
+              "dailyPlan",
+              "weeklyTimetable",
+              "subjectAllocation",
+              "revisionSessions",
+              "practiceSessions",
+              "breakRecommendations"
+            ]
           }
         });
-        return res.json({ data: JSON.parse((response.text ?? "{}").trim()) });
+        return res.json(result);
       }
       if (tool === "ask-my-notes") {
-        const response = await ai.models.generateContent({
-          model: DEFAULT_MODEL,
-          contents: `Student Question / Action (${payload.action}): "${payload.question}"
+        const result = await executeStructuredTool({
+          prompt: `Student Question / Action (${payload.action}): "${payload.question}"
 
 Selected Study Hub Notes & Materials:
 ${String(payload.notesContext || "").slice(0, 35e3)}`,
-          config: {
-            systemInstruction: `You are KAMPUS Personal Knowledge Assistant. ${langRule}
+          systemInstruction: `You are KAMPUS Personal Knowledge Assistant. ${langRule}
 CRITICAL: Clearly separate what is explicitly found in the student's selected notes ("foundInNotes") from any supplementary explanation you add ("additionalAiExplanation"). Cite the exact note titles in "sourceReferences".`,
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                foundInNotes: { type: Type.STRING },
-                additionalAiExplanation: { type: Type.STRING },
-                sourceReferences: { type: Type.ARRAY, items: { type: Type.STRING } },
-                generatedQuestions: { type: Type.ARRAY, items: { type: Type.STRING } }
-              },
-              required: [
-                "foundInNotes",
-                "additionalAiExplanation",
-                "sourceReferences",
-                "generatedQuestions"
-              ]
-            }
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              foundInNotes: { type: Type.STRING },
+              additionalAiExplanation: { type: Type.STRING },
+              sourceReferences: { type: Type.ARRAY, items: { type: Type.STRING } },
+              generatedQuestions: { type: Type.ARRAY, items: { type: Type.STRING } }
+            },
+            required: [
+              "foundInNotes",
+              "additionalAiExplanation",
+              "sourceReferences",
+              "generatedQuestions"
+            ]
           }
         });
-        return res.json({ data: JSON.parse((response.text ?? "{}").trim()) });
+        return res.json(result);
       }
       if (tool === "planner-assistant") {
-        const response = await ai.models.generateContent({
-          model: DEFAULT_MODEL,
-          contents: `Student Request Type: ${payload.requestType}
+        const result = await executeStructuredTool({
+          prompt: `Student Request Type: ${payload.requestType}
 Today's Date: ${payload.todayISO}
 Prompt / Context: ${payload.userPrompt || "Organize my upcoming academic schedule."}
 Current Tasks & Deadlines Summary:
 ${String(payload.plannerContext || "No tasks yet").slice(0, 12e3)}`,
-          config: {
-            systemInstruction: `You are KAMPUS AI Planner Assistant. Generate practical, realistic, editable student productivity items matching the request type (weekly-study-plan, organize-today, break-goal, exam-revision, balanced-timetable, overloaded-days, or reschedule-unfinished).
+          systemInstruction: `You are KAMPUS AI Planner Assistant. Generate practical, realistic, editable student productivity items matching the request type (weekly-study-plan, organize-today, break-goal, exam-revision, balanced-timetable, overloaded-days, or reschedule-unfinished).
 Use valid YYYY-MM-DD dates anchored to Today's Date (${payload.todayISO}), HH:MM 24h times, and valid TaskCategory ("Study" | "Assignments" | "Examinations" | "Projects" | "Career" | "Personal" | "College" | "Other").`,
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                summaryTitle: { type: Type.STRING },
-                adviceNote: { type: Type.STRING },
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              summaryTitle: { type: Type.STRING },
+              adviceNote: { type: Type.STRING },
+              items: {
+                type: Type.ARRAY,
                 items: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      kind: { type: Type.STRING },
-                      title: { type: Type.STRING },
-                      category: { type: Type.STRING },
-                      dateISO: { type: Type.STRING },
-                      startTime: { type: Type.STRING },
-                      endTime: { type: Type.STRING },
-                      estimatedMinutes: { type: Type.INTEGER },
-                      priority: { type: Type.STRING },
-                      notes: { type: Type.STRING }
-                    },
-                    required: [
-                      "kind",
-                      "title",
-                      "category",
-                      "dateISO",
-                      "startTime",
-                      "endTime",
-                      "estimatedMinutes",
-                      "priority",
-                      "notes"
-                    ]
-                  }
+                  type: Type.OBJECT,
+                  properties: {
+                    kind: { type: Type.STRING },
+                    title: { type: Type.STRING },
+                    category: { type: Type.STRING },
+                    dateISO: { type: Type.STRING },
+                    startTime: { type: Type.STRING },
+                    endTime: { type: Type.STRING },
+                    estimatedMinutes: { type: Type.INTEGER },
+                    priority: { type: Type.STRING },
+                    notes: { type: Type.STRING }
+                  },
+                  required: [
+                    "kind",
+                    "title",
+                    "category",
+                    "dateISO",
+                    "startTime",
+                    "endTime",
+                    "estimatedMinutes",
+                    "priority",
+                    "notes"
+                  ]
                 }
-              },
-              required: ["summaryTitle", "adviceNote", "items"]
-            }
+              }
+            },
+            required: ["summaryTitle", "adviceNote", "items"]
           }
         });
-        return res.json({ data: JSON.parse((response.text ?? "{}").trim()) });
+        return res.json(result);
       }
       return res.status(400).json({ code: "UNKNOWN_TOOL", message: `Unknown AI tool: ${tool}` });
     } catch (err) {
-      const formatted = formatGeminiError(err);
-      return res.status(formatted.status).json({ code: formatted.code, message: formatted.message });
+      if (err instanceof AiProviderError) {
+        return res.status(err.status).json({
+          code: err.code,
+          message: sanitizeAiErrorText(err.message)
+        });
+      }
+      if (err instanceof SyntaxError) {
+        return res.status(502).json({
+          code: "AI_INVALID_JSON",
+          message: "AI returned an unreadable structured response. Please retry."
+        });
+      }
+      const message = sanitizeAiErrorText(err instanceof Error ? err.message : String(err));
+      return res.status(500).json({ code: "AI_REQUEST_FAILED", message });
     }
   });
   app.get("/api/health", async (_req, res) => {
@@ -33658,9 +34252,8 @@ Use valid YYYY-MM-DD dates anchored to Today's Date (${payload.todayISO}), HH:MM
       }
     }
     const clerkConfigured = Boolean(process.env.CLERK_SECRET_KEY);
-    const geminiConfigured = Boolean(
-      process.env.GEMINI_API_KEY?.trim() && !process.env.GEMINI_API_KEY.includes("your_") && process.env.GEMINI_API_KEY !== "MY_GEMINI_API_KEY"
-    );
+    const geminiConfigured = Boolean(getGeminiApiKey());
+    const deepseekConfigured = Boolean(getDeepSeekApiKey());
     const smtpConfigured = Boolean(
       process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS
     );
@@ -33682,6 +34275,9 @@ Use valid YYYY-MM-DD dates anchored to Today's Date (${payload.todayISO}), HH:MM
       services: {
         clerk: clerkConfigured ? "configured" : "unconfigured",
         gemini: geminiConfigured ? "configured" : "unconfigured",
+        deepseek: deepseekConfigured ? "configured" : "unconfigured",
+        aiPrimary: process.env.AI_PRIMARY_PROVIDER || "gemini",
+        aiFallback: process.env.AI_FALLBACK_PROVIDER || "deepseek",
         smtp: smtpConfigured ? "configured" : "console_fallback",
         storage: "local_uploads_and_postgres"
       }

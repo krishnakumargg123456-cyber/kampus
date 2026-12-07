@@ -78,7 +78,12 @@ export const AiStatusBanner: React.FC<AiStatusBannerProps> = ({
           KAMPUS AI Ready
         </span>
         <span className="text-slate-400">·</span>
-        <span>{serviceStatus.provider}</span>
+        <span className="capitalize">
+          {serviceStatus.provider}
+          {serviceStatus.fallbackEnabled && serviceStatus.fallbackProvider
+            ? ` (${serviceStatus.fallbackProvider} fallback)`
+            : ''}
+        </span>
         <span className="text-slate-400">·</span>
         <span>Max upload 10 MB ({serviceStatus.supportedFormats.join(', ')})</span>
       </div>

@@ -1805,6 +1805,18 @@ function getIntegrationStatuses(): IntegrationStatusItem[] {
       supportsTest: true,
     },
     {
+      id: 'int-deepseek',
+      name: 'DeepSeek AI Fallback Provider',
+      category: 'AI Provider',
+      connectionStatus: (process.env.DEEPSEEK_API_KEY?.trim() && !process.env.DEEPSEEK_API_KEY.includes('your_')) ? 'Connected' : 'Not Configured',
+      configurationStatus: (process.env.DEEPSEEK_API_KEY?.trim() && !process.env.DEEPSEEK_API_KEY.includes('your_')) ? 'Configured' : 'Missing Secrets',
+      lastCheckedAt: now,
+      details: (process.env.DEEPSEEK_API_KEY?.trim() && !process.env.DEEPSEEK_API_KEY.includes('your_'))
+        ? 'DEEPSEEK_API_KEY configured for automated AI fallback.'
+        : 'DEEPSEEK_API_KEY environment secret is not configured.',
+      supportsTest: true,
+    },
+    {
       id: 'int-email',
       name: 'SMTP Email Delivery',
       category: 'Email',
@@ -1870,6 +1882,11 @@ function getSystemHealth(db: SuperAdminDatabase): SystemHealthSnapshot {
     process.env.OPENAI_API_KEY?.trim() &&
     !process.env.OPENAI_API_KEY.includes('your_')
   );
+  const deepseekReady = Boolean(
+    process.env.DEEPSEEK_API_KEY?.trim() &&
+    !process.env.DEEPSEEK_API_KEY.includes('your_') &&
+    process.env.DEEPSEEK_API_KEY !== 'MY_DEEPSEEK_API_KEY'
+  );
   const clerkReady = Boolean(process.env.CLERK_SECRET_KEY);
   const publishedReleasesCount = (db.appReleases || []).filter((r) => r.status === 'Published').length;
 
@@ -1916,8 +1933,16 @@ function getSystemHealth(db: SuperAdminDatabase): SystemHealthSnapshot {
         detail: 'In-app WebSocket + Expo Push dispatcher ready',
       },
       aiServices: {
-        status: geminiReady || openAiReady ? 'Healthy' : 'Unconfigured',
-        detail: geminiReady ? 'Gemini API configured' : openAiReady ? 'OpenAI API configured' : 'AI provider keys not configured',
+        status: geminiReady || deepseekReady || openAiReady ? 'Healthy' : 'Unconfigured',
+        detail: geminiReady && deepseekReady
+          ? 'Gemini primary + DeepSeek fallback configured'
+          : geminiReady
+            ? 'Gemini API configured'
+            : deepseekReady
+              ? 'DeepSeek API configured'
+              : openAiReady
+                ? 'OpenAI API configured'
+                : 'AI provider keys not configured',
       },
       releaseService: {
         status: 'Healthy',

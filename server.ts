@@ -6,7 +6,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import JSZip from 'jszip';
-import { GoogleGenAI, Type, type Part } from '@google/genai';
+import { Type } from '@google/genai';
 import { initializeDatabase, getDatabaseStatus, query } from './database/db.ts';
 import { initializeAllModules } from './database/moduleStorage.ts';
 import { registerAuthBackend } from './server/authBackend.ts';
@@ -31,87 +31,29 @@ import { registerCommunityBackend } from './server/communityBackend.ts';
 import { registerNotesExchangeBackend } from './server/notesExchangeBackend.ts';
 import { registerStudyPartnerBackend } from './server/studyPartnerBackend.ts';
 import { registerHomeBackend } from './server/homeBackend.ts';
-import { attachAuthContext } from './server/middleware/auth.ts';
+import { attachAuthContext, extractAuthenticatedUserId } from './server/middleware/auth.ts';
 import { isCorsOriginAllowed } from './server/middleware/corsPolicy.ts';
 import { apiRequestLogger, apiErrorHandler, createRateLimiter } from './server/middleware/errorHandler.ts';
 import { registerKampusAiBackend } from './server/kampusAiBackend.ts';
+import {
+  AiProviderError,
+  getDeepSeekApiKey,
+  getGeminiApiKey,
+  routeAiGeneration,
+  sanitizeAiErrorText,
+  type AiAttachmentInput,
+} from './server/aiProviderRouter.ts';
 import { registerCampusLifeBackend } from './server/campusLifeBackend.ts';
 import { registerStudentToolkitBackend } from './server/studentToolkitBackend.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const DEFAULT_MODEL = 'gemini-4-hydrogen';
+const DEFAULT_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
-function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    return null;
-  }
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
-}
-
-function formatGeminiError(err: unknown): { status: number; code: string; message: string } {
-  let rawMessage = err instanceof Error ? err.message : String(err);
-
-  // Unwrap nested JSON error strings returned by @google/genai SDK
-  try {
-    if (rawMessage.trim().startsWith('{')) {
-      const parsed = JSON.parse(rawMessage);
-      if (parsed?.error?.message) {
-        rawMessage = String(parsed.error.message);
-      } else if (parsed?.message) {
-        rawMessage = String(parsed.message);
-      }
-    }
-  } catch {
-    // keep rawMessage if not JSON
-  }
-
-  const lower = rawMessage.toLowerCase();
-
-  if (lower.includes('api_key_invalid') || lower.includes('permission_denied') || lower.includes('403') || lower.includes('401')) {
-    return {
-      status: 403,
-      code: 'AI_AUTH_ERROR',
-      message:
-        'Gemini API key is invalid or lacks permission. Please verify GEMINI_API_KEY in Settings > Secrets.',
-    };
-  }
-  if (lower.includes('resource_exhausted') || lower.includes('429') || lower.includes('quota')) {
-    return {
-      status: 429,
-      code: 'AI_QUOTA_EXCEEDED',
-      message: 'AI request rate limit or quota reached. Please wait a moment and retry.',
-    };
-  }
-  if (lower.includes('503') || lower.includes('unavailable') || lower.includes('high demand') || lower.includes('overloaded')) {
-    return {
-      status: 503,
-      code: 'AI_TEMPORARILY_BUSY',
-      message: 'The AI model is temporarily busy due to high demand. Please click Retry in a moment.',
-    };
-  }
-  if (lower.includes('not_found') || lower.includes('404')) {
-    return {
-      status: 502,
-      code: 'AI_MODEL_ERROR',
-      message: 'Requested Gemini model was unavailable. Please retry or check server configuration.',
-    };
-  }
-  return {
-    status: 500,
-    code: 'AI_REQUEST_FAILED',
-    message: rawMessage || 'Failed to generate AI response. Please retry.',
-  };
+function stripJsonFences(raw: string): string {
+  return raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
 }
 
 function stripXmlTags(xml: string): string {
@@ -238,14 +180,22 @@ async function startServer() {
   // Register KAMPUS AI Full-Stack Engine (OpenAI + Gemini Fallback + Web Search + Document AI + Conversations + Streaming)
   registerKampusAiBackend(app);
 
-  // 4. Structured Specialized AI Tools
+  // 4. Structured Specialized AI Tools (Routed across Gemini Primary -> DeepSeek Fallback)
   app.post('/api/ai/tool', async (req, res) => {
-    const ai = getGeminiClient();
-    if (!ai) {
+    const userId = extractAuthenticatedUserId(req, '');
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        code: 'AUTH_REQUIRED',
+        message: 'Authentication required. Please sign in to use KAMPUS AI tools.',
+      });
+    }
+
+    if (!getGeminiApiKey() && !getDeepSeekApiKey()) {
       return res.status(503).json({
         code: 'AI_NOT_CONFIGURED',
         message:
-          'KAMPUS AI is unavailable because Gemini API credentials are not configured on the server.',
+          'KAMPUS AI is unavailable because neither Gemini nor DeepSeek API credentials are configured on the server.',
       });
     }
 
@@ -254,216 +204,221 @@ async function startServer() {
       return res.status(400).json({ code: 'INVALID_INPUT', message: 'Missing tool or payload.' });
     }
 
+    const executeStructuredTool = async (opts: {
+      prompt: string;
+      systemInstruction: string;
+      responseSchema: any;
+      attachments?: AiAttachmentInput[];
+    }) => {
+      const result = await routeAiGeneration({
+        messages: [{ role: 'user', content: opts.prompt }],
+        systemInstruction: `${opts.systemInstruction}\nReturn ONLY valid JSON matching the expected structure.`,
+        attachments: opts.attachments,
+        jsonMode: true,
+        responseSchema: opts.responseSchema,
+        geminiModel: DEFAULT_MODEL,
+      });
+      return {
+        data: JSON.parse(stripJsonFences(result.content || '{}')),
+        provider: result.provider,
+        model: result.model,
+        fallbackUsed: result.fallbackUsed,
+      };
+    };
+
     try {
       const langRule = `Respond in ${payload.language || 'English'} (if Hinglish, use natural conversational Hindi in Latin script mixed with accurate English technical terms).`;
       const levelRule = `Target academic level: ${payload.learningLevel || 'Intermediate'}.`;
 
       if (tool === 'explain-topic') {
-        const response = await ai.models.generateContent({
-          model: DEFAULT_MODEL,
-          contents: `Explain the topic "${payload.topic}" in subject "${payload.subject}" for "${payload.courseOrClass}". ${payload.modifier ? `Instruction: ${payload.modifier}` : ''}`,
-          config: {
-            systemInstruction: `You are KAMPUS AI Topic Explainer. ${langRule} ${levelRule} Return comprehensive, accurate academic explanations structured cleanly into the requested JSON schema.`,
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                introduction: { type: Type.STRING },
-                simpleDefinition: { type: Type.STRING },
-                detailedExplanation: { type: Type.STRING },
-                importantConcepts: { type: Type.ARRAY, items: { type: Type.STRING } },
-                stepByStepBreakdown: { type: Type.ARRAY, items: { type: Type.STRING } },
-                realLifeExamples: { type: Type.ARRAY, items: { type: Type.STRING } },
-                importantFormulas: { type: Type.ARRAY, items: { type: Type.STRING } },
-                keyPoints: { type: Type.ARRAY, items: { type: Type.STRING } },
-                commonMistakes: { type: Type.ARRAY, items: { type: Type.STRING } },
-                quickRevisionSummary: { type: Type.STRING },
-              },
-              required: [
-                'introduction',
-                'simpleDefinition',
-                'detailedExplanation',
-                'importantConcepts',
-                'stepByStepBreakdown',
-                'realLifeExamples',
-                'importantFormulas',
-                'keyPoints',
-                'commonMistakes',
-                'quickRevisionSummary',
-              ],
+        const result = await executeStructuredTool({
+          prompt: `Explain the topic "${payload.topic}" in subject "${payload.subject}" for "${payload.courseOrClass}". ${payload.modifier ? `Instruction: ${payload.modifier}` : ''}`,
+          systemInstruction: `You are KAMPUS AI Topic Explainer. ${langRule} ${levelRule} Return comprehensive, accurate academic explanations structured cleanly into the requested JSON schema.`,
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              introduction: { type: Type.STRING },
+              simpleDefinition: { type: Type.STRING },
+              detailedExplanation: { type: Type.STRING },
+              importantConcepts: { type: Type.ARRAY, items: { type: Type.STRING } },
+              stepByStepBreakdown: { type: Type.ARRAY, items: { type: Type.STRING } },
+              realLifeExamples: { type: Type.ARRAY, items: { type: Type.STRING } },
+              importantFormulas: { type: Type.ARRAY, items: { type: Type.STRING } },
+              keyPoints: { type: Type.ARRAY, items: { type: Type.STRING } },
+              commonMistakes: { type: Type.ARRAY, items: { type: Type.STRING } },
+              quickRevisionSummary: { type: Type.STRING },
             },
+            required: [
+              'introduction',
+              'simpleDefinition',
+              'detailedExplanation',
+              'importantConcepts',
+              'stepByStepBreakdown',
+              'realLifeExamples',
+              'importantFormulas',
+              'keyPoints',
+              'commonMistakes',
+              'quickRevisionSummary',
+            ],
           },
         });
-        return res.json({ data: JSON.parse((response.text ?? '{}').trim()) });
+        return res.json(result);
       }
 
       if (tool === 'generate-notes') {
-        const parts: Part[] = [
-          {
-            text: `Create study notes for Topic/Chapter: "${payload.topic}", Subject: "${payload.subject}", Course/Semester: "${payload.courseSemester}", Length: "${payload.notesLength}", Difficulty: "${payload.difficulty}".`,
-          },
-        ];
+        const attachments: AiAttachmentInput[] = [];
         if (payload.materialText) {
-          parts.push({ text: `\n\nSource Study Material:\n${String(payload.materialText).slice(0, 30000)}` });
+          attachments.push({
+            fileName: 'Source Study Material',
+            mimeType: 'text/plain',
+            extractedText: String(payload.materialText).slice(0, 30000),
+          });
         }
-        if (payload.attachment?.base64Data) {
-          parts.push({
-            inlineData: {
-              mimeType: payload.attachment.mimeType,
-              data: payload.attachment.base64Data,
-            },
+        if (payload.attachment?.base64Data && payload.attachment?.mimeType) {
+          attachments.push({
+            fileName: payload.attachment.fileName || 'Attachment',
+            mimeType: payload.attachment.mimeType,
+            base64Data: payload.attachment.base64Data,
           });
         }
 
-        const response = await ai.models.generateContent({
-          model: DEFAULT_MODEL,
-          contents: { parts },
-          config: {
-            systemInstruction: `You are KAMPUS AI Notes Generator. ${langRule} Produce high-utility collegiate/school study notes with complete notes, short revision notes, exam-oriented notes, definitions, concepts, formulas, text diagram explanation, important questions, and quick revision bullets.`,
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                title: { type: Type.STRING },
-                completeNotes: { type: Type.STRING },
-                shortRevisionNotes: { type: Type.STRING },
-                examOrientedNotes: { type: Type.STRING },
-                definitions: { type: Type.ARRAY, items: { type: Type.STRING } },
-                keyConcepts: { type: Type.ARRAY, items: { type: Type.STRING } },
-                formulas: { type: Type.ARRAY, items: { type: Type.STRING } },
-                diagramExplanation: { type: Type.STRING },
-                importantQuestions: { type: Type.ARRAY, items: { type: Type.STRING } },
-                quickRevisionPoints: { type: Type.ARRAY, items: { type: Type.STRING } },
-              },
-              required: [
-                'title',
-                'completeNotes',
-                'shortRevisionNotes',
-                'examOrientedNotes',
-                'definitions',
-                'keyConcepts',
-                'formulas',
-                'diagramExplanation',
-                'importantQuestions',
-                'quickRevisionPoints',
-              ],
+        const result = await executeStructuredTool({
+          prompt: `Create study notes for Topic/Chapter: "${payload.topic}", Subject: "${payload.subject}", Course/Semester: "${payload.courseSemester}", Length: "${payload.notesLength}", Difficulty: "${payload.difficulty}".`,
+          attachments,
+          systemInstruction: `You are KAMPUS AI Notes Generator. ${langRule} Produce high-utility collegiate/school study notes with complete notes, short revision notes, exam-oriented notes, definitions, concepts, formulas, text diagram explanation, important questions, and quick revision bullets.`,
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              completeNotes: { type: Type.STRING },
+              shortRevisionNotes: { type: Type.STRING },
+              examOrientedNotes: { type: Type.STRING },
+              definitions: { type: Type.ARRAY, items: { type: Type.STRING } },
+              keyConcepts: { type: Type.ARRAY, items: { type: Type.STRING } },
+              formulas: { type: Type.ARRAY, items: { type: Type.STRING } },
+              diagramExplanation: { type: Type.STRING },
+              importantQuestions: { type: Type.ARRAY, items: { type: Type.STRING } },
+              quickRevisionPoints: { type: Type.ARRAY, items: { type: Type.STRING } },
             },
+            required: [
+              'title',
+              'completeNotes',
+              'shortRevisionNotes',
+              'examOrientedNotes',
+              'definitions',
+              'keyConcepts',
+              'formulas',
+              'diagramExplanation',
+              'importantQuestions',
+              'quickRevisionPoints',
+            ],
           },
         });
-        return res.json({ data: JSON.parse((response.text ?? '{}').trim()) });
+        return res.json(result);
       }
 
       if (tool === 'generate-quiz') {
         const count = Math.min(15, Math.max(1, Number(payload.count) || 5));
-        const response = await ai.models.generateContent({
-          model: DEFAULT_MODEL,
-          contents: `Generate ${count} practice questions for Subject: "${payload.subject}", Chapter: "${payload.chapter || 'Core'}", Topic: "${payload.topic}", Difficulty: "${payload.difficulty}", Question Type: "${payload.questionType}".
+        const result = await executeStructuredTool({
+          prompt: `Generate ${count} practice questions for Subject: "${payload.subject}", Chapter: "${payload.chapter || 'Core'}", Topic: "${payload.topic}", Difficulty: "${payload.difficulty}", Question Type: "${payload.questionType}".
 For MCQ: provide exactly 4 options and set correctAnswer equal to one option.
 For MSQ: provide 4 options and set correctAnswers array to the correct options.
 For True/False: provide options ["True", "False"] and correctAnswer "True" or "False".
 For Fill in the Blanks: include ______ in the question and set correctAnswer to the concise expected blank.
 For Short Answer: set modelAnswer to a concise scoring answer.`,
-          config: {
-            systemInstruction: `You are KAMPUS AI Quiz Generator. ${langRule} Ensure every question is academically accurate, unambiguous, and accompanied by a clear explanation and topicTag.`,
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                title: { type: Type.STRING },
-                questions: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      id: { type: Type.STRING },
-                      type: { type: Type.STRING },
-                      difficulty: { type: Type.STRING },
-                      topicTag: { type: Type.STRING },
-                      question: { type: Type.STRING },
-                      options: { type: Type.ARRAY, items: { type: Type.STRING } },
-                      correctAnswer: { type: Type.STRING },
-                      correctAnswers: { type: Type.ARRAY, items: { type: Type.STRING } },
-                      modelAnswer: { type: Type.STRING },
-                      explanation: { type: Type.STRING },
-                    },
-                    required: ['id', 'type', 'difficulty', 'topicTag', 'question', 'explanation'],
+          systemInstruction: `You are KAMPUS AI Quiz Generator. ${langRule} Ensure every question is academically accurate, unambiguous, and accompanied by a clear explanation and topicTag.`,
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              questions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.STRING },
+                    type: { type: Type.STRING },
+                    difficulty: { type: Type.STRING },
+                    topicTag: { type: Type.STRING },
+                    question: { type: Type.STRING },
+                    options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    correctAnswer: { type: Type.STRING },
+                    correctAnswers: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    modelAnswer: { type: Type.STRING },
+                    explanation: { type: Type.STRING },
                   },
+                  required: ['id', 'type', 'difficulty', 'topicTag', 'question', 'explanation'],
                 },
               },
-              required: ['title', 'questions'],
             },
+            required: ['title', 'questions'],
           },
         });
-        return res.json({ data: JSON.parse((response.text ?? '{}').trim()) });
+        return res.json(result);
       }
 
       if (tool === 'solve-question') {
-        const parts: Part[] = [
-          {
-            text: `Subject: ${payload.subject || 'General'}.\nQuestion / Prompt: ${payload.questionText || '(See attached file/image)'}\n${payload.modifier ? `Additional instruction: ${payload.modifier}` : ''}`,
-          },
-        ];
+        const attachments: AiAttachmentInput[] = [];
         if (payload.extractedText) {
-          parts.push({ text: `\n\nExtracted Document Text:\n${String(payload.extractedText).slice(0, 25000)}` });
+          attachments.push({
+            fileName: 'Extracted Document Text',
+            mimeType: 'text/plain',
+            extractedText: String(payload.extractedText).slice(0, 25000),
+          });
         }
-        if (payload.attachment?.base64Data) {
-          parts.push({
-            inlineData: {
-              mimeType: payload.attachment.mimeType,
-              data: payload.attachment.base64Data,
-            },
+        if (payload.attachment?.base64Data && payload.attachment?.mimeType) {
+          attachments.push({
+            fileName: payload.attachment.fileName || 'Attachment',
+            mimeType: payload.attachment.mimeType,
+            base64Data: payload.attachment.base64Data,
           });
         }
 
-        const response = await ai.models.generateContent({
-          model: DEFAULT_MODEL,
-          contents: { parts },
-          config: {
-            systemInstruction: `You are KAMPUS AI Question Solver. ${langRule} ${levelRule}
+        const result = await executeStructuredTool({
+          prompt: `Subject: ${payload.subject || 'General'}.\nQuestion / Prompt: ${payload.questionText || '(See attached file/image)'}\n${payload.modifier ? `Additional instruction: ${payload.modifier}` : ''}`,
+          attachments,
+          systemInstruction: `You are KAMPUS AI Question Solver. ${langRule} ${levelRule}
 CRITICAL RULE: Never invent missing numbers, cropped symbols, or fabricated answers when a question is unclear or illegible. If anything necessary to solve the problem is ambiguous or missing, set needsClarification = true and write a clear clarificationPrompt explaining what is needed.`,
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                needsClarification: { type: Type.BOOLEAN },
-                clarificationPrompt: { type: Type.STRING },
-                questionUnderstanding: { type: Type.STRING },
-                relevantConcepts: { type: Type.ARRAY, items: { type: Type.STRING } },
-                formulas: { type: Type.ARRAY, items: { type: Type.STRING } },
-                solutionSteps: { type: Type.ARRAY, items: { type: Type.STRING } },
-                finalAnswer: { type: Type.STRING },
-                whyCorrect: { type: Type.STRING },
-              },
-              required: [
-                'needsClarification',
-                'clarificationPrompt',
-                'questionUnderstanding',
-                'relevantConcepts',
-                'formulas',
-                'solutionSteps',
-                'finalAnswer',
-                'whyCorrect',
-              ],
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              needsClarification: { type: Type.BOOLEAN },
+              clarificationPrompt: { type: Type.STRING },
+              questionUnderstanding: { type: Type.STRING },
+              relevantConcepts: { type: Type.ARRAY, items: { type: Type.STRING } },
+              formulas: { type: Type.ARRAY, items: { type: Type.STRING } },
+              solutionSteps: { type: Type.ARRAY, items: { type: Type.STRING } },
+              finalAnswer: { type: Type.STRING },
+              whyCorrect: { type: Type.STRING },
             },
+            required: [
+              'needsClarification',
+              'clarificationPrompt',
+              'questionUnderstanding',
+              'relevantConcepts',
+              'formulas',
+              'solutionSteps',
+              'finalAnswer',
+              'whyCorrect',
+            ],
           },
         });
-        return res.json({ data: JSON.parse((response.text ?? '{}').trim()) });
+        return res.json(result);
       }
 
       if (tool === 'analyze-document') {
-        const parts: Part[] = [
-          {
-            text: `Document Name: "${payload.fileName}"\nRequested Action: ${payload.action}\n${payload.userQuestion ? `User Question: ${payload.userQuestion}` : ''}`,
-          },
-        ];
+        const attachments: AiAttachmentInput[] = [];
         if (payload.extractedText) {
-          parts.push({ text: `\n\nDocument Content:\n${String(payload.extractedText).slice(0, 45000)}` });
+          attachments.push({
+            fileName: String(payload.fileName || 'Document'),
+            mimeType: 'text/plain',
+            extractedText: String(payload.extractedText).slice(0, 45000),
+          });
         } else if (payload.base64Data && payload.mimeType) {
-          parts.push({
-            inlineData: {
-              mimeType: payload.mimeType,
-              data: payload.base64Data,
-            },
+          attachments.push({
+            fileName: String(payload.fileName || 'Document'),
+            mimeType: payload.mimeType,
+            base64Data: payload.base64Data,
           });
         } else {
           return res.status(400).json({
@@ -472,250 +427,239 @@ CRITICAL RULE: Never invent missing numbers, cropped symbols, or fabricated answ
           });
         }
 
-        const response = await ai.models.generateContent({
-          model: DEFAULT_MODEL,
-          contents: { parts },
-          config: {
-            systemInstruction: `You are KAMPUS Document Intelligence AI. ${langRule}
+        const result = await executeStructuredTool({
+          prompt: `Document Name: "${payload.fileName}"\nRequested Action: ${payload.action}\n${payload.userQuestion ? `User Question: ${payload.userQuestion}` : ''}`,
+          attachments,
+          systemInstruction: `You are KAMPUS Document Intelligence AI. ${langRule}
 Strictly base your analysis on the actual uploaded document content provided. Include page or slide references (e.g., "Page 2" or "Slide 3") whenever identifiable. Never fabricate facts outside the document without explicitly noting it.`,
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                title: { type: Type.STRING },
-                markdownOutput: { type: Type.STRING },
-                keyPoints: { type: Type.ARRAY, items: { type: Type.STRING } },
-                references: { type: Type.ARRAY, items: { type: Type.STRING } },
-              },
-              required: ['title', 'markdownOutput', 'keyPoints', 'references'],
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              markdownOutput: { type: Type.STRING },
+              keyPoints: { type: Type.ARRAY, items: { type: Type.STRING } },
+              references: { type: Type.ARRAY, items: { type: Type.STRING } },
             },
+            required: ['title', 'markdownOutput', 'keyPoints', 'references'],
           },
         });
-        return res.json({ data: JSON.parse((response.text ?? '{}').trim()) });
+        return res.json(result);
       }
 
       if (tool === 'generate-flashcards') {
         const count = Math.min(20, Math.max(2, Number(payload.count) || 8));
-        const response = await ai.models.generateContent({
-          model: DEFAULT_MODEL,
-          contents: `Generate ${count} high-yield study flashcards from:\nSource Type: ${payload.sourceType}\nTitle/Topic: ${payload.topic}\nSource Text:\n${String(payload.sourceText || '').slice(0, 25000)}`,
-          config: {
-            systemInstruction: `You are KAMPUS AI Flashcard Studio. ${langRule} Each card needs a clear, testable front prompt, concise accurate back explanation, optional hint, and difficulty ("Easy" | "Medium" | "Hard").`,
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                deckTitle: { type: Type.STRING },
-                cards: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      front: { type: Type.STRING },
-                      back: { type: Type.STRING },
-                      hint: { type: Type.STRING },
-                      difficulty: { type: Type.STRING },
-                    },
-                    required: ['front', 'back', 'difficulty'],
+        const result = await executeStructuredTool({
+          prompt: `Generate ${count} high-yield study flashcards from:\nSource Type: ${payload.sourceType}\nTitle/Topic: ${payload.topic}\nSource Text:\n${String(payload.sourceText || '').slice(0, 25000)}`,
+          systemInstruction: `You are KAMPUS AI Flashcard Studio. ${langRule} Each card needs a clear, testable front prompt, concise accurate back explanation, optional hint, and difficulty ("Easy" | "Medium" | "Hard").`,
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              deckTitle: { type: Type.STRING },
+              cards: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    front: { type: Type.STRING },
+                    back: { type: Type.STRING },
+                    hint: { type: Type.STRING },
+                    difficulty: { type: Type.STRING },
                   },
+                  required: ['front', 'back', 'difficulty'],
                 },
               },
-              required: ['deckTitle', 'cards'],
             },
+            required: ['deckTitle', 'cards'],
           },
         });
-        return res.json({ data: JSON.parse((response.text ?? '{}').trim()) });
+        return res.json(result);
       }
 
       if (tool === 'exam-prep') {
-        const response = await ai.models.generateContent({
-          model: DEFAULT_MODEL,
-          contents: `Create an exam preparation roadmap for:
+        const result = await executeStructuredTool({
+          prompt: `Create an exam preparation roadmap for:
 Exam: ${payload.examName}
 Subject: ${payload.subject}
 Topics: ${payload.topics}
 Exam Date: ${payload.examDate}
 Available Daily Hours: ${payload.dailyHours}
 Current Preparation Level: ${payload.prepLevel}`,
-          config: {
-            systemInstruction: `You are KAMPUS Exam Preparation Assistant. ${langRule}
+          systemInstruction: `You are KAMPUS Exam Preparation Assistant. ${langRule}
 CRITICAL ACADEMIC INTEGRITY RULES:
 1. Never claim any topic is guaranteed to appear on an exam.
 2. Explicitly distinguish general/official syllabus framing from AI-generated study recommendations.`,
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                officialSyllabusBoundaryNote: { type: Type.STRING },
-                disclaimer: { type: Type.STRING },
-                dailyTargets: { type: Type.ARRAY, items: { type: Type.STRING } },
-                weeklyTimetable: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      day: { type: Type.STRING },
-                      focus: { type: Type.STRING },
-                      hours: { type: Type.STRING },
-                    },
-                    required: ['day', 'focus', 'hours'],
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              officialSyllabusBoundaryNote: { type: Type.STRING },
+              disclaimer: { type: Type.STRING },
+              dailyTargets: { type: Type.ARRAY, items: { type: Type.STRING } },
+              weeklyTimetable: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    day: { type: Type.STRING },
+                    focus: { type: Type.STRING },
+                    hours: { type: Type.STRING },
                   },
+                  required: ['day', 'focus', 'hours'],
                 },
-                importantTopics: { type: Type.ARRAY, items: { type: Type.STRING } },
-                revisionSchedule: { type: Type.ARRAY, items: { type: Type.STRING } },
-                practiceRecommendations: { type: Type.ARRAY, items: { type: Type.STRING } },
               },
-              required: [
-                'officialSyllabusBoundaryNote',
-                'disclaimer',
-                'dailyTargets',
-                'weeklyTimetable',
-                'importantTopics',
-                'revisionSchedule',
-                'practiceRecommendations',
-              ],
+              importantTopics: { type: Type.ARRAY, items: { type: Type.STRING } },
+              revisionSchedule: { type: Type.ARRAY, items: { type: Type.STRING } },
+              practiceRecommendations: { type: Type.ARRAY, items: { type: Type.STRING } },
             },
+            required: [
+              'officialSyllabusBoundaryNote',
+              'disclaimer',
+              'dailyTargets',
+              'weeklyTimetable',
+              'importantTopics',
+              'revisionSchedule',
+              'practiceRecommendations',
+            ],
           },
         });
-        return res.json({ data: JSON.parse((response.text ?? '{}').trim()) });
+        return res.json(result);
       }
 
       if (tool === 'study-planner') {
-        const response = await ai.models.generateContent({
-          model: DEFAULT_MODEL,
-          contents: `Create a personalized study plan:
+        const result = await executeStructuredTool({
+          prompt: `Create a personalized study plan:
 Goals: ${payload.goals}
 Subjects: ${payload.subjects}
 Available Hours/Day: ${payload.availableHours}
 Exam Deadlines: ${payload.deadlines}
 Weak Subjects: ${payload.weakSubjects}
 Preferred Schedule: ${payload.preferredSchedule}`,
-          config: {
-            systemInstruction: `You are KAMPUS Smart Study Planner. ${langRule} Build realistic, balanced schedules with subject-wise allocation, revision blocks, practice sessions, and healthy break recommendations.`,
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                title: { type: Type.STRING },
-                dailyPlan: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      timeSlot: { type: Type.STRING },
-                      task: { type: Type.STRING },
-                      subject: { type: Type.STRING },
-                      type: { type: Type.STRING },
-                    },
-                    required: ['timeSlot', 'task', 'subject', 'type'],
+          systemInstruction: `You are KAMPUS Smart Study Planner. ${langRule} Build realistic, balanced schedules with subject-wise allocation, revision blocks, practice sessions, and healthy break recommendations.`,
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              dailyPlan: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    timeSlot: { type: Type.STRING },
+                    task: { type: Type.STRING },
+                    subject: { type: Type.STRING },
+                    type: { type: Type.STRING },
                   },
+                  required: ['timeSlot', 'task', 'subject', 'type'],
                 },
-                weeklyTimetable: { type: Type.ARRAY, items: { type: Type.STRING } },
-                subjectAllocation: { type: Type.ARRAY, items: { type: Type.STRING } },
-                revisionSessions: { type: Type.ARRAY, items: { type: Type.STRING } },
-                practiceSessions: { type: Type.ARRAY, items: { type: Type.STRING } },
-                breakRecommendations: { type: Type.ARRAY, items: { type: Type.STRING } },
               },
-              required: [
-                'title',
-                'dailyPlan',
-                'weeklyTimetable',
-                'subjectAllocation',
-                'revisionSessions',
-                'practiceSessions',
-                'breakRecommendations',
-              ],
+              weeklyTimetable: { type: Type.ARRAY, items: { type: Type.STRING } },
+              subjectAllocation: { type: Type.ARRAY, items: { type: Type.STRING } },
+              revisionSessions: { type: Type.ARRAY, items: { type: Type.STRING } },
+              practiceSessions: { type: Type.ARRAY, items: { type: Type.STRING } },
+              breakRecommendations: { type: Type.ARRAY, items: { type: Type.STRING } },
             },
+            required: [
+              'title',
+              'dailyPlan',
+              'weeklyTimetable',
+              'subjectAllocation',
+              'revisionSessions',
+              'practiceSessions',
+              'breakRecommendations',
+            ],
           },
         });
-        return res.json({ data: JSON.parse((response.text ?? '{}').trim()) });
+        return res.json(result);
       }
 
       if (tool === 'ask-my-notes') {
-        const response = await ai.models.generateContent({
-          model: DEFAULT_MODEL,
-          contents: `Student Question / Action (${payload.action}): "${payload.question}"\n\nSelected Study Hub Notes & Materials:\n${String(payload.notesContext || '').slice(0, 35000)}`,
-          config: {
-            systemInstruction: `You are KAMPUS Personal Knowledge Assistant. ${langRule}
+        const result = await executeStructuredTool({
+          prompt: `Student Question / Action (${payload.action}): "${payload.question}"\n\nSelected Study Hub Notes & Materials:\n${String(payload.notesContext || '').slice(0, 35000)}`,
+          systemInstruction: `You are KAMPUS Personal Knowledge Assistant. ${langRule}
 CRITICAL: Clearly separate what is explicitly found in the student's selected notes ("foundInNotes") from any supplementary explanation you add ("additionalAiExplanation"). Cite the exact note titles in "sourceReferences".`,
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                foundInNotes: { type: Type.STRING },
-                additionalAiExplanation: { type: Type.STRING },
-                sourceReferences: { type: Type.ARRAY, items: { type: Type.STRING } },
-                generatedQuestions: { type: Type.ARRAY, items: { type: Type.STRING } },
-              },
-              required: [
-                'foundInNotes',
-                'additionalAiExplanation',
-                'sourceReferences',
-                'generatedQuestions',
-              ],
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              foundInNotes: { type: Type.STRING },
+              additionalAiExplanation: { type: Type.STRING },
+              sourceReferences: { type: Type.ARRAY, items: { type: Type.STRING } },
+              generatedQuestions: { type: Type.ARRAY, items: { type: Type.STRING } },
             },
+            required: [
+              'foundInNotes',
+              'additionalAiExplanation',
+              'sourceReferences',
+              'generatedQuestions',
+            ],
           },
         });
-        return res.json({ data: JSON.parse((response.text ?? '{}').trim()) });
+        return res.json(result);
       }
 
       if (tool === 'planner-assistant') {
-        const response = await ai.models.generateContent({
-          model: DEFAULT_MODEL,
-          contents: `Student Request Type: ${payload.requestType}
+        const result = await executeStructuredTool({
+          prompt: `Student Request Type: ${payload.requestType}
 Today's Date: ${payload.todayISO}
 Prompt / Context: ${payload.userPrompt || 'Organize my upcoming academic schedule.'}
 Current Tasks & Deadlines Summary:
 ${String(payload.plannerContext || 'No tasks yet').slice(0, 12000)}`,
-          config: {
-            systemInstruction: `You are KAMPUS AI Planner Assistant. Generate practical, realistic, editable student productivity items matching the request type (weekly-study-plan, organize-today, break-goal, exam-revision, balanced-timetable, overloaded-days, or reschedule-unfinished).
+          systemInstruction: `You are KAMPUS AI Planner Assistant. Generate practical, realistic, editable student productivity items matching the request type (weekly-study-plan, organize-today, break-goal, exam-revision, balanced-timetable, overloaded-days, or reschedule-unfinished).
 Use valid YYYY-MM-DD dates anchored to Today's Date (${payload.todayISO}), HH:MM 24h times, and valid TaskCategory ("Study" | "Assignments" | "Examinations" | "Projects" | "Career" | "Personal" | "College" | "Other").`,
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                summaryTitle: { type: Type.STRING },
-                adviceNote: { type: Type.STRING },
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              summaryTitle: { type: Type.STRING },
+              adviceNote: { type: Type.STRING },
+              items: {
+                type: Type.ARRAY,
                 items: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      kind: { type: Type.STRING },
-                      title: { type: Type.STRING },
-                      category: { type: Type.STRING },
-                      dateISO: { type: Type.STRING },
-                      startTime: { type: Type.STRING },
-                      endTime: { type: Type.STRING },
-                      estimatedMinutes: { type: Type.INTEGER },
-                      priority: { type: Type.STRING },
-                      notes: { type: Type.STRING },
-                    },
-                    required: [
-                      'kind',
-                      'title',
-                      'category',
-                      'dateISO',
-                      'startTime',
-                      'endTime',
-                      'estimatedMinutes',
-                      'priority',
-                      'notes',
-                    ],
+                  type: Type.OBJECT,
+                  properties: {
+                    kind: { type: Type.STRING },
+                    title: { type: Type.STRING },
+                    category: { type: Type.STRING },
+                    dateISO: { type: Type.STRING },
+                    startTime: { type: Type.STRING },
+                    endTime: { type: Type.STRING },
+                    estimatedMinutes: { type: Type.INTEGER },
+                    priority: { type: Type.STRING },
+                    notes: { type: Type.STRING },
                   },
+                  required: [
+                    'kind',
+                    'title',
+                    'category',
+                    'dateISO',
+                    'startTime',
+                    'endTime',
+                    'estimatedMinutes',
+                    'priority',
+                    'notes',
+                  ],
                 },
               },
-              required: ['summaryTitle', 'adviceNote', 'items'],
             },
+            required: ['summaryTitle', 'adviceNote', 'items'],
           },
         });
-        return res.json({ data: JSON.parse((response.text ?? '{}').trim()) });
+        return res.json(result);
       }
 
       return res.status(400).json({ code: 'UNKNOWN_TOOL', message: `Unknown AI tool: ${tool}` });
     } catch (err) {
-      const formatted = formatGeminiError(err);
-      return res.status(formatted.status).json({ code: formatted.code, message: formatted.message });
+      if (err instanceof AiProviderError) {
+        return res.status(err.status).json({
+          code: err.code,
+          message: sanitizeAiErrorText(err.message),
+        });
+      }
+      if (err instanceof SyntaxError) {
+        return res.status(502).json({
+          code: 'AI_INVALID_JSON',
+          message: 'AI returned an unreadable structured response. Please retry.',
+        });
+      }
+      const message = sanitizeAiErrorText(err instanceof Error ? err.message : String(err));
+      return res.status(500).json({ code: 'AI_REQUEST_FAILED', message });
     }
   });
 
@@ -738,11 +682,8 @@ Use valid YYYY-MM-DD dates anchored to Today's Date (${payload.todayISO}), HH:MM
     }
 
     const clerkConfigured = Boolean(process.env.CLERK_SECRET_KEY);
-    const geminiConfigured = Boolean(
-      process.env.GEMINI_API_KEY?.trim() &&
-        !process.env.GEMINI_API_KEY.includes('your_') &&
-        process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'
-    );
+    const geminiConfigured = Boolean(getGeminiApiKey());
+    const deepseekConfigured = Boolean(getDeepSeekApiKey());
     const smtpConfigured = Boolean(
       process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS
     );
@@ -765,6 +706,9 @@ Use valid YYYY-MM-DD dates anchored to Today's Date (${payload.todayISO}), HH:MM
       services: {
         clerk: clerkConfigured ? 'configured' : 'unconfigured',
         gemini: geminiConfigured ? 'configured' : 'unconfigured',
+        deepseek: deepseekConfigured ? 'configured' : 'unconfigured',
+        aiPrimary: process.env.AI_PRIMARY_PROVIDER || 'gemini',
+        aiFallback: process.env.AI_FALLBACK_PROVIDER || 'deepseek',
         smtp: smtpConfigured ? 'configured' : 'console_fallback',
         storage: 'local_uploads_and_postgres',
       },

@@ -81,16 +81,17 @@ export const KampusAiScreen = () => {
 
   const scrollRef = useRef<ScrollView>(null);
   const isCancelledRef = useRef(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   // Load Status & Initial Conversations
   const refreshAiWorkspace = useCallback(async () => {
     try {
-      const [statusData, convs] = await Promise.all([
+      const [statusData, historyData] = await Promise.all([
         kampusAiApi.getStatus(token, user?.userId),
-        kampusAiApi.getConversations(token, user?.userId),
+        kampusAiApi.getHistory(undefined, token, user?.userId),
       ]);
       setAiStatus(statusData);
-      setRecentConversations(convs);
+      setRecentConversations(historyData.conversations || []);
     } catch (err) {
       console.warn('[KAMPUS AI] Refresh failed:', err);
     }
@@ -105,11 +106,13 @@ export const KampusAiScreen = () => {
     try {
       setHistoryModalVisible(false);
       setIsGenerating(true);
-      const data = await kampusAiApi.getConversation(conv.id, token, user?.userId);
-      setActiveConversation(data.conversation);
-      setMessages(data.messages);
-      setIsStudyMode(data.conversation.mode === 'study');
-      setIsWebSearch(data.conversation.webSearchEnabled);
+      const data = await kampusAiApi.getHistory(conv.id, token, user?.userId);
+      if (data.conversation) {
+        setActiveConversation(data.conversation);
+        setIsStudyMode(data.conversation.mode === 'study');
+        setIsWebSearch(data.conversation.webSearchEnabled);
+      }
+      setMessages(data.messages || []);
     } catch (err: any) {
       Alert.alert('Error', err.message || 'Could not load conversation.');
     } finally {
@@ -222,8 +225,13 @@ export const KampusAiScreen = () => {
       scrollRef.current?.scrollToEnd({ animated: true });
     }, 100);
 
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const streamingAssistantId = 'stream_' + Date.now();
+    let hasStreamedDelta = false;
+
     try {
-      const response = await kampusAiApi.sendMessage(
+      const response = await kampusAiApi.sendMessageStream(
         {
           conversationId: activeConversation?.id,
           message: textToSend,
@@ -233,7 +241,31 @@ export const KampusAiScreen = () => {
           studentContext: user?.college ? `${user.college} - ${user.course}` : undefined,
         },
         token,
-        user?.userId
+        user?.userId,
+        {
+          signal: controller.signal,
+          onDelta: (_delta, accumulated) => {
+            if (isCancelledRef.current) return;
+            hasStreamedDelta = true;
+            setMessages((prev) => {
+              const existingIdx = prev.findIndex((m) => m.id === streamingAssistantId);
+              const draftMsg: AiChatMessage = {
+                id: streamingAssistantId,
+                conversationId: activeConversation?.id || 'pending',
+                role: 'assistant',
+                content: accumulated,
+                provider: aiStatus?.primaryProvider === 'deepseek' ? 'deepseek' : 'gemini',
+                model: aiStatus?.model || 'gemini-2.5-flash',
+                mode: isStudyMode ? 'study' : 'normal',
+                createdAt: new Date().toISOString(),
+              };
+              if (existingIdx >= 0) {
+                return prev.map((m) => (m.id === streamingAssistantId ? { ...m, content: accumulated } : m));
+              }
+              return [...prev, draftMsg];
+            });
+          },
+        }
       );
 
       if (isCancelledRef.current) return;
@@ -254,10 +286,16 @@ export const KampusAiScreen = () => {
         setRecentConversations((prev) => [freshConv, ...prev.filter((c) => c.id !== freshConv.id)]);
       }
 
-      setMessages((prev) => [...prev, response.message]);
+      setMessages((prev) => {
+        const withoutDraft = prev.filter((m) => m.id !== streamingAssistantId);
+        return [...withoutDraft, response.message];
+      });
       refreshAiWorkspace();
     } catch (err: any) {
-      if (isCancelledRef.current) return;
+      if (isCancelledRef.current || err?.name === 'AbortError') return;
+      if (hasStreamedDelta) {
+        setMessages((prev) => prev.filter((m) => m.id !== streamingAssistantId));
+      }
       const errorMsg: AiChatMessage = {
         id: 'err_' + Date.now(),
         conversationId: activeConversation?.id || 'error',
@@ -268,6 +306,7 @@ export const KampusAiScreen = () => {
       };
       setMessages((prev) => [...prev, errorMsg]);
     } finally {
+      abortControllerRef.current = null;
       setIsGenerating(false);
       setTimeout(() => {
         scrollRef.current?.scrollToEnd({ animated: true });
@@ -277,6 +316,7 @@ export const KampusAiScreen = () => {
 
   const handleStopGeneration = () => {
     isCancelledRef.current = true;
+    abortControllerRef.current?.abort();
     setIsGenerating(false);
   };
 

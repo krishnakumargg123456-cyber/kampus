@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { useAuth } from './AuthContext';
 import { useNotifications } from './NotificationContext';
 import { todayLocalISO } from '../data/plannerData';
+import { getStudentAiHeaders } from '../services/kampusAiService';
 import type {
   AiPlannerDraftPlan,
   CalendarEvent,
@@ -800,7 +801,7 @@ export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
         const res = await fetch('/api/ai/tool', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getStudentAiHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             tool: 'planner-assistant',
             payload: {

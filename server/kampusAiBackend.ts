@@ -2,22 +2,26 @@ import type { Express, Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import jwt from 'jsonwebtoken';
 import JSZip from 'jszip';
-import { GoogleGenAI, type Part } from '@google/genai';
 import { extractAuthenticatedUserId, requireVerifiedAdmin } from './middleware/auth.ts';
+import { isDatabaseConnected, query } from '../database/db.ts';
+import {
+  AiProviderError,
+  getAiRouterDiagnostics,
+  getDeepSeekApiKey,
+  getGeminiApiKey,
+  getOpenAiApiKey,
+  resolveConfiguredProvider,
+  resolveDeepSeekModel,
+  resolveGeminiModel,
+  routeAiGeneration,
+  routeAiStream,
+  sanitizeAiErrorText,
+  type AiCitation,
+  type AiProviderId,
+} from './aiProviderRouter.ts';
 
-// ----------------------------------------------------------------------
-// DATA TYPES
-// ----------------------------------------------------------------------
-
-export interface AiCitation {
-  id: string;
-  title: string;
-  url: string;
-  domain: string;
-  snippet?: string;
-}
+export type { AiCitation };
 
 export interface AiAttachmentRecord {
   id: string;
@@ -34,9 +38,10 @@ export interface AiMessageRecord {
   conversationId: string;
   role: 'user' | 'assistant' | 'system';
   content: string;
-  provider?: 'openai' | 'gemini' | 'system';
+  provider?: AiProviderId | 'system';
   model?: string;
   fallbackUsed?: boolean;
+  fallbackFrom?: AiProviderId;
   mode?: 'normal' | 'study';
   webSearch?: boolean;
   citations?: AiCitation[];
@@ -72,9 +77,11 @@ export interface AiDatabase {
   }>;
   settings: {
     aiEnabled: boolean;
-    defaultProvider: 'openai' | 'gemini';
+    defaultProvider: AiProviderId;
+    fallbackProvider: AiProviderId;
     openaiModel: string;
     geminiModel: string;
+    deepseekModel: string;
     webSearchEnabled: boolean;
     studyModeEnabled: boolean;
     dailyLimitPerUser: number;
@@ -89,7 +96,31 @@ const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 // DATABASE PERSISTENCE HELPERS
 // ----------------------------------------------------------------------
 
+function defaultAiDatabase(): AiDatabase {
+  const defaultProvider = resolveConfiguredProvider(process.env.AI_PRIMARY_PROVIDER, 'gemini');
+  const fallbackProvider = resolveConfiguredProvider(process.env.AI_FALLBACK_PROVIDER, 'deepseek');
+  return {
+    conversations: {},
+    messages: {},
+    usageByUser: {},
+    feedback: [],
+    settings: {
+      aiEnabled: true,
+      defaultProvider,
+      fallbackProvider,
+      openaiModel: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+      geminiModel: resolveGeminiModel(),
+      deepseekModel: resolveDeepSeekModel(),
+      webSearchEnabled: true,
+      studyModeEnabled: true,
+      dailyLimitPerUser: 100,
+      emergencyShutdown: false,
+    },
+  };
+}
+
 function loadAiDatabase(): AiDatabase {
+  const base = defaultAiDatabase();
   try {
     if (fs.existsSync(DB_PATH)) {
       const raw = fs.readFileSync(DB_PATH, 'utf8');
@@ -101,9 +132,15 @@ function loadAiDatabase(): AiDatabase {
         feedback: parsed.feedback || [],
         settings: {
           aiEnabled: parsed.settings?.aiEnabled ?? true,
-          defaultProvider: parsed.settings?.defaultProvider || 'openai',
-          openaiModel: parsed.settings?.openaiModel || process.env.OPENAI_MODEL || 'gpt-4o-mini',
-          geminiModel: parsed.settings?.geminiModel || process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+          defaultProvider: process.env.AI_PRIMARY_PROVIDER
+            ? resolveConfiguredProvider(process.env.AI_PRIMARY_PROVIDER, 'gemini')
+            : resolveConfiguredProvider(parsed.settings?.defaultProvider, 'gemini'),
+          fallbackProvider: process.env.AI_FALLBACK_PROVIDER
+            ? resolveConfiguredProvider(process.env.AI_FALLBACK_PROVIDER, 'deepseek')
+            : resolveConfiguredProvider(parsed.settings?.fallbackProvider, 'deepseek'),
+          openaiModel: parsed.settings?.openaiModel || base.settings.openaiModel,
+          geminiModel: resolveGeminiModel(parsed.settings?.geminiModel),
+          deepseekModel: resolveDeepSeekModel(parsed.settings?.deepseekModel),
           webSearchEnabled: parsed.settings?.webSearchEnabled ?? true,
           studyModeEnabled: parsed.settings?.studyModeEnabled ?? true,
           dailyLimitPerUser: parsed.settings?.dailyLimitPerUser || 100,
@@ -115,29 +152,29 @@ function loadAiDatabase(): AiDatabase {
     console.warn('[KAMPUS AI DB] Failed to parse database, initializing fresh store:', err);
   }
 
-  const fresh: AiDatabase = {
-    conversations: {},
-    messages: {},
-    usageByUser: {},
-    feedback: [],
-    settings: {
-      aiEnabled: true,
-      defaultProvider: (process.env.AI_DEFAULT_PROVIDER as 'openai' | 'gemini') || 'openai',
-      openaiModel: process.env.OPENAI_MODEL || 'gpt-4o-mini',
-      geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
-      webSearchEnabled: true,
-      studyModeEnabled: true,
-      dailyLimitPerUser: 100,
-      emergencyShutdown: false,
-    },
-  };
-  saveAiDatabase(fresh);
-  return fresh;
+  saveAiDatabase(base);
+  return base;
 }
 
 function saveAiDatabase(db: AiDatabase): void {
   try {
     fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2), 'utf8');
+    if (isDatabaseConnected()) {
+      const serialized = JSON.stringify(db);
+      const checksum = crypto.createHash('sha256').update(serialized).digest('hex');
+      const count = Object.keys(db.conversations).length;
+      void query(
+        `INSERT INTO module_state (module_key, state, version, checksum, record_count, updated_at)
+         VALUES ('kampus_ai', $1::jsonb, 1, $2, $3, NOW())
+         ON CONFLICT (module_key) DO UPDATE SET
+           state = EXCLUDED.state,
+           version = module_state.version + 1,
+           checksum = EXCLUDED.checksum,
+           record_count = EXCLUDED.record_count,
+           updated_at = NOW()`,
+        [serialized, checksum, count]
+      ).catch(() => {});
+    }
   } catch (err) {
     console.error('[KAMPUS AI DB] Error saving database:', err);
   }
@@ -148,11 +185,20 @@ function saveAiDatabase(db: AiDatabase): void {
 // ----------------------------------------------------------------------
 
 export function getAuthenticatedUserId(req: Request): string {
-  const verified = extractAuthenticatedUserId(req, '');
-  if (verified) return verified;
+  return extractAuthenticatedUserId(req, '');
+}
 
-  const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
-  return 'usr_guest_' + crypto.createHash('md5').update(String(ip)).digest('hex').slice(0, 8);
+function requireAiUserId(req: Request, res: Response): string | null {
+  const userId = getAuthenticatedUserId(req);
+  if (!userId) {
+    res.status(401).json({
+      success: false,
+      code: 'AUTH_REQUIRED',
+      message: 'Authentication required. Please sign in to use KAMPUS AI.',
+    });
+    return null;
+  }
+  return userId;
 }
 
 function checkAndIncrementUsage(db: AiDatabase, userId: string, limit: number): { allowed: boolean; remaining: number } {
@@ -175,34 +221,11 @@ function checkAndIncrementUsage(db: AiDatabase, userId: string, limit: number): 
 }
 
 // ----------------------------------------------------------------------
-// PROVIDER CLIENTS & HELPERS
+// PROMPT & ADAPTER HELPERS
 // ----------------------------------------------------------------------
 
 function getOpenAiKey(): string | null {
-  const key = process.env.OPENAI_API_KEY?.trim();
-  if (!key || key.startsWith('your_') || key === 'MY_OPENAI_API_KEY') {
-    return null;
-  }
-  return key;
-}
-
-function getGeminiClient(): GoogleGenAI | null {
-  const key = process.env.GEMINI_API_KEY?.trim();
-  if (!key || key.startsWith('your_') || key === 'MY_GEMINI_API_KEY') {
-    return null;
-  }
-  return new GoogleGenAI({
-    apiKey: key,
-  });
-}
-
-function extractDomain(urlString: string): string {
-  try {
-    const u = new URL(urlString);
-    return u.hostname.replace(/^www\./, '');
-  } catch {
-    return 'web';
-  }
+  return getOpenAiApiKey();
 }
 
 // ----------------------------------------------------------------------
@@ -282,342 +305,126 @@ function buildSystemInstruction(mode: 'normal' | 'study', webSearch: boolean, st
 }
 
 // ----------------------------------------------------------------------
-// CORE MULTI-PROVIDER AI EXECUTION ENGINE
-// ----------------------------------------------------------------------
-
-interface ExecutionResult {
-  content: string;
-  provider: 'openai' | 'gemini';
-  model: string;
-  fallbackUsed: boolean;
-  citations: AiCitation[];
-}
-
-async function executeAiGeneration(opts: {
-  db: AiDatabase;
-  messages: Array<{ role: 'user' | 'assistant'; content: string }>;
-  systemInstruction: string;
-  webSearch: boolean;
-  attachments?: AiAttachmentRecord[];
-}): Promise<ExecutionResult> {
-  const { db, messages, systemInstruction, webSearch, attachments } = opts;
-  const preferredProvider = db.settings.defaultProvider || 'openai';
-  const openAiKey = getOpenAiKey();
-  const geminiClient = getGeminiClient();
-
-  const openAiModel = db.settings.openaiModel || 'gpt-4o-mini';
-  const geminiModel = db.settings.geminiModel || 'gemini-2.5-flash';
-
-  // Primary: OpenAI
-  if (preferredProvider === 'openai') {
-    if (openAiKey) {
-      try {
-        const result = await callOpenAi(openAiKey, openAiModel, messages, systemInstruction, webSearch, attachments);
-        return {
-          content: result.content,
-          provider: 'openai',
-          model: openAiModel,
-          fallbackUsed: false,
-          citations: result.citations,
-        };
-      } catch (openAiErr: any) {
-        console.warn('[KAMPUS AI] Primary provider (OpenAI) encountered error:', openAiErr.message);
-        if (geminiClient) {
-          console.log('[KAMPUS AI] Initiating graceful fallback to Google Gemini...');
-          try {
-            const gemResult = await callGemini(geminiClient, geminiModel, messages, systemInstruction, webSearch, attachments);
-            return {
-              content: gemResult.content,
-              provider: 'gemini',
-              model: geminiModel,
-              fallbackUsed: true,
-              citations: gemResult.citations,
-            };
-          } catch (gemErr: any) {
-            console.error('[KAMPUS AI] Secondary provider (Gemini) also failed:', gemErr.message);
-            throw new Error(`AI providers temporarily unavailable. Primary error: ${openAiErr.message}`);
-          }
-        } else {
-          throw openAiErr;
-        }
-      }
-    } else if (geminiClient) {
-      // OpenAI key not set, seamlessly run Gemini
-      const gemResult = await callGemini(geminiClient, geminiModel, messages, systemInstruction, webSearch, attachments);
-      return {
-        content: gemResult.content,
-        provider: 'gemini',
-        model: geminiModel,
-        fallbackUsed: false,
-        citations: gemResult.citations,
-      };
-    }
-  } else {
-    // Primary: Gemini
-    if (geminiClient) {
-      try {
-        const gemResult = await callGemini(geminiClient, geminiModel, messages, systemInstruction, webSearch, attachments);
-        return {
-          content: gemResult.content,
-          provider: 'gemini',
-          model: geminiModel,
-          fallbackUsed: false,
-          citations: gemResult.citations,
-        };
-      } catch (gemErr: any) {
-        console.warn('[KAMPUS AI] Primary provider (Gemini) encountered error:', gemErr.message);
-        if (openAiKey) {
-          console.log('[KAMPUS AI] Initiating graceful fallback to OpenAI...');
-          const result = await callOpenAi(openAiKey, openAiModel, messages, systemInstruction, webSearch, attachments);
-          return {
-            content: result.content,
-            provider: 'openai',
-            model: openAiModel,
-            fallbackUsed: true,
-            citations: result.citations,
-          };
-        } else {
-          throw gemErr;
-        }
-      }
-    } else if (openAiKey) {
-      const result = await callOpenAi(openAiKey, openAiModel, messages, systemInstruction, webSearch, attachments);
-      return {
-        content: result.content,
-        provider: 'openai',
-        model: openAiModel,
-        fallbackUsed: false,
-        citations: result.citations,
-      };
-    }
-  }
-
-  throw new Error(
-    'No AI provider credentials are configured on the server. Please set OPENAI_API_KEY or GEMINI_API_KEY in .env.'
-  );
-}
-
-// ----------------------------------------------------------------------
-// OPENAI API CALLER
-// ----------------------------------------------------------------------
-
-async function callOpenAi(
-  apiKey: string,
-  model: string,
-  messages: Array<{ role: 'user' | 'assistant'; content: string }>,
-  systemInstruction: string,
-  webSearch: boolean,
-  attachments?: AiAttachmentRecord[]
-): Promise<{ content: string; citations: AiCitation[] }> {
-  const formattedMessages: any[] = [{ role: 'system', content: systemInstruction }];
-
-  for (let i = 0; i < messages.length; i++) {
-    const msg = messages[i];
-    const isLastUser = i === messages.length - 1 && msg.role === 'user';
-
-    let contentString = msg.content;
-    if (isLastUser && attachments && attachments.length > 0) {
-      for (const att of attachments) {
-        if (att.extractedText) {
-          contentString += `\n\n[Attached Document: ${att.fileName}]\n${att.extractedText.slice(0, 25000)}`;
-        }
-      }
-    }
-
-    formattedMessages.push({
-      role: msg.role === 'assistant' ? 'assistant' : 'user',
-      content: contentString,
-    });
-  }
-
-  const payload: any = {
-    model: model || 'gpt-4o-mini',
-    messages: formattedMessages,
-    temperature: 0.7,
-    max_tokens: 4000,
-  };
-
-  const response = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(25000),
-  });
-
-  if (!response.ok) {
-    const errBody = await response.text();
-    let parsedMsg = errBody;
-    try {
-      const j = JSON.parse(errBody);
-      parsedMsg = j.error?.message || errBody;
-    } catch {}
-    throw new Error(`OpenAI API error (${response.status}): ${parsedMsg}`);
-  }
-
-  const json = await response.json();
-  const text = json.choices?.[0]?.message?.content || '';
-
-  // Extract source URLs from text if web search was enabled
-  const citations: AiCitation[] = [];
-  if (webSearch) {
-    const urlRegex = /https?:\/\/[^\s\)\],"]+/g;
-    const matches = text.match(urlRegex) || [];
-    const uniqueUrls: string[] = Array.from(new Set(matches));
-    for (const url of uniqueUrls.slice(0, 4)) {
-      citations.push({
-        id: 'cit_' + crypto.randomUUID().slice(0, 8),
-        title: extractDomain(url) + ' Reference',
-        url,
-        domain: extractDomain(url),
-      });
-    }
-  }
-
-  return { content: text.trim(), citations };
-}
-
-// ----------------------------------------------------------------------
-// GEMINI API CALLER
-// ----------------------------------------------------------------------
-
-async function callGemini(
-  client: GoogleGenAI,
-  model: string,
-  messages: Array<{ role: 'user' | 'assistant'; content: string }>,
-  systemInstruction: string,
-  webSearch: boolean,
-  attachments?: AiAttachmentRecord[]
-): Promise<{ content: string; citations: AiCitation[] }> {
-  const contents = messages.map((msg, idx) => {
-    const isLastUser = idx === messages.length - 1 && msg.role === 'user';
-    const parts: Part[] = [{ text: msg.content }];
-
-    if (isLastUser && attachments && attachments.length > 0) {
-      for (const att of attachments) {
-        if (att.extractedText) {
-          parts.push({
-            text: `\n\n[Attached Document: ${att.fileName}]\n${att.extractedText.slice(0, 25000)}`,
-          });
-        } else if (att.base64Data && att.mimeType) {
-          parts.push({
-            inlineData: {
-              mimeType: att.mimeType,
-              data: att.base64Data,
-            },
-          });
-        }
-      }
-    }
-
-    return {
-      role: msg.role === 'assistant' ? 'model' : 'user',
-      parts,
-    };
-  });
-
-  const config: any = {
-    systemInstruction,
-  };
-
-  if (webSearch) {
-    config.tools = [{ googleSearch: {} }];
-  }
-
-  const response = await client.models.generateContent({
-    model: model || 'gemini-2.5-flash',
-    contents,
-    config,
-  });
-
-  const text = response.text?.trim() || '';
-  const citations: AiCitation[] = [];
-
-  // Parse Google Search Grounding metadata
-  const candidate = (response as any).candidates?.[0];
-  const groundingChunks = candidate?.groundingMetadata?.groundingChunks;
-  if (Array.isArray(groundingChunks)) {
-    for (const chunk of groundingChunks) {
-      if (chunk.web?.uri) {
-        citations.push({
-          id: 'cit_' + crypto.randomUUID().slice(0, 8),
-          title: chunk.web.title || extractDomain(chunk.web.uri),
-          url: chunk.web.uri,
-          domain: extractDomain(chunk.web.uri),
-        });
-      }
-    }
-  }
-
-  // Fallback domain extraction if webSearch active but no grounding chunk was parsed
-  if (webSearch && citations.length === 0) {
-    const urlRegex = /https?:\/\/[^\s\)\],"]+/g;
-    const matches = text.match(urlRegex) || [];
-    const unique: string[] = Array.from(new Set(matches));
-    for (const u of unique.slice(0, 4)) {
-      citations.push({
-        id: 'cit_' + crypto.randomUUID().slice(0, 8),
-        title: extractDomain(u) + ' Reference',
-        url: u,
-        domain: extractDomain(u),
-      });
-    }
-  }
-
-  return { content: text, citations };
-}
-
-// ----------------------------------------------------------------------
 // MAIN BACKEND REGISTRATION FUNCTION
 // ----------------------------------------------------------------------
 
 export function registerKampusAiBackend(app: Express): void {
-  const db = loadAiDatabase();
+  // Hydrate from PostgreSQL once at boot if local JSON file is not yet initialized
+  if (isDatabaseConnected() && !fs.existsSync(DB_PATH)) {
+    void query(`SELECT state FROM module_state WHERE module_key = 'kampus_ai'`)
+      .then((res) => {
+        if (res.rows[0]?.state) {
+          fs.writeFileSync(DB_PATH, JSON.stringify(res.rows[0].state, null, 2), 'utf8');
+        }
+      })
+      .catch(() => {});
+  }
 
   // 1. AI STATUS & HEALTH CHECK
   app.get('/api/ai/status', (req: Request, res: Response) => {
+    const db = loadAiDatabase();
     const userId = getAuthenticatedUserId(req);
     const today = new Date().toISOString().split('T')[0];
-    const userUsage = db.usageByUser[userId]?.lastDate === today ? db.usageByUser[userId].requestsToday : 0;
+    const userUsage = userId && db.usageByUser[userId]?.lastDate === today ? db.usageByUser[userId].requestsToday : 0;
     const limit = db.settings.dailyLimitPerUser || 100;
 
+    const diag = getAiRouterDiagnostics();
+    const geminiConfigured = Boolean(getGeminiApiKey());
+    const deepseekConfigured = Boolean(getDeepSeekApiKey());
     const openAiConfigured = Boolean(getOpenAiKey());
-    const geminiConfigured = Boolean(getGeminiClient());
-    const isAvailable = (openAiConfigured || geminiConfigured) && !db.settings.emergencyShutdown;
+    const isAvailable = (geminiConfigured || deepseekConfigured || openAiConfigured) && db.settings.aiEnabled && !db.settings.emergencyShutdown;
+
+    const activeProvider =
+      diag.primaryProvider === 'gemini' && geminiConfigured
+        ? 'gemini'
+        : diag.primaryProvider === 'deepseek' && deepseekConfigured
+          ? 'deepseek'
+          : geminiConfigured
+            ? 'gemini'
+            : deepseekConfigured
+              ? 'deepseek'
+              : 'openai';
+
+    const activeModel =
+      activeProvider === 'gemini'
+        ? resolveGeminiModel(db.settings.geminiModel)
+        : activeProvider === 'deepseek'
+          ? resolveDeepSeekModel(db.settings.deepseekModel)
+          : db.settings.openaiModel;
 
     return res.json({
       success: true,
       available: isAvailable,
-      primaryProvider: db.settings.defaultProvider,
-      fallbackEnabled: openAiConfigured && geminiConfigured,
-      providers: {
-        openai: {
-          configured: openAiConfigured,
-          model: db.settings.openaiModel,
-        },
-        gemini: {
-          configured: geminiConfigured,
-          model: db.settings.geminiModel,
-        },
-      },
+      provider: activeProvider,
+      model: activeModel,
+      primaryProvider: diag.primaryProvider,
+      fallbackProvider: diag.fallbackProvider,
+      fallbackEnabled: diag.fallbackEnabled,
+      providers: diag.providers,
       webSearchEnabled: db.settings.webSearchEnabled,
       studyModeEnabled: db.settings.studyModeEnabled,
+      maxUploadBytes: MAX_UPLOAD_BYTES,
+      supportedFormats: ['.pdf', '.docx', '.pptx', '.txt', '.png', '.jpg', '.jpeg', '.webp'],
       userQuota: {
         requestsToday: userUsage,
         dailyLimit: limit,
         remaining: Math.max(0, limit - userUsage),
       },
       message: isAvailable
-        ? 'KAMPUS AI Workspace is online & ready.'
+        ? `KAMPUS AI online (${activeProvider} primary${diag.fallbackEnabled ? `, ${diag.fallbackProvider} fallback` : ''}).`
         : 'AI service credentials pending configuration.',
     });
   });
 
-  // 2. CONVERSATIONS: LIST USER CONVERSATIONS
+  // 2. CONVERSATIONS & UNIFIED HISTORY (Authenticated)
+  app.get('/api/ai/history', (req: Request, res: Response) => {
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+
+    const db = loadAiDatabase();
+    const convId = String(req.query.conversationId || '').trim();
+    if (convId) {
+      const conv = db.conversations[convId];
+      if (!conv) {
+        return res.status(404).json({ success: false, code: 'CONVERSATION_NOT_FOUND', message: 'Conversation not found.' });
+      }
+      if (conv.userId !== userId) {
+        return res.status(403).json({ success: false, code: 'FORBIDDEN', message: 'Unauthorized conversation access.' });
+      }
+      return res.json({
+        success: true,
+        conversation: conv,
+        messages: db.messages[convId] || [],
+      });
+    }
+
+    const conversations = Object.values(db.conversations)
+      .filter((c) => c.userId === userId)
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+
+    const history = conversations.map((c) => ({
+      id: c.id,
+      conversationId: c.id,
+      title: c.title,
+      mode: c.mode,
+      messageCount: c.messageCount,
+      lastMessageSnippet: c.lastMessageSnippet || '',
+      updatedAt: c.updatedAt,
+      createdAt: c.createdAt,
+    }));
+
+    return res.json({
+      success: true,
+      conversations,
+      history,
+    });
+  });
+
   app.get('/api/ai/conversations', (req: Request, res: Response) => {
-    const userId = getAuthenticatedUserId(req);
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+
+    const db = loadAiDatabase();
     const userConvs = Object.values(db.conversations)
       .filter((c) => c.userId === userId)
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
@@ -630,7 +437,10 @@ export function registerKampusAiBackend(app: Express): void {
 
   // 3. CONVERSATIONS: CREATE NEW CONVERSATION
   app.post('/api/ai/conversations', (req: Request, res: Response) => {
-    const userId = getAuthenticatedUserId(req);
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+
+    const db = loadAiDatabase();
     const { title, mode = 'normal', webSearchEnabled = false } = req.body || {};
 
     const id = 'conv_' + Date.now() + '_' + crypto.randomUUID().slice(0, 6);
@@ -660,7 +470,10 @@ export function registerKampusAiBackend(app: Express): void {
 
   // 4. CONVERSATIONS: GET SINGLE CONVERSATION WITH FULL MESSAGES
   app.get('/api/ai/conversations/:id', (req: Request, res: Response) => {
-    const userId = getAuthenticatedUserId(req);
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+
+    const db = loadAiDatabase();
     const convId = req.params.id;
     const conv = db.conversations[convId];
 
@@ -681,7 +494,10 @@ export function registerKampusAiBackend(app: Express): void {
 
   // 5. CONVERSATIONS: UPDATE CONVERSATION METADATA
   app.patch('/api/ai/conversations/:id', (req: Request, res: Response) => {
-    const userId = getAuthenticatedUserId(req);
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+
+    const db = loadAiDatabase();
     const convId = req.params.id;
     const conv = db.conversations[convId];
 
@@ -704,7 +520,10 @@ export function registerKampusAiBackend(app: Express): void {
 
   // 6. CONVERSATIONS: DELETE CONVERSATION
   app.delete('/api/ai/conversations/:id', (req: Request, res: Response) => {
-    const userId = getAuthenticatedUserId(req);
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+
+    const db = loadAiDatabase();
     const convId = req.params.id;
     const conv = db.conversations[convId];
 
@@ -722,9 +541,12 @@ export function registerKampusAiBackend(app: Express): void {
     return res.json({ success: true, message: 'Conversation deleted successfully.' });
   });
 
-  // 7. MULTI-TURN AI CHAT (PERSISTENT & PROVIDER-ABSTRACTION)
+  // 7. MULTI-TURN AI CHAT (PERSISTENT + GEMINI PRIMARY + DEEPSEEK FALLBACK)
   app.post('/api/ai/chat', async (req: Request, res: Response) => {
-    const userId = getAuthenticatedUserId(req);
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+
+    const db = loadAiDatabase();
     const {
       conversationId,
       message,
@@ -743,7 +565,6 @@ export function registerKampusAiBackend(app: Express): void {
       });
     }
 
-    // Rate Limit Check
     const limit = db.settings.dailyLimitPerUser || 100;
     const usageCheck = checkAndIncrementUsage(db, userId, limit);
     if (!usageCheck.allowed) {
@@ -754,14 +575,22 @@ export function registerKampusAiBackend(app: Express): void {
       });
     }
 
-    // Ensure or create conversation
     let convId = conversationId;
     let conv = convId ? db.conversations[convId] : null;
+
+    if (conv && conv.userId !== userId) {
+      return res.status(403).json({ success: false, code: 'FORBIDDEN', message: 'Unauthorized conversation access.' });
+    }
 
     if (!conv) {
       convId = 'conv_' + Date.now() + '_' + crypto.randomUUID().slice(0, 6);
       const now = new Date().toISOString();
-      const initialTitle = message ? (message.length > 36 ? message.slice(0, 36) + '...' : message) : 'Workspace Session';
+      const seedText =
+        message ||
+        (Array.isArray(clientMessages) && clientMessages.length > 0
+          ? String(clientMessages[clientMessages.length - 1]?.content || '')
+          : '');
+      const initialTitle = seedText ? (seedText.length > 36 ? seedText.slice(0, 36) + '...' : seedText) : 'Workspace Session';
       conv = {
         id: convId,
         userId,
@@ -775,11 +604,8 @@ export function registerKampusAiBackend(app: Express): void {
       };
       db.conversations[convId] = conv;
       db.messages[convId] = [];
-    } else if (conv.userId !== userId) {
-      return res.status(403).json({ success: false, message: 'Unauthorized conversation access.' });
     }
 
-    // Assemble conversation context
     const existingMessages = db.messages[convId] || [];
     let chatHistory: Array<{ role: 'user' | 'assistant'; content: string }> = [];
 
@@ -798,17 +624,14 @@ export function registerKampusAiBackend(app: Express): void {
       }
     }
 
-    if (chatHistory.length === 0) {
-      return res.status(400).json({ success: false, message: 'No message prompt provided.' });
+    if (chatHistory.length === 0 || !chatHistory[chatHistory.length - 1].content.trim()) {
+      return res.status(400).json({ success: false, code: 'EMPTY_PROMPT', message: 'No message prompt provided.' });
     }
 
     const lastUserPrompt = chatHistory[chatHistory.length - 1].content;
-    const userMsgId = 'msg_' + Date.now() + '_u';
     const now = new Date().toISOString();
-
-    // Store user message
     const userMsgRecord: AiMessageRecord = {
-      id: userMsgId,
+      id: 'msg_' + Date.now() + '_u',
       conversationId: convId,
       role: 'user',
       content: lastUserPrompt,
@@ -820,32 +643,45 @@ export function registerKampusAiBackend(app: Express): void {
     db.messages[convId].push(userMsgRecord);
 
     const systemInstruction = buildSystemInstruction(conv.mode, Boolean(webSearch), studentContext);
+    const abortCtrl = new AbortController();
+    res.on('close', () => {
+      if (!res.writableFinished) abortCtrl.abort();
+    });
 
     try {
-      const result = await executeAiGeneration({
-        db,
+      const result = await routeAiGeneration({
         messages: chatHistory,
         systemInstruction,
         webSearch: Boolean(webSearch),
         attachments,
+        primaryProvider: db.settings.defaultProvider,
+        fallbackProvider: db.settings.fallbackProvider,
+        geminiModel: db.settings.geminiModel,
+        deepseekModel: db.settings.deepseekModel,
+        openaiModel: db.settings.openaiModel,
+        signal: abortCtrl.signal,
       });
 
-      const aiMsgId = 'msg_' + Date.now() + '_a';
       const aiMsgRecord: AiMessageRecord = {
-        id: aiMsgId,
+        id: 'msg_' + Date.now() + '_a',
         conversationId: convId,
         role: 'assistant',
         content: result.content,
         provider: result.provider,
         model: result.model,
         fallbackUsed: result.fallbackUsed,
+        fallbackFrom: result.fallbackFrom,
         mode: conv.mode,
         webSearch: Boolean(webSearch),
         citations: result.citations,
+        tokensUsed: result.tokensUsed,
         createdAt: new Date().toISOString(),
       };
 
       db.messages[convId].push(aiMsgRecord);
+      if (typeof result.tokensUsed === 'number' && db.usageByUser[userId]) {
+        db.usageByUser[userId].tokensToday += result.tokensUsed;
+      }
       conv.updatedAt = new Date().toISOString();
       conv.messageCount = db.messages[convId].length;
       conv.lastMessageSnippet = result.content.slice(0, 80);
@@ -859,23 +695,32 @@ export function registerKampusAiBackend(app: Express): void {
         provider: result.provider,
         model: result.model,
         fallbackUsed: result.fallbackUsed,
+        fallbackFrom: result.fallbackFrom,
         citations: result.citations,
+        tokensUsed: result.tokensUsed,
+        latencyMs: result.latencyMs,
         remainingDailyQuota: usageCheck.remaining,
         message: aiMsgRecord,
       });
     } catch (err: any) {
-      console.error('[KAMPUS AI CHAT ERROR]', err.message);
-      return res.status(500).json({
+      const status = err instanceof AiProviderError ? err.status : 500;
+      const code = err instanceof AiProviderError ? err.code : 'GENERATION_FAILED';
+      const safeMsg = sanitizeAiErrorText(err?.message || 'Failed to generate AI response. Please retry in a moment.');
+      console.error(`[KAMPUS AI CHAT ERROR] (${code}):`, safeMsg);
+      return res.status(status >= 400 && status < 600 ? status : 500).json({
         success: false,
-        code: 'GENERATION_FAILED',
-        message: err.message || 'Failed to generate AI response. Please retry in a moment.',
+        code,
+        message: safeMsg,
       });
     }
   });
 
   // 8. REAL SSE STREAMING CHAT (/api/ai/chat/stream)
   app.post('/api/ai/chat/stream', async (req: Request, res: Response) => {
-    const userId = getAuthenticatedUserId(req);
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+
+    const db = loadAiDatabase();
     const {
       conversationId,
       message,
@@ -889,29 +734,39 @@ export function registerKampusAiBackend(app: Express): void {
     if (!db.settings.aiEnabled || db.settings.emergencyShutdown) {
       return res.status(503).json({
         success: false,
+        code: 'AI_DISABLED',
         message: 'KAMPUS AI is temporarily disabled for maintenance.',
       });
     }
 
-    // Setup Server-Sent Events headers
-    res.writeHead(200, {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive',
-      'X-Accel-Buffering': 'no',
-    });
-    res.flushHeaders?.();
+    const limit = db.settings.dailyLimitPerUser || 100;
+    const usageCheck = checkAndIncrementUsage(db, userId, limit);
+    if (!usageCheck.allowed) {
+      return res.status(429).json({
+        success: false,
+        code: 'DAILY_QUOTA_REACHED',
+        message: `You have reached your daily quota of ${limit} AI queries. Quota resets at midnight.`,
+      });
+    }
 
     let convId = conversationId;
     let conv = convId ? db.conversations[convId] : null;
+    if (conv && conv.userId !== userId) {
+      return res.status(403).json({ success: false, code: 'FORBIDDEN', message: 'Unauthorized conversation access.' });
+    }
 
     if (!conv) {
       convId = 'conv_' + Date.now() + '_' + crypto.randomUUID().slice(0, 6);
       const now = new Date().toISOString();
+      const seedText =
+        message ||
+        (Array.isArray(clientMessages) && clientMessages.length > 0
+          ? String(clientMessages[clientMessages.length - 1]?.content || '')
+          : '');
       conv = {
         id: convId,
         userId,
-        title: message ? (message.length > 36 ? message.slice(0, 36) + '...' : message) : 'Workspace Session',
+        title: seedText ? (seedText.length > 36 ? seedText.slice(0, 36) + '...' : seedText) : 'Workspace Session',
         mode: mode === 'study' ? 'study' : 'normal',
         webSearchEnabled: Boolean(webSearch),
         createdAt: now,
@@ -923,28 +778,52 @@ export function registerKampusAiBackend(app: Express): void {
       db.messages[convId] = [];
     }
 
-    const chatHistory = (db.messages[convId] || []).map((m) => ({
-      role: m.role === 'assistant' ? ('assistant' as const) : ('user' as const),
-      content: m.content,
-    }));
-    if (message) {
-      chatHistory.push({ role: 'user', content: String(message) });
-      db.messages[convId].push({
-        id: 'msg_' + Date.now() + '_u',
-        conversationId: convId,
-        role: 'user',
-        content: String(message),
-        mode: conv.mode,
-        webSearch: Boolean(webSearch),
-        attachments,
-        createdAt: new Date().toISOString(),
-      });
+    let chatHistory: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+    if (Array.isArray(clientMessages) && clientMessages.length > 0) {
+      chatHistory = clientMessages.map((m: any) => ({
+        role: m.role === 'assistant' ? ('assistant' as const) : ('user' as const),
+        content: String(m.content || m.text || ''),
+      }));
+    } else {
+      chatHistory = (db.messages[convId] || []).map((m) => ({
+        role: m.role === 'assistant' ? ('assistant' as const) : ('user' as const),
+        content: m.content,
+      }));
+      if (message) {
+        chatHistory.push({ role: 'user', content: String(message) });
+      }
     }
 
-    const systemInstruction = buildSystemInstruction(conv.mode, Boolean(webSearch), studentContext);
-    let accumulatedContent = '';
+    if (chatHistory.length === 0 || !chatHistory[chatHistory.length - 1].content.trim()) {
+      return res.status(400).json({ success: false, code: 'EMPTY_PROMPT', message: 'No message prompt provided.' });
+    }
 
-    // Send start event
+    const lastPrompt = chatHistory[chatHistory.length - 1].content;
+    db.messages[convId].push({
+      id: 'msg_' + Date.now() + '_u',
+      conversationId: convId,
+      role: 'user',
+      content: lastPrompt,
+      mode: conv.mode,
+      webSearch: Boolean(webSearch),
+      attachments,
+      createdAt: new Date().toISOString(),
+    });
+
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    res.flushHeaders?.();
+
+    const systemInstruction = buildSystemInstruction(conv.mode, Boolean(webSearch), studentContext);
+    const abortCtrl = new AbortController();
+    res.on('close', () => {
+      if (!res.writableFinished) abortCtrl.abort();
+    });
+
     res.write(
       `data: ${JSON.stringify({
         type: 'start',
@@ -955,23 +834,27 @@ export function registerKampusAiBackend(app: Express): void {
     );
 
     try {
-      const result = await executeAiGeneration({
-        db,
-        messages: chatHistory,
-        systemInstruction,
-        webSearch: Boolean(webSearch),
-        attachments,
-      });
+      const result = await routeAiStream(
+        {
+          messages: chatHistory,
+          systemInstruction,
+          webSearch: Boolean(webSearch),
+          attachments,
+          primaryProvider: db.settings.defaultProvider,
+          fallbackProvider: db.settings.fallbackProvider,
+          geminiModel: db.settings.geminiModel,
+          deepseekModel: db.settings.deepseekModel,
+          openaiModel: db.settings.openaiModel,
+          signal: abortCtrl.signal,
+        },
+        (chunk) => {
+          if (!res.writableEnded) {
+            res.write(`data: ${JSON.stringify({ type: 'delta', delta: chunk })}\n\n`);
+          }
+        }
+      );
 
-      // Stream words smoothly to client
-      const words = result.content.split(' ');
-      for (let i = 0; i < words.length; i++) {
-        const chunk = words[i] + (i < words.length - 1 ? ' ' : '');
-        accumulatedContent += chunk;
-        res.write(`data: ${JSON.stringify({ type: 'delta', delta: chunk })}\n\n`);
-      }
-
-      if (result.citations && result.citations.length > 0) {
+      if (result.citations && result.citations.length > 0 && !res.writableEnded) {
         res.write(`data: ${JSON.stringify({ type: 'citations', citations: result.citations })}\n\n`);
       }
 
@@ -983,36 +866,54 @@ export function registerKampusAiBackend(app: Express): void {
         provider: result.provider,
         model: result.model,
         fallbackUsed: result.fallbackUsed,
+        fallbackFrom: result.fallbackFrom,
         mode: conv.mode,
         webSearch: Boolean(webSearch),
         citations: result.citations,
+        tokensUsed: result.tokensUsed,
         createdAt: new Date().toISOString(),
       };
       db.messages[convId].push(aiMsgRecord);
+      if (typeof result.tokensUsed === 'number' && db.usageByUser[userId]) {
+        db.usageByUser[userId].tokensToday += result.tokensUsed;
+      }
       conv.updatedAt = new Date().toISOString();
       conv.messageCount = db.messages[convId].length;
       conv.lastMessageSnippet = result.content.slice(0, 80);
       saveAiDatabase(db);
 
-      res.write(
-        `data: ${JSON.stringify({
-          type: 'done',
-          content: result.content,
-          provider: result.provider,
-          model: result.model,
-          fallbackUsed: result.fallbackUsed,
-          citations: result.citations,
-        })}\n\n`
-      );
-      res.end();
+      if (!res.writableEnded) {
+        res.write(
+          `data: ${JSON.stringify({
+            type: 'done',
+            conversationId: convId,
+            content: result.content,
+            provider: result.provider,
+            model: result.model,
+            fallbackUsed: result.fallbackUsed,
+            fallbackFrom: result.fallbackFrom,
+            citations: result.citations,
+            tokensUsed: result.tokensUsed,
+            remainingDailyQuota: usageCheck.remaining,
+            message: aiMsgRecord,
+          })}\n\n`
+        );
+        res.end();
+      }
     } catch (streamErr: any) {
-      res.write(
-        `data: ${JSON.stringify({
-          type: 'error',
-          message: streamErr.message || 'Stream generation failed.',
-        })}\n\n`
-      );
-      res.end();
+      const code = streamErr instanceof AiProviderError ? streamErr.code : 'STREAM_FAILED';
+      const safeMsg = sanitizeAiErrorText(streamErr?.message || 'Stream generation failed.');
+      console.error(`[KAMPUS AI STREAM ERROR] (${code}):`, safeMsg);
+      if (!res.writableEnded) {
+        res.write(
+          `data: ${JSON.stringify({
+            type: 'error',
+            code,
+            message: safeMsg,
+          })}\n\n`
+        );
+        res.end();
+      }
     }
   });
 
@@ -1138,7 +1039,9 @@ export function registerKampusAiBackend(app: Express): void {
 
   // 10. USER FEEDBACK (THUMBS UP / DOWN)
   app.post('/api/ai/feedback', (req: Request, res: Response) => {
-    const userId = getAuthenticatedUserId(req);
+    const userId = requireAiUserId(req, res);
+    if (!userId) return;
+    const db = loadAiDatabase();
     const { messageId, rating, comment } = req.body || {};
 
     if (!messageId || (rating !== 'up' && rating !== 'down')) {
@@ -1160,6 +1063,7 @@ export function registerKampusAiBackend(app: Express): void {
 
   // 11. ADMIN CONFIGURATION (GET & PATCH — Protected by verified Admin auth)
   app.get('/api/ai/admin/config', requireVerifiedAdmin, (req: Request, res: Response) => {
+    const db = loadAiDatabase();
     return res.json({
       success: true,
       settings: db.settings,
@@ -1172,13 +1076,18 @@ export function registerKampusAiBackend(app: Express): void {
   });
 
   app.patch('/api/ai/admin/config', requireVerifiedAdmin, (req: Request, res: Response) => {
+    const db = loadAiDatabase();
     const patch = req.body || {};
     if (patch.aiEnabled !== undefined) db.settings.aiEnabled = Boolean(patch.aiEnabled);
-    if (patch.defaultProvider === 'openai' || patch.defaultProvider === 'gemini') {
+    if (patch.defaultProvider === 'openai' || patch.defaultProvider === 'gemini' || patch.defaultProvider === 'deepseek') {
       db.settings.defaultProvider = patch.defaultProvider;
+    }
+    if (patch.fallbackProvider === 'openai' || patch.fallbackProvider === 'gemini' || patch.fallbackProvider === 'deepseek') {
+      db.settings.fallbackProvider = patch.fallbackProvider;
     }
     if (patch.openaiModel) db.settings.openaiModel = String(patch.openaiModel).trim();
     if (patch.geminiModel) db.settings.geminiModel = String(patch.geminiModel).trim();
+    if (patch.deepseekModel) db.settings.deepseekModel = String(patch.deepseekModel).trim();
     if (patch.webSearchEnabled !== undefined) db.settings.webSearchEnabled = Boolean(patch.webSearchEnabled);
     if (patch.studyModeEnabled !== undefined) db.settings.studyModeEnabled = Boolean(patch.studyModeEnabled);
     if (patch.dailyLimitPerUser !== undefined) db.settings.dailyLimitPerUser = Number(patch.dailyLimitPerUser);

@@ -23,7 +23,7 @@ export interface AiChatMessage {
   conversationId: string;
   role: 'user' | 'assistant' | 'system';
   content: string;
-  provider?: 'openai' | 'gemini' | 'system';
+  provider?: 'gemini' | 'deepseek' | 'openai' | 'system';
   model?: string;
   fallbackUsed?: boolean;
   mode?: 'normal' | 'study';
@@ -49,11 +49,15 @@ export interface AiConversation {
 export interface AiServiceStatus {
   success?: boolean;
   available?: boolean;
+  provider?: string;
+  model?: string;
   primaryProvider?: string;
+  fallbackProvider?: string;
   fallbackEnabled?: boolean;
   providers?: {
+    gemini?: { configured?: boolean; model?: string; models?: string[] };
+    deepseek?: { configured?: boolean; model?: string; models?: string[] };
     openai?: { configured?: boolean; model?: string };
-    gemini?: { configured?: boolean; model?: string };
   };
   webSearchEnabled?: boolean;
   studyModeEnabled?: boolean;
@@ -89,11 +93,13 @@ export const kampusAiApi = {
       return {
         success: false,
         available: false,
-        primaryProvider: 'openai',
+        primaryProvider: 'gemini',
+        fallbackProvider: 'deepseek',
         fallbackEnabled: false,
         providers: {
-          openai: { configured: false, model: 'gpt-4o-mini' },
           gemini: { configured: false, model: 'gemini-2.5-flash' },
+          deepseek: { configured: false, model: 'deepseek-chat' },
+          openai: { configured: false, model: 'gpt-4o-mini' },
         },
         webSearchEnabled: true,
         studyModeEnabled: true,
@@ -101,6 +107,28 @@ export const kampusAiApi = {
         message: 'Unable to connect to AI service.',
       };
     }
+  },
+
+  async getHistory(
+    conversationId?: string,
+    token?: string | null,
+    userId?: string | null
+  ): Promise<{
+    conversations?: AiConversation[];
+    conversation?: AiConversation;
+    messages?: AiChatMessage[];
+  }> {
+    const queryStr = conversationId
+      ? `?conversationId=${encodeURIComponent(conversationId)}`
+      : '';
+    const res = await fetch(`${API_BASE_URL}/api/ai/history${queryStr}`, {
+      headers: getHeaders(token, userId),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.success) {
+      throw new Error(json.message || 'Failed to load AI history.');
+    }
+    return json;
   },
 
   async getConversations(token?: string | null, userId?: string | null): Promise<AiConversation[]> {
@@ -178,11 +206,12 @@ export const kampusAiApi = {
       studentContext?: string;
     },
     token?: string | null,
-    userId?: string | null
+    userId?: string | null,
+    signal?: AbortSignal
   ): Promise<{
     reply: string;
     conversationId: string;
-    provider: 'openai' | 'gemini';
+    provider: 'gemini' | 'deepseek' | 'openai';
     model: string;
     fallbackUsed: boolean;
     citations: AiCitation[];
@@ -191,6 +220,7 @@ export const kampusAiApi = {
     const res = await fetch(`${API_BASE_URL}/api/ai/chat`, {
       method: 'POST',
       headers: getHeaders(token, userId),
+      signal,
       body: JSON.stringify(params),
     });
 
@@ -200,6 +230,128 @@ export const kampusAiApi = {
     }
 
     return json;
+  },
+
+  async sendMessageStream(
+    params: {
+      conversationId?: string;
+      message: string;
+      mode?: 'normal' | 'study';
+      webSearch?: boolean;
+      attachments?: AiAttachmentItem[];
+      studentContext?: string;
+    },
+    token?: string | null,
+    userId?: string | null,
+    callbacks?: {
+      signal?: AbortSignal;
+      onStart?: (meta: { conversationId: string }) => void;
+      onDelta?: (delta: string, accumulated: string) => void;
+    }
+  ): Promise<{
+    reply: string;
+    conversationId: string;
+    provider: 'gemini' | 'deepseek' | 'openai';
+    model: string;
+    fallbackUsed: boolean;
+    citations: AiCitation[];
+    message: AiChatMessage;
+  }> {
+    const res = await fetch(`${API_BASE_URL}/api/ai/chat/stream`, {
+      method: 'POST',
+      headers: getHeaders(token, userId),
+      signal: callbacks?.signal,
+      body: JSON.stringify(params),
+    });
+
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => ({}));
+      throw new Error(errJson.message || 'Failed to start AI stream.');
+    }
+
+    if (!res.body || typeof res.body.getReader !== 'function') {
+      return kampusAiApi.sendMessage(params, token, userId, callbacks?.signal);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    let accumulated = '';
+    let resolvedConvId = params.conversationId || '';
+    let doneEvt: any = null;
+    let citations: AiCitation[] = [];
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      let sepIdx = buffer.indexOf('\n\n');
+      while (sepIdx !== -1) {
+        const block = buffer.slice(0, sepIdx).trim();
+        buffer = buffer.slice(sepIdx + 2);
+        sepIdx = buffer.indexOf('\n\n');
+
+        if (!block) continue;
+        for (const line of block.split(/\r?\n/)) {
+          if (!line.startsWith('data:')) continue;
+          const raw = line.slice(5).trim();
+          if (!raw || raw === '[DONE]') continue;
+
+          let evt: any;
+          try {
+            evt = JSON.parse(raw);
+          } catch {
+            continue;
+          }
+
+          if (evt.type === 'start' && evt.conversationId) {
+            resolvedConvId = evt.conversationId;
+            callbacks?.onStart?.({ conversationId: evt.conversationId });
+          } else if (evt.type === 'delta' && typeof evt.delta === 'string') {
+            accumulated += evt.delta;
+            callbacks?.onDelta?.(evt.delta, accumulated);
+          } else if (evt.type === 'citations' && Array.isArray(evt.citations)) {
+            citations = evt.citations;
+          } else if (evt.type === 'done') {
+            doneEvt = evt;
+          } else if (evt.type === 'error') {
+            throw new Error(evt.message || 'Streaming AI response failed.');
+          }
+        }
+      }
+    }
+
+    if (doneEvt?.message) {
+      return {
+        reply: doneEvt.content || accumulated,
+        conversationId: doneEvt.conversationId || resolvedConvId,
+        provider: doneEvt.provider || 'gemini',
+        model: doneEvt.model || 'gemini-2.5-flash',
+        fallbackUsed: Boolean(doneEvt.fallbackUsed),
+        citations: doneEvt.citations || citations,
+        message: doneEvt.message,
+      };
+    }
+
+    return {
+      reply: accumulated,
+      conversationId: resolvedConvId,
+      provider: 'gemini',
+      model: 'gemini-2.5-flash',
+      fallbackUsed: false,
+      citations,
+      message: {
+        id: 'a_' + Date.now(),
+        conversationId: resolvedConvId,
+        role: 'assistant',
+        content: accumulated,
+        provider: 'gemini',
+        model: 'gemini-2.5-flash',
+        citations,
+        createdAt: new Date().toISOString(),
+      },
+    };
   },
 
   async extractDocument(

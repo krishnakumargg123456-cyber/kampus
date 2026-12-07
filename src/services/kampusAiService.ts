@@ -22,9 +22,34 @@ export class AiServiceError extends Error {
   }
 }
 
+export function getStudentAiHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const headers: Record<string, string> = { ...extra };
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return headers;
+  }
+  try {
+    const token = window.localStorage.getItem('kampus_token')?.trim();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    const rawUser = window.localStorage.getItem('kampus_auth_user');
+    if (rawUser) {
+      const parsed = JSON.parse(rawUser);
+      if (parsed?.userId) {
+        headers['x-user-id'] = String(parsed.userId);
+      }
+    }
+  } catch {
+    // ignore storage read failures
+  }
+  return headers;
+}
+
 export async function fetchAiStatus(): Promise<AiServiceStatus> {
   try {
-    const res = await fetch('/api/ai/status');
+    const res = await fetch('/api/ai/status', {
+      headers: getStudentAiHeaders(),
+    });
     if (!res.ok) {
       throw new Error(`Status check failed (${res.status})`);
     }
@@ -36,8 +61,8 @@ export async function fetchAiStatus(): Promise<AiServiceStatus> {
   } catch {
     return {
       available: false,
-      model: 'gemini-4-hydrogen',
-      provider: 'Server-Side Gemini API',
+      model: 'gemini-2.5-flash',
+      provider: 'gemini',
       maxUploadBytes: 10 * 1024 * 1024,
       supportedFormats: ['.pdf', '.docx', '.pptx', '.txt', '.png', '.jpg', '.jpeg', '.webp'],
       message: 'Unable to reach KAMPUS AI backend service.',
@@ -67,7 +92,7 @@ export async function uploadAndExtractDocument(file: File): Promise<AiAttachment
   const base64Data = await fileToBase64(file);
   const res = await fetch('/api/ai/extract-document', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getStudentAiHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({
       fileName: file.name,
       mimeType: file.type,
@@ -118,7 +143,7 @@ export async function sendAiChatMessage(params: {
 }> {
   const res = await fetch('/api/ai/chat', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getStudentAiHeaders({ 'Content-Type': 'application/json' }),
     signal: params.signal,
     body: JSON.stringify({
       messages: params.messages,
@@ -149,6 +174,156 @@ export async function sendAiChatMessage(params: {
   return data;
 }
 
+export async function streamAiChatMessage(params: {
+  messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+  language?: AiLanguage;
+  learningLevel?: AiLearningLevel;
+  responseStyle?: AiResponseStyle;
+  studentContext?: string;
+  attachments?: AiAttachment[];
+  conversationId?: string;
+  mode?: 'normal' | 'study';
+  webSearch?: boolean;
+  signal?: AbortSignal;
+  onDelta?: (delta: string, accumulated: string) => void;
+  onCitations?: (citations: AiCitation[]) => void;
+}): Promise<{
+  reply: string;
+  content: string;
+  model: string;
+  provider: string;
+  fallbackUsed?: boolean;
+  citations?: AiCitation[];
+  conversationId?: string;
+}> {
+  const res = await fetch('/api/ai/chat/stream', {
+    method: 'POST',
+    headers: getStudentAiHeaders({ 'Content-Type': 'application/json' }),
+    signal: params.signal,
+    body: JSON.stringify({
+      messages: params.messages,
+      language: params.language,
+      learningLevel: params.learningLevel,
+      responseStyle: params.responseStyle,
+      studentContext: params.studentContext,
+      conversationId: params.conversationId,
+      mode: params.mode,
+      webSearch: params.webSearch,
+      attachments: (params.attachments || []).map((a) => ({
+        fileName: a.fileName,
+        mimeType: a.mimeType,
+        base64Data: a.base64Data,
+        extractedText: a.extractedText,
+      })),
+    }),
+  });
+
+  if (!res.ok) {
+    const errJson = await res.json().catch(() => ({}));
+    throw new AiServiceError(
+      errJson.message || 'AI stream request failed.',
+      errJson.code || 'AI_REQUEST_FAILED',
+      res.status
+    );
+  }
+
+  if (!res.body || typeof res.body.getReader !== 'function') {
+    return sendAiChatMessage(params);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  let accumulated = '';
+  let donePayload: any = null;
+  let citations: AiCitation[] = [];
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    let sepIndex = buffer.indexOf('\n\n');
+    while (sepIndex !== -1) {
+      const rawEvent = buffer.slice(0, sepIndex).trim();
+      buffer = buffer.slice(sepIndex + 2);
+      sepIndex = buffer.indexOf('\n\n');
+
+      if (!rawEvent) continue;
+      for (const line of rawEvent.split(/\r?\n/)) {
+        if (!line.startsWith('data:')) continue;
+        const jsonStr = line.slice(5).trim();
+        if (!jsonStr || jsonStr === '[DONE]') continue;
+
+        let evt: any;
+        try {
+          evt = JSON.parse(jsonStr);
+        } catch {
+          continue;
+        }
+
+        if (evt.type === 'delta' && typeof evt.delta === 'string') {
+          accumulated += evt.delta;
+          params.onDelta?.(evt.delta, accumulated);
+        } else if (evt.type === 'citations' && Array.isArray(evt.citations)) {
+          citations = evt.citations;
+          params.onCitations?.(citations);
+        } else if (evt.type === 'done') {
+          donePayload = evt;
+        } else if (evt.type === 'error') {
+          throw new AiServiceError(
+            evt.message || 'Streaming AI response failed.',
+            evt.code || 'STREAM_FAILED',
+            Number(evt.status) || 502
+          );
+        }
+      }
+    }
+  }
+
+  if (donePayload) {
+    return {
+      reply: donePayload.content || accumulated,
+      content: donePayload.content || accumulated,
+      model: donePayload.model || 'gemini-2.5-flash',
+      provider: donePayload.provider || 'gemini',
+      fallbackUsed: Boolean(donePayload.fallbackUsed),
+      citations: donePayload.citations || citations,
+      conversationId: donePayload.conversationId,
+    };
+  }
+
+  if (!accumulated.trim()) {
+    throw new AiServiceError('AI stream closed before returning output.', 'STREAM_EMPTY', 502);
+  }
+
+  return {
+    reply: accumulated,
+    content: accumulated,
+    model: 'gemini-2.5-flash',
+    provider: 'gemini',
+    citations,
+  };
+}
+
+export async function fetchAiHistory(conversationId?: string): Promise<any> {
+  const url = conversationId
+    ? `/api/ai/history?conversationId=${encodeURIComponent(conversationId)}`
+    : '/api/ai/history';
+  const res = await fetch(url, {
+    headers: getStudentAiHeaders(),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new AiServiceError(
+      data.message || 'Failed to load AI history.',
+      data.code || 'AI_HISTORY_ERROR',
+      res.status
+    );
+  }
+  return data;
+}
+
 export async function runStructuredAiTool<T>(
   tool: string,
   payload: Record<string, any>,
@@ -156,7 +331,7 @@ export async function runStructuredAiTool<T>(
 ): Promise<T> {
   const res = await fetch('/api/ai/tool', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getStudentAiHeaders({ 'Content-Type': 'application/json' }),
     signal,
     body: JSON.stringify({ tool, payload }),
   });

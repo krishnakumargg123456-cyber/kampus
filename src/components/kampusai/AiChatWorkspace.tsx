@@ -25,7 +25,7 @@ import {
   AiLearningLevel,
   AiResponseStyle,
 } from '../../types/kampusAi';
-import { sendAiChatMessage, uploadAndExtractDocument } from '../../services/kampusAiService';
+import { streamAiChatMessage, uploadAndExtractDocument } from '../../services/kampusAiService';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { AiStatusBanner } from './AiStatusBanner';
 
@@ -140,9 +140,12 @@ export const AiChatWorkspace: React.FC = () => {
     setIsGenerating(true);
     const controller = new AbortController();
     abortRef.current = controller;
+    const streamMsgId = `msg_${Date.now() + 1}`;
+    const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    let hasStreamedChunk = false;
 
     try {
-      const { reply } = await sendAiChatMessage({
+      const result = await streamAiChatMessage({
         messages: messageList.map((m) => ({ role: m.role, content: m.content })),
         language: preferences.language,
         learningLevel: preferences.learningLevel,
@@ -150,13 +153,31 @@ export const AiChatWorkspace: React.FC = () => {
         studentContext: `${profile.name}, ${profile.course}, ${profile.semester}, ${profile.college}`,
         attachments: atts,
         signal: controller.signal,
+        onDelta: (_delta, accumulated) => {
+          hasStreamedChunk = true;
+          const draftMsg: AiChatMessage = {
+            id: streamMsgId,
+            role: 'assistant',
+            content: accumulated,
+            timestamp,
+          };
+          updateConversation(convId, (c) => ({
+            ...c,
+            messages: [...messageList, draftMsg],
+            updatedAt: new Date().toISOString(),
+          }));
+        },
       });
 
       const assistantMsg: AiChatMessage = {
-        id: `msg_${Date.now() + 1}`,
+        id: streamMsgId,
         role: 'assistant',
-        content: reply,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        content: result.reply,
+        timestamp,
+        provider: result.provider,
+        model: result.model,
+        fallbackUsed: result.fallbackUsed,
+        citations: result.citations,
         followUps: [
           'Explain this more simply',
           'Give me a worked exam example',
@@ -179,8 +200,17 @@ export const AiChatWorkspace: React.FC = () => {
       });
     } catch (err: any) {
       if (err?.name === 'AbortError') {
-        setErrorMsg('Generation stopped by user.');
+        if (!hasStreamedChunk) {
+          setErrorMsg('Generation stopped by user.');
+        }
       } else {
+        if (hasStreamedChunk) {
+          updateConversation(convId, (c) => ({
+            ...c,
+            messages: messageList,
+            updatedAt: new Date().toISOString(),
+          }));
+        }
         setErrorMsg(err?.message || 'Failed to contact KAMPUS AI service.');
       }
     } finally {
@@ -506,7 +536,15 @@ export const AiChatWorkspace: React.FC = () => {
                           : 'border-slate-200/70 dark:border-slate-700 text-slate-400'
                       }`}
                     >
-                      <span>{msg.timestamp}</span>
+                      <span>
+                        {msg.timestamp}
+                        {msg.role === 'assistant' && msg.provider ? (
+                          <span className="ml-2 text-slate-400">
+                            · {msg.provider}
+                            {msg.fallbackUsed ? ' (fallback)' : ''}
+                          </span>
+                        ) : null}
+                      </span>
                       {msg.role === 'assistant' && (
                         <div className="flex items-center gap-3">
                           <button
