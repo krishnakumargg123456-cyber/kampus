@@ -1,6 +1,23 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { X, Briefcase, ShoppingBag, ShieldCheck, Gift, Clock, Bell, User, Settings, Sparkles, LogOut, ChevronRight, Wrench } from 'lucide-react';
+import {
+  X,
+  Briefcase,
+  ShoppingBag,
+  ShieldCheck,
+  Gift,
+  Clock,
+  Bell,
+  User,
+  Settings,
+  Sparkles,
+  LogOut,
+  ChevronRight,
+  Wrench,
+  CreditCard,
+  Compass,
+  Calendar,
+} from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
 interface MobileMoreDrawerProps {
@@ -14,6 +31,15 @@ export const MobileMoreDrawer: React.FC<MobileMoreDrawerProps> = ({ isOpen, onCl
   if (!isOpen) return null;
 
   const categories = [
+    {
+      title: 'Academics & Campus',
+      items: [
+        { label: 'KAMPUS AI Study Assistant', path: '/learn/kampus-ai', icon: Sparkles },
+        { label: 'KAMPUS ID (Digital Identity & QR)', path: '/campus/kampus-id', icon: CreditCard },
+        { label: 'College Explorer & Cutoffs', path: '/campus/college-explorer', icon: Compass },
+        { label: 'Events, Clubs & Fests', path: '/campus/events-clubs', icon: Calendar },
+      ],
+    },
     {
       title: 'Career & Commerce',
       items: [

@@ -15,7 +15,7 @@ export const MobileBottomNav: React.FC = () => {
 
   return (
     <>
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 transition-colors">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 min-h-16 pb-[env(safe-area-inset-bottom)] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 transition-colors">
         <div className="grid grid-cols-5 h-full max-w-md mx-auto">
           {tabs.map((tab) => {
             const Icon = tab.icon;

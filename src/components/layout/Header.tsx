@@ -48,7 +48,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="sticky top-0 z-30 w-full h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 transition-colors">
-      <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+      <div className="max-w-7xl mx-auto h-full px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4">
         {/* Left: Brand Identity */}
         <div className="flex items-center gap-3">
           <Link
@@ -89,7 +89,7 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Right: Actions, AI Shortcut, Notifications, Avatar */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
           {/* Mobile search trigger */}
           <button
             onClick={onOpenSearch}
@@ -127,7 +127,7 @@ export const Header: React.FC<HeaderProps> = ({
           {/* EN | हिन्दी Language Selector */}
           <button
             onClick={toggleLanguage}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition-all cursor-pointer border border-slate-200/80 dark:border-slate-700"
+            className="flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-xl text-[11px] sm:text-xs font-bold text-slate-700 dark:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition-all cursor-pointer border border-slate-200/80 dark:border-slate-700 shrink-0"
             title="Switch Language / भाषा बदलें"
           >
             <span className={language === 'en' ? 'text-blue-600 dark:text-blue-400 font-extrabold' : 'text-slate-400'}>
@@ -135,7 +135,8 @@ export const Header: React.FC<HeaderProps> = ({
             </span>
             <span className="text-slate-300 dark:text-slate-600">|</span>
             <span className={language === 'hi' ? 'text-blue-600 dark:text-blue-400 font-extrabold font-hindi' : 'text-slate-400 font-hindi'}>
-              हिन्दी
+              <span className="sm:hidden">हि</span>
+              <span className="hidden sm:inline">हिन्दी</span>
             </span>
           </button>
 

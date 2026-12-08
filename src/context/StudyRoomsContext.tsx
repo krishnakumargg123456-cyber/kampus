@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { resolveWebSocketUrl } from '../config/api';
 import {
   PomodoroPhase,
   PomodoroState,
@@ -351,9 +352,8 @@ export const StudyRoomsProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     const connect = () => {
       if (closedByCleanup) return;
       setWsStatus(attempt === 0 ? 'connecting' : 'reconnecting');
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const ws = new WebSocket(
-        `${proto}//${window.location.host}/ws/study-rooms?userId=${encodeURIComponent(currentUserId)}`
+        `${resolveWebSocketUrl('/ws/study-rooms')}?userId=${encodeURIComponent(currentUserId)}`
       );
       wsRef.current = ws;
 

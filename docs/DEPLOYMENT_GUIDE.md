@@ -15,7 +15,23 @@
    - Recommended security hardening once all clients pass Bearer tokens cleanly: `STRICT_AUTH=true`.
 4. Click **Manual Deploy -> Deploy latest commit** and verify `GET https://kampus-api-i08d.onrender.com/api/health` and `GET https://kampus-api-i08d.onrender.com/api/home/dashboard`.
 
-## 2. Mobile OTA Update Deployment (`com.kampus.studentlife`)
+## 2. Frontend Website Deployment (Vercel -> Render API)
+
+Deploy the React/Vite web frontend cleanly on **Vercel** while keeping the existing **Render** API and PostgreSQL database:
+
+1. Import the GitHub repository (`krishnakumargg123456-cyber/kampus`) in Vercel (`vercel.json` is preconfigured):
+   - **Framework Preset:** `Vite`
+   - **Build Command:** `npm run build:web`
+   - **Output Directory:** `dist`
+   - **SPA Routing:** Configured in `vercel.json` (`/(.*)` excluding static `/assets/*` and file extensions rewrites to `/index.html`).
+2. Set **Vercel Environment Variables** (Production & Preview):
+   - `VITE_API_URL=https://kampus-api-i08d.onrender.com`
+   - `VITE_CLERK_PUBLISHABLE_KEY=<your_clerk_publishable_key>` *(optional for Clerk Google OAuth; local email/password + OTP auth works without Clerk)*
+3. Set **Render Backend Environment Variable** for cross-origin security:
+   - `CORS_ALLOWED_ORIGINS=https://<your-vercel-domain>.vercel.app,https://*.vercel.app`
+4. Never add `GEMINI_API_KEY`, `DEEPSEEK_API_KEY`, `GROQ_API_KEY`, `CLERK_SECRET_KEY`, `DATABASE_URL`, or `JWT_SECRET` to Vercel (`VITE_*` variables are client-visible).
+
+## 3. Mobile OTA Update Deployment (`com.kampus.studentlife`)
 
 When JavaScript, TypeScript UI, API integration, or JS asset changes are ready for existing `runtimeVersion: "1.0.0"` Preview APKs:
 ```powershell

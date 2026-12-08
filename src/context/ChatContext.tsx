@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { resolveWebSocketUrl } from '../config/api';
 import {
   ChatAttachmentMeta,
   ChatBootstrapResponse,
@@ -358,9 +359,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const connect = () => {
       if (closedByCleanup) return;
       setWsStatus(reconnectAttempt === 0 ? 'connecting' : 'reconnecting');
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const ws = new WebSocket(
-        `${proto}//${window.location.host}/ws/chat?userId=${encodeURIComponent(currentUserId)}`
+        `${resolveWebSocketUrl('/ws/chat')}?userId=${encodeURIComponent(currentUserId)}`
       );
       wsRef.current = ws;
 

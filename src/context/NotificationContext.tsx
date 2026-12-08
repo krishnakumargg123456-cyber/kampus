@@ -10,6 +10,7 @@ import React, {
 import { NotificationItem } from '../types';
 import { useAuth } from './AuthContext';
 import { formatRelativeTimestamp } from '../data/notificationsData';
+import { resolveWebSocketUrl } from '../config/api';
 import type {
   AggregatedReminder,
   AnnouncementAudienceType,
@@ -184,8 +185,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
     const connect = () => {
       try {
-        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const ws = new WebSocket(`${proto}//${window.location.host}/ws/notifications?userId=${encodeURIComponent(userId)}`);
+        const ws = new WebSocket(`${resolveWebSocketUrl('/ws/notifications')}?userId=${encodeURIComponent(userId)}`);
         wsRef.current = ws;
 
         ws.onopen = () => {

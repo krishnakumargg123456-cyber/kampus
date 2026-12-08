@@ -32734,8 +32734,35 @@ function registerHomeBackend(app) {
 }
 
 // server/middleware/corsPolicy.ts
+function matchesAllowedOrigin(origin, rule) {
+  if (rule === "*" || rule === origin) return true;
+  if (!rule.includes("*")) return false;
+  try {
+    const originUrl = new URL(origin);
+    const hasProtocol = rule.includes("://");
+    const [ruleProto, ruleHostPattern] = hasProtocol ? rule.split("://") : ["", rule];
+    if (hasProtocol && `${originUrl.protocol.replace(/:$/, "")}` !== ruleProto.toLowerCase()) {
+      return false;
+    }
+    if (ruleHostPattern.startsWith("*.")) {
+      const suffix = ruleHostPattern.slice(1).toLowerCase();
+      const host = originUrl.hostname.toLowerCase();
+      return host.endsWith(suffix) && host.length > suffix.length;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
 function isCorsOriginAllowed(origin, production, allowedOrigins) {
-  return !production || !origin || allowedOrigins.has(origin);
+  if (!production || !origin) return true;
+  if (allowedOrigins.has(origin)) return true;
+  for (const rule of allowedOrigins) {
+    if (matchesAllowedOrigin(origin, rule)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 // server/middleware/errorHandler.ts
@@ -34219,7 +34246,9 @@ async function startServer() {
         }
         callback(new Error("Origin not allowed by KAMPUS CORS policy"));
       },
-      credentials: true
+      credentials: true,
+      methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+      allowedHeaders: ["Content-Type", "Authorization", "X-Admin-Token", "x-user-id", "x-clerk-user-id"]
     })
   );
   app.use(express.json({ limit: "16mb" }));

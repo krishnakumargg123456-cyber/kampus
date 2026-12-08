@@ -114,6 +114,8 @@ async function startServer() {
         callback(new Error('Origin not allowed by KAMPUS CORS policy'));
       },
       credentials: true,
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-Admin-Token', 'x-user-id', 'x-clerk-user-id'],
     })
   );
   app.use(express.json({ limit: '16mb' }));

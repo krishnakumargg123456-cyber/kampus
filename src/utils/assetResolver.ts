@@ -1,3 +1,5 @@
+import { resolveApiUrl } from '../config/api';
+
 const BUNDLED_IMAGE_MODULES = import.meta.glob('../assets/images/*.{jpg,jpeg,png,webp}', {
   eager: true,
   import: 'default',
@@ -30,6 +32,10 @@ export function resolveAssetUrl(url?: string | null): string {
   if (match && match[1]) {
     const resolved = IMAGE_BY_FILENAME[match[1]];
     if (resolved) return resolved;
+  }
+
+  if (trimmed.startsWith('/uploads/')) {
+    return resolveApiUrl(trimmed);
   }
 
   return trimmed;
